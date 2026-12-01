@@ -681,8 +681,9 @@ describe('dune sea', () => {
       aim();
       w.step(cmd);
     }
-    // (Shots that carry none of the shooter's own drift, so that this is a test of the line and nothing else.)
+    // (Shots that carry none of the shooter's own drift and do not fall, so that this is a test of the line and nothing else.)
     w.weapons[W_ORB].inherit = 0;
+    w.weapons[W_ORB].drop = 0;
     cmd.pulse = true;
     for (let i = 0; i < TICK_RATE * 3 && w.stats[W_ORB].hits === 0; i++) {
       aim();

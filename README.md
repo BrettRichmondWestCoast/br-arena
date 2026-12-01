@@ -94,13 +94,14 @@ and nothing to zoom.
 | Weapon | Button | Speed | Damage | Refire | Full damage to | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Blast Orb | Left | 150 m/s | 66 direct; splash from 66 at the centre to 13 at its edge | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
-| Pulse Repeater | Right | 200 m/s | 10, direct hits only | 0.1 s | 60 m | Dead straight, no splash; a rapid stream for tracking |
+| Pulse Repeater | Right | 200 m/s | 10, direct hits only | 0.1 s | 60 m | Falls away fast, no splash; a rapid stream for tracking up close |
 
 Both carry half of your own velocity, so you do not outrun your shots but must allow for your own motion.
 
-**The blast orb is lobbed.** It falls at 18 m/s² (the same as you do), so it leaves along the crosshair and
-then drops away from it: about eight metres low at 140 m, and far more beyond. At range you have to aim over
-the target.
+**Both are lobbed.** A shot leaves along the crosshair and then falls away from it, so at range you have to
+aim over the target. The blast orb falls at 18 m/s² (as you do): about eight metres low at 140 m. The repeater
+falls more than twice as fast, at 40 m/s²: under two metres low at its 60 m range, but seven at 120 m and
+twenty at 200 m, so it is a close-range weapon.
 
 **Damage falls off with distance.** A shot does its full damage out to the range in the table, measured from
 where it was fired. Beyond that it loses damage steadily with every metre, down to a floor at three times that
@@ -283,7 +284,7 @@ A few decisions that matter for where this is going:
 
 The menu has a **Tuning** tab with live sliders for the numbers that most affect feel: gravity, boost power,
 how long a tank lasts and how long it takes to refill, carving, hover-walk speed and knockback; each weapon's
-speed, fire rate and full-damage range, and how fast the blast orb falls; how much of your velocity shots inherit; how fast health comes back and
+speed, fire rate, full-damage range and how fast its shots fall; how much of your velocity shots inherit; how fast health comes back and
 how much damage dealt adds to your maximum; how fast the targets move; whether the bots shoot in a deathmatch,
 how well, and how hard; and for a battle royale, how many opponents there are and how fast the ground goes.
 Changes apply immediately (the number of opponents, from the next match) and are remembered by the browser;

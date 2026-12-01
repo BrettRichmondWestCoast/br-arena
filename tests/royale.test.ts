@@ -75,6 +75,8 @@ function press(cmd: UserCmd, weapon: WeaponId, down: boolean): void {
 
 /** One shot of a weapon straight down -z, and whatever it did in the next few seconds. */
 function shoot(w: World, weapon: WeaponId, seconds = 3): GameEvent[] {
+  // (Flying straight, for these: the arcs are tested elsewhere.)
+  for (const def of w.weapons) def.drop = 0;
   const cmd = emptyCmd();
   press(cmd, weapon, true);
   const events = run(w, cmd, 1 / TICK_RATE);
@@ -90,7 +92,9 @@ function aim(w: World, cmd: UserCmd, t: Target): void {
   const o = w.player.origin;
   const eye = vec3(o.x, o.y + GLIDE_HOVER, o.z);
   const at = vec3();
-  leadTarget(eye, t.pos, t.vel, w.weapons[W_ORB].speed, 0, at);
+  const flight = leadTarget(eye, t.pos, t.vel, w.weapons[W_ORB].speed, 0, at);
+  // (Over it, by as much as the shot will fall on the way.)
+  at.y += 0.5 * w.weapons[W_ORB].drop * flight * flight;
   const dx = at.x - eye.x;
   const dy = at.y - eye.y;
   const dz = at.z - eye.z;

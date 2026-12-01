@@ -78,7 +78,7 @@ describe('weapons', () => {
     expect(w.stats[W_ORB].shots).toBeGreaterThanOrEqual(29);
   });
 
-  it('lobs the blast orb in an arc, and sends the repeater dead straight', () => {
+  it('lobs both weapons in an arc, the repeater the steeper', () => {
     const w = new World(testMap());
     const cmd = emptyCmd();
     cmd.pitch = 0.3;
@@ -95,7 +95,13 @@ describe('weapons', () => {
     // After a time t the orb is half of drop x t squared below the line it was fired along.
     const below = (blast.pos.z - blast.from.z) * -Math.tan(0.3) + blast.from.y - blast.pos.y;
     expect(below).toBeCloseTo(0.5 * drop * blast.age * blast.age, 0);
-    expect((pulse.pos.z - pulse.from.z) * -Math.tan(0.3) + pulse.from.y - pulse.pos.y).toBeCloseTo(0, 6);
+    const fall = WEAPONS[W_ORB].drop;
+    expect(fall).toBeGreaterThan(drop);
+    expect((pulse.pos.z - pulse.from.z) * -Math.tan(0.3) + pulse.from.y - pulse.pos.y).toBeCloseTo(0.5 * fall * pulse.age * pulse.age, 0);
+    // At its own good range the repeater is still more or less on line; by twice that it is well under it.
+    const under = (metres: number): number => 0.5 * fall * (metres / WEAPONS[W_ORB].speed) ** 2;
+    expect(under(WEAPONS[W_ORB].range)).toBeLessThan(2.5);
+    expect(under(WEAPONS[W_ORB].range * 2.5)).toBeGreaterThan(8);
     // Fired level over flat ground it comes down long before it would have run out of time.
     const flat = new World(testMap());
     const level = emptyCmd();
@@ -123,7 +129,7 @@ describe('weapons', () => {
   });
 
   it('kills a target with a direct hit, counts the accuracy, and the target comes back', () => {
-    const w = new World(testMap([{ kind: 'sentry', radius: 0.5, health: WEAPONS[W_ORB].damage, pos: vec3(0, GLIDE_HOVER, -40), bob: 0 }]));
+    const w = new World(testMap([{ kind: 'sentry', radius: 0.5, health: WEAPONS[W_ORB].damage, pos: vec3(0, GLIDE_HOVER, -12), bob: 0 }]));
     const cmd = emptyCmd();
     cmd.pulse = true;
     run(w, cmd, 1);

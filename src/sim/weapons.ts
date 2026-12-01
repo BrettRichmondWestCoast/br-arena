@@ -85,7 +85,7 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     color: 0xff7a2a,
   },
   {
-    // Rapid stream of small, quick orbs: rewards tracking.
+    // Rapid stream of small, quick orbs that fall away fast: rewards tracking, up close.
     id: W_ORB,
     name: 'Pulse Repeater',
     refire: 0.1,
@@ -101,7 +101,8 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     inherit: 0.5,
     range: 60,
     minDamage: 0.3,
-    drop: 0,
+    // (It falls away fast: on line up close, well under it by the middle distance.)
+    drop: 40,
     color: 0x3fe8ff,
   },
 ];

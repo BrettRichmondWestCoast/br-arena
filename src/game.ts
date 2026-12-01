@@ -284,6 +284,7 @@ export class Game {
     pulse.refire = t.pulseRefire;
     pulse.inherit = t.inherit;
     pulse.range = t.pulseRange;
+    pulse.drop = t.pulseDrop;
   }
 
   /** The fraction of full resolution to draw at right now. */

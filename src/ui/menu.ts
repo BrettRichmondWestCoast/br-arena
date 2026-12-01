@@ -325,6 +325,7 @@ export class Menu {
     group('Pulse Repeater', [
       ['Orb speed', 'pulseSpeed', units],
       ['Time between shots', 'pulseRefire', secs],
+      ['Arc (how fast it falls)', 'pulseDrop', units],
       ['Full damage out to', 'pulseRange', metres],
     ]);
     group('Health', [
