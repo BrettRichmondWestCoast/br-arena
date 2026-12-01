@@ -1,0 +1,290 @@
+// All sound is synthesised with the Web Audio API: there are no audio files.
+// Each effect is a few oscillators and filtered noise bursts with envelopes.
+
+import { W_LASER, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
+import type { Vec3 } from '../sim/vec';
+
+type Ctx = AudioContext;
+
+export class Sfx {
+  private ctx: Ctx | null = null;
+  private master: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private volume = 0.7;
+  private stepFlip = false;
+
+  /** Browsers only allow audio after a user gesture, so this is called from the Play click. */
+  unlock(): void {
+    if (!this.ctx) {
+      const AC: typeof AudioContext | undefined =
+        window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      try {
+        this.ctx = new AC({ latencyHint: 'interactive' });
+      } catch {
+        return;
+      }
+      const ctx = this.ctx;
+      // A gentle compressor keeps overlapping explosions from clipping.
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 12;
+      comp.ratio.value = 6;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.18;
+      this.master = ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(comp).connect(ctx.destination);
+
+      const len = ctx.sampleRate * 2;
+      this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = this.noise.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  setVolume(v: number): void {
+    this.volume = v;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+  }
+
+  suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
+  }
+
+  resume(): void {
+    if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** Keep the listener at the camera so positional sounds pan and attenuate. */
+  setListener(pos: { x: number; y: number; z: number }, fwd: { x: number; y: number; z: number }): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const l = ctx.listener;
+    if (l.positionX) {
+      const t = ctx.currentTime;
+      l.positionX.setValueAtTime(pos.x, t);
+      l.positionY.setValueAtTime(pos.y, t);
+      l.positionZ.setValueAtTime(pos.z, t);
+      l.forwardX.setValueAtTime(fwd.x, t);
+      l.forwardY.setValueAtTime(fwd.y, t);
+      l.forwardZ.setValueAtTime(fwd.z, t);
+      l.upX.setValueAtTime(0, t);
+      l.upY.setValueAtTime(1, t);
+      l.upZ.setValueAtTime(0, t);
+    } else {
+      // Older Safari.
+      l.setPosition(pos.x, pos.y, pos.z);
+      l.setOrientation(fwd.x, fwd.y, fwd.z, 0, 1, 0);
+    }
+  }
+
+  // --- building blocks -----------------------------------------------------------
+
+  /** Output node for a sound: straight to master, or through a panner at a world position. */
+  private out(at?: Vec3 | null, refDistance = 6): AudioNode | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return null;
+    if (!at) return this.master;
+    const p = ctx.createPanner();
+    p.panningModel = 'equalpower';
+    p.distanceModel = 'inverse';
+    p.refDistance = refDistance;
+    p.rolloffFactor = 1;
+    p.maxDistance = 200;
+    p.positionX.value = at.x;
+    p.positionY.value = at.y;
+    p.positionZ.value = at.z;
+    p.connect(this.master);
+    return p;
+  }
+
+  /** Oscillator with a pitch sweep and a decaying envelope. */
+  private tone(
+    dest: AudioNode,
+    type: OscillatorType,
+    f0: number,
+    f1: number,
+    dur: number,
+    gain: number,
+    delay = 0,
+    attack = 0.003,
+  ): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(1, f0), t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g).connect(dest);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  /** Burst of filtered noise with a filter sweep and a decaying envelope. */
+  private burst(
+    dest: AudioNode,
+    type: BiquadFilterType,
+    f0: number,
+    f1: number,
+    dur: number,
+    gain: number,
+    q = 0.8,
+    delay = 0,
+    attack = 0.002,
+  ): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    src.loopStart = 0;
+    src.loopEnd = 2;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(f0, t);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter).connect(g).connect(dest);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + dur + 0.02);
+  }
+
+  // --- weapons ---------------------------------------------------------------------
+
+  fire(weapon: WeaponId): void {
+    const o = this.out();
+    if (!o) return;
+    const jitter = 1 + (Math.random() - 0.5) * 0.06;
+    if (weapon === W_ROCKET) {
+      this.tone(o, 'sine', 150, 42, 0.28, 0.9);
+      this.burst(o, 'bandpass', 1400, 260, 0.42, 0.55, 0.7);
+      this.burst(o, 'highpass', 3000, 1500, 0.06, 0.25);
+    } else if (weapon === W_ORB) {
+      this.tone(o, 'square', 1250 * jitter, 300 * jitter, 0.085, 0.16);
+      this.tone(o, 'sine', 620 * jitter, 180, 0.07, 0.22);
+      this.burst(o, 'bandpass', 3200, 1400, 0.035, 0.14, 1.2);
+    } else if (weapon === W_LASER) {
+      this.tone(o, 'sawtooth', 2600, 170, 0.36, 0.32);
+      this.tone(o, 'sine', 3400, 420, 0.2, 0.2);
+      this.tone(o, 'sine', 190, 46, 0.26, 0.75);
+      this.burst(o, 'highpass', 5000, 2000, 0.05, 0.4);
+      // A soft slap-back makes it sound like a big, distant report.
+      this.tone(o, 'sawtooth', 1500, 140, 0.26, 0.09, 0.11);
+      this.tone(o, 'sawtooth', 1000, 120, 0.24, 0.045, 0.23);
+    }
+  }
+
+  impact(weapon: WeaponId, at: Vec3): void {
+    if (weapon === W_ROCKET) {
+      const o = this.out(at, 9);
+      if (!o) return;
+      this.burst(o, 'lowpass', 2400, 90, 1.1, 1.3, 0.6);
+      this.tone(o, 'sine', 110, 30, 0.6, 1.2);
+      this.burst(o, 'highpass', 2500, 900, 0.06, 0.5);
+      this.burst(o, 'bandpass', 500, 120, 0.7, 0.5, 0.5, 0.05);
+    } else if (weapon === W_ORB) {
+      const o = this.out(at, 4);
+      if (!o) return;
+      this.burst(o, 'bandpass', 2200, 700, 0.09, 0.45, 1.5);
+      this.tone(o, 'sine', 520, 140, 0.09, 0.3);
+    } else {
+      const o = this.out(at, 7);
+      if (!o) return;
+      this.burst(o, 'highpass', 3600, 1200, 0.14, 0.6);
+      this.tone(o, 'sawtooth', 1500, 240, 0.16, 0.3);
+      this.tone(o, 'sine', 150, 60, 0.18, 0.5);
+    }
+  }
+
+  weaponSwitch(): void {
+    const o = this.out();
+    if (!o) return;
+    this.burst(o, 'bandpass', 2200, 1800, 0.03, 0.3, 3);
+    this.burst(o, 'bandpass', 3400, 2600, 0.035, 0.25, 3, 0.05);
+  }
+
+  // --- feedback ----------------------------------------------------------------------
+
+  /** Hit confirmation. Bigger hits ring lower, so you can hear damage. */
+  hit(damage: number): void {
+    const o = this.out();
+    if (!o) return;
+    const f = damage >= 75 ? 540 : damage >= 45 ? 700 : damage >= 22 ? 880 : 1080;
+    this.tone(o, 'triangle', f, f * 0.96, 0.09, 0.42, 0, 0.002);
+    this.tone(o, 'sine', f * 2, f * 1.9, 0.05, 0.14);
+  }
+
+  kill(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'triangle', 780, 780, 0.09, 0.35, 0.03);
+    this.tone(o, 'triangle', 1170, 1170, 0.16, 0.38, 0.11);
+    this.tone(o, 'sine', 1560, 1560, 0.22, 0.14, 0.11);
+  }
+
+  targetPop(at: Vec3): void {
+    const o = this.out(at, 8);
+    if (!o) return;
+    this.burst(o, 'bandpass', 1800, 400, 0.22, 0.6, 0.8);
+    this.tone(o, 'sine', 300, 70, 0.22, 0.5);
+  }
+
+  pain(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'sawtooth', 130, 70, 0.14, 0.3);
+    this.burst(o, 'lowpass', 600, 200, 0.12, 0.3);
+  }
+
+  // --- movement ----------------------------------------------------------------------
+
+  jump(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'sine', 150, 250, 0.09, 0.16, 0, 0.01);
+    this.burst(o, 'lowpass', 500, 250, 0.07, 0.14);
+  }
+
+  land(speed: number): void {
+    const o = this.out();
+    if (!o) return;
+    const v = Math.min(1, speed / 14);
+    if (v < 0.12) return;
+    this.tone(o, 'sine', 120, 46, 0.11, 0.25 + 0.5 * v);
+    this.burst(o, 'lowpass', 700, 180, 0.09, 0.12 + 0.3 * v);
+  }
+
+  footstep(): void {
+    const o = this.out();
+    if (!o) return;
+    this.stepFlip = !this.stepFlip;
+    const f = this.stepFlip ? 900 : 700;
+    this.burst(o, 'bandpass', f, f * 0.6, 0.05, 0.11, 1.2);
+    this.tone(o, 'sine', 95, 60, 0.05, 0.1);
+  }
+
+  jumpPad(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'sine', 180, 900, 0.32, 0.4, 0, 0.02);
+    this.tone(o, 'triangle', 270, 1350, 0.3, 0.14, 0, 0.02);
+    this.burst(o, 'bandpass', 500, 3000, 0.36, 0.3, 0.9, 0, 0.05);
+  }
+
+  respawn(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'sine', 300, 900, 0.25, 0.25, 0, 0.03);
+    this.burst(o, 'bandpass', 800, 2400, 0.3, 0.14, 1, 0, 0.05);
+  }
+}

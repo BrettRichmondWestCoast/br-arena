@@ -321,7 +321,7 @@ export function buildTrainingArena(): MapData {
     lights,
     sunDir,
     sunColor: [1.25, 1.06, 0.82],
-    skyColor: [0.46, 0.58, 0.86],
-    ambientColor: [0.2, 0.21, 0.26],
+    skyColor: [0.5, 0.58, 0.78],
+    ambientColor: [0.23, 0.23, 0.26],
   };
 }
