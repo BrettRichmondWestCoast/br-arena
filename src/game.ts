@@ -93,6 +93,7 @@ export class Game {
   private footDist = 0;
   private padTimer = 0;
   private idleTime = 0;
+  private reportedEventError = false;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.gfx = new Gfx(canvas);
@@ -290,7 +291,18 @@ export class Game {
 
   private drainEvents(): void {
     const events = this.world.events;
-    for (let i = 0; i < events.length; i++) this.handle(events[i]);
+    for (let i = 0; i < events.length; i++) {
+      // Effects and sound lean on browser APIs that vary; a failure in one
+      // must never leave events queued or stall the simulation.
+      try {
+        this.handle(events[i]);
+      } catch (err) {
+        if (!this.reportedEventError) {
+          this.reportedEventError = true;
+          console.error('[arena] failed to present event', events[i].type, err);
+        }
+      }
+    }
     events.length = 0;
   }
 

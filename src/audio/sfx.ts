@@ -97,9 +97,13 @@ export class Sfx {
     p.refDistance = refDistance;
     p.rolloffFactor = 1;
     p.maxDistance = 200;
-    p.positionX.value = at.x;
-    p.positionY.value = at.y;
-    p.positionZ.value = at.z;
+    if (p.positionX) {
+      p.positionX.value = at.x;
+      p.positionY.value = at.y;
+      p.positionZ.value = at.z;
+    } else {
+      p.setPosition(at.x, at.y, at.z);
+    }
     p.connect(this.master);
     return p;
   }
