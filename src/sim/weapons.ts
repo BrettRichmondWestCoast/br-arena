@@ -1,0 +1,67 @@
+import { U } from './constants';
+import { W_LASER, W_ORB, W_ROCKET, type WeaponId } from './types';
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  /** Seconds between shots. */
+  refire: number;
+  /** Projectile speed, m/s. */
+  speed: number;
+  /** Damage on a direct hit. */
+  damage: number;
+  /** Maximum splash damage, falling off linearly to zero at splashRadius. */
+  splashDamage: number;
+  splashRadius: number;
+  /**
+   * Projectile radius when testing against targets. World collision always
+   * uses a point so shots never snag on corners you are peeking around.
+   */
+  hitRadius: number;
+  /** Seconds before an unexploded projectile is removed. */
+  lifetime: number;
+  /** Signature colour for effects and UI. */
+  color: number;
+}
+
+export const WEAPONS: readonly WeaponDef[] = [
+  {
+    // Slow, heavy, big splash. Aim at feet and where targets are going to be.
+    id: W_ROCKET,
+    name: 'Rocket Launcher',
+    refire: 0.8,
+    speed: 1000 * U,
+    damage: 100,
+    splashDamage: 100,
+    splashRadius: 120 * U,
+    hitRadius: 0.1,
+    lifetime: 10,
+    color: 0xff7a2a,
+  },
+  {
+    // Rapid stream of medium-speed orbs: rewards tracking.
+    id: W_ORB,
+    name: 'Orb Repeater',
+    refire: 0.1,
+    speed: 2400 * U,
+    damage: 20,
+    splashDamage: 15,
+    splashRadius: 20 * U,
+    hitRadius: 0.15,
+    lifetime: 4,
+    color: 0x3fe8ff,
+  },
+  {
+    // Near-instant bolt with a long cooldown: the precision weapon.
+    id: W_LASER,
+    name: 'Laser Lance',
+    refire: 1.5,
+    speed: 9000 * U,
+    damage: 100,
+    splashDamage: 0,
+    splashRadius: 0,
+    hitRadius: 0.05,
+    lifetime: 2,
+    color: 0xff3df2,
+  },
+];
