@@ -175,9 +175,7 @@ export class Sfx {
     }
     const a = this.ambience;
     const t = ctx.currentTime;
-    const k = Math.min(1, Math.max(0, (speed - 6) / 70));
-    a.wind.gain.setTargetAtTime(Math.pow(k, 1.2) * 0.5, t, 0.1);
-    a.windFilter.frequency.setTargetAtTime(260 + Math.min(speed, 110) * 14, t, 0.1);
+    // (No rushing air: the wind layer is left silent.)
     const h = Math.min(1, speed / 80);
     a.hum.gain.setTargetAtTime(skiing && speed > 1 ? 0.012 + h * 0.045 : 0, t, 0.1);
     a.humTone.frequency.setTargetAtTime(44 + h * 40, t, 0.15);
