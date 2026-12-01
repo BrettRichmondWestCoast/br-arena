@@ -325,11 +325,16 @@ export function buildTrainingArena(): MapData {
   vnormalize(sunDir, sunDir);
 
   return {
+    id: 'yard',
     name: 'Vertex Yard',
+    movement: 'arena',
     brushes,
+    terrain: null,
+    playRadius: 0,
     jumpPads,
     spawns,
     targets,
+    weapons: [],
     killY: -12,
     boundsMin: vec3(-90, -30, -90),
     boundsMax: vec3(90, 90, 90),
@@ -338,5 +343,7 @@ export function buildTrainingArena(): MapData {
     sunColor: [1.25, 1.06, 0.82],
     skyColor: [0.5, 0.58, 0.78],
     ambientColor: [0.23, 0.23, 0.26],
+    sky: 'day',
+    beacons: [],
   };
 }

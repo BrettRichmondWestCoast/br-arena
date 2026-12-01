@@ -24,7 +24,9 @@ export interface UserCmd {
   forward: number;
   /** -1..1, positive is to the right. */
   right: number;
+  /** Space. Jump in arena movement; ski (slide without friction) when gliding. */
   jump: boolean;
+  /** Shift. Crouch in arena movement; fire the booster when gliding. */
   duck: boolean;
   attack: boolean;
   /** The weapon the player wants to be holding. */
@@ -71,6 +73,18 @@ export interface PlayerState {
   health: number;
   /** Simulation time of the last damage taken. */
   lastDamageTime: number;
+
+  // --- glide movement only ---
+  /** Booster energy, 0..ENERGY_MAX. */
+  energy: number;
+  /** Time left before energy starts to come back. */
+  energyDelay: number;
+  /** The booster is firing this tick. */
+  boosting: boolean;
+  /** Sliding on the ground with the ski key held. */
+  skiing: boolean;
+  /** Past the edge of the play area and being pushed back. */
+  outOfBounds: boolean;
 }
 
 // --- Map entities ------------------------------------------------------------

@@ -76,6 +76,72 @@ export const TUNING_AIR_CONTROL: MoveTuning = {
   airStrafeWishSpeed: 30 * U,
 };
 
+// --- Glide movement (skiing and boosting over terrain) -----------------------
+/** How far above the ground a gliding player's orb, and so their eye, floats. */
+export const GLIDE_HOVER = 1.4;
+/** Collision radius of a gliding player's orb. */
+export const GLIDE_RADIUS = 0.6;
+export const ENERGY_MAX = 100;
+
+export interface GlideTuning {
+  gravity: number;
+  /** Top speed under your own power when not skiing. */
+  runSpeed: number;
+  /** How quickly hover-walking gets up to speed (m/s^2). */
+  groundAccel: number;
+  /** Friction when touching the ground without skiing. It is also the brake. */
+  groundFriction: number;
+  /** While skiing you can push yourself along up to this speed... */
+  skiPushSpeed: number;
+  /** ...but only this hard (m/s^2): too weak to climb a real slope. Speed comes from the hills. */
+  skiAccel: number;
+  /** Carving: sideways acceleration (m/s^2) that turns you without costing speed. */
+  skiTurn: number;
+  /** Deceleration (m/s^2) from steering against your direction of travel while skiing. */
+  skiBrake: number;
+  /** Steering in the air without the booster: up to this speed in the steered direction... */
+  airPushSpeed: number;
+  /** ...at this acceleration (m/s^2). */
+  airAccel: number;
+  /** Booster: upward acceleration. It has to beat gravity to lift you. */
+  boostUp: number;
+  /** Booster: sideways acceleration in the direction you are steering... */
+  boostLateral: number;
+  /** ...which tapers off as you approach this speed in that direction. */
+  boostLateralMaxSpeed: number;
+  /** Energy per second the booster burns, out of ENERGY_MAX. */
+  boostDrain: number;
+  /** Energy per second regained once the booster key is released... */
+  energyRegen: number;
+  /** ...after this long. */
+  energyRegenDelay: number;
+  /** Energy needed to light the booster from cold. */
+  boostMinEnergy: number;
+  /** Quadratic drag coefficient: deceleration = drag * speed^2. */
+  drag: number;
+}
+
+export const TUNING_GLIDE: GlideTuning = {
+  gravity: 18,
+  runSpeed: 9,
+  groundAccel: 70,
+  groundFriction: 3,
+  skiPushSpeed: 9,
+  skiAccel: 3.5,
+  skiTurn: 13,
+  skiBrake: 5,
+  airPushSpeed: 8,
+  airAccel: 8,
+  boostUp: 27,
+  boostLateral: 13,
+  boostLateralMaxSpeed: 30,
+  boostDrain: 33,
+  energyRegen: 15,
+  energyRegenDelay: 0.35,
+  boostMinEnergy: 6,
+  drag: 0.00012,
+};
+
 // --- Damage ----------------------------------------------------------------
 export const PLAYER_MAX_HEALTH = 100;
 /** Velocity added per point of knockback (Quake: 1000 / mass 200 = 5 units/s). */

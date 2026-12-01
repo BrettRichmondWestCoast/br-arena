@@ -1,16 +1,19 @@
-// Training targets: spheres that move in a few player-like ways.
+// Training targets: orbs that move in a few player-like ways.
 //
 //   strafer  - dodges back and forth along a lane with sudden reversals
-//   floater  - glides around a closed path through the air
+//   floater  - glides around a closed path (through the air, or hugging terrain)
 //   hopper   - bounces around like a bunny-hopping player (and can be juggled)
 //   sentry   - small and nearly still: a precision target
+//   skier    - a bot that skis and boosts over terrain with the same movement
+//              code as the player, so it moves the way an opponent would
 
 import { type CollisionWorld, MASK_SHOT, Trace } from './collision';
-import { KNOCKBACK_PER_POINT } from './constants';
+import { ENERGY_MAX, GLIDE_HOVER, KNOCKBACK_PER_POINT } from './constants';
+import { type GlideBody, type GlideEnv, type GlideInput, glideMove, placeOnTerrain } from './glide';
 import type { Rng } from './rng';
 import { type Vec3, vcopy, vdot, vec3, vma, vset } from './vec';
 
-export type TargetKind = 'strafer' | 'floater' | 'hopper' | 'sentry';
+export type TargetKind = 'strafer' | 'floater' | 'hopper' | 'sentry' | 'skier';
 
 export interface TargetDef {
   kind: TargetKind;
@@ -23,7 +26,7 @@ export interface TargetDef {
   speed?: number;
   /** floater: control points of a closed loop. */
   path?: Vec3[];
-  /** hopper: start position and roaming area. */
+  /** hopper: start position and roaming area. skier: where it first appears. */
   home?: Vec3;
   region?: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** hopper: take-off speed. */
@@ -31,6 +34,20 @@ export interface TargetDef {
   /** sentry: rest position and bob height. */
   pos?: Vec3;
   bob?: number;
+}
+
+/** What a target needs to know about the world to move for one tick. */
+export interface TargetCtx {
+  dt: number;
+  time: number;
+  col: CollisionWorld;
+  rng: Rng;
+  killY: number;
+  gravity: number;
+  /** Multiplier on how fast targets travel. */
+  speedScale: number;
+  /** Terrain movement, on maps that have it. */
+  glide: GlideEnv | null;
 }
 
 export interface Target {
@@ -67,13 +84,19 @@ export interface Target {
   pathCum: number[];
   pathLen: number;
   pathIdx: number;
-  /** hopper: where it is currently heading. */
+  /** hopper / skier: where it is currently heading. */
   wander: Vec3;
   hopsLeft: number;
   phase: number;
+  /** skier: its physical body, and what its "fingers" are doing. */
+  body: GlideBody | null;
+  input: GlideInput;
+  retargetAt: number;
 }
 
 export const TARGET_RESPAWN_DELAY = 1.6;
+/** Skier bots stop adding speed of their own beyond this (scaled by the target-speed setting). */
+const SKIER_CRUISE_SPEED = 46;
 const STRAFE_ACCEL = 45;
 const PATH_SAMPLES_PER_SEGMENT = 24;
 
@@ -140,7 +163,7 @@ function pickWander(t: Target, rng: Rng): void {
   t.hopsLeft = 2 + rng.int(4);
 }
 
-export function createTarget(id: number, def: TargetDef, rng: Rng): Target {
+export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideEnv | null = null): Target {
   const t: Target = {
     id,
     def,
@@ -168,6 +191,9 @@ export function createTarget(id: number, def: TargetDef, rng: Rng): Target {
     wander: vec3(),
     hopsLeft: 0,
     phase: rng.range(0, Math.PI * 2),
+    body: null,
+    input: { forward: 1, right: 0, yaw: 0, jump: true, duck: false },
+    retargetAt: 0,
   };
   if (def.kind === 'strafer') {
     const a = def.a!;
@@ -179,13 +205,34 @@ export function createTarget(id: number, def: TargetDef, rng: Rng): Target {
     t.pathPts = p.pts;
     t.pathCum = p.cum;
     t.pathLen = p.len;
+  } else if (def.kind === 'skier') {
+    if (!glide) throw new Error('skier targets need terrain');
+    t.body = {
+      origin: vec3(),
+      velocity: vec3(),
+      onGround: false,
+      groundNormal: vec3(0, 1, 0),
+      energy: ENERGY_MAX,
+      energyDelay: 0,
+      boosting: false,
+      skiing: false,
+      outOfBounds: false,
+    };
   }
-  placeTarget(t, rng, 0);
+  placeTarget(t, rng, 0, glide);
   return t;
 }
 
+/** Pick somewhere new for a skier to head for. */
+function pickGoal(t: Target, rng: Rng, glide: GlideEnv): void {
+  const a = rng.range(0, Math.PI * 2);
+  const r = Math.sqrt(rng.next()) * glide.playRadius * 0.72;
+  t.wander.x = Math.cos(a) * r;
+  t.wander.z = Math.sin(a) * r;
+}
+
 /** Put a target at a fresh starting state (initial spawn and respawn). */
-export function placeTarget(t: Target, rng: Rng, time: number): void {
+export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv | null = null): void {
   const def = t.def;
   t.health = t.maxHealth;
   t.alive = true;
@@ -211,14 +258,34 @@ export function placeTarget(t: Target, rng: Rng, time: number): void {
     case 'sentry':
       vcopy(t.pos, def.pos!);
       break;
+    case 'skier': {
+      const b = t.body!;
+      // First appearance at its home; after that, anywhere in the middle of the map.
+      let x = def.home!.x;
+      let z = def.home!.z;
+      if (time > 0) {
+        const a = rng.range(0, Math.PI * 2);
+        const r = Math.sqrt(rng.next()) * glide!.playRadius * 0.6;
+        x = Math.cos(a) * r;
+        z = Math.sin(a) * r;
+      }
+      placeOnTerrain(b, glide!.terrain, x, z);
+      b.energy = ENERGY_MAX;
+      b.energyDelay = 0;
+      pickGoal(t, rng, glide!);
+      t.retargetAt = time + rng.range(8, 18);
+      t.input.duck = false;
+      vset(t.pos, b.origin.x, b.origin.y + GLIDE_HOVER, b.origin.z);
+      break;
+    }
   }
   vcopy(t.prev, t.pos);
 }
 
 /** Shove a target (explosions). Only free-moving targets respond. */
 export function knockTarget(t: Target, dir: Vec3, points: number): void {
-  if (t.kind !== 'hopper') return;
-  vma(t.vel, t.vel, dir, points * KNOCKBACK_PER_POINT);
+  if (t.kind === 'hopper') vma(t.vel, t.vel, dir, points * KNOCKBACK_PER_POINT);
+  else if (t.body) vma(t.body.velocity, t.body.velocity, dir, points * KNOCKBACK_PER_POINT);
 }
 
 function updateStrafer(t: Target, dt: number, time: number, rng: Rng, speedScale: number): void {
@@ -261,18 +328,11 @@ function updateFloater(t: Target, dt: number, speedScale: number): void {
   vset(t.vel, (t.pos.x - px) / dt, (t.pos.y - py) / dt, (t.pos.z - pz) / dt);
 }
 
-function updateHopper(
-  t: Target,
-  dt: number,
-  col: CollisionWorld,
-  rng: Rng,
-  killY: number,
-  gravity: number,
-  speedScale: number,
-): boolean {
+function updateHopper(t: Target, ctx: TargetCtx): boolean {
+  const { dt, col, rng } = ctx;
   const def = t.def;
   const v = t.vel;
-  v.y -= gravity * dt;
+  v.y -= ctx.gravity * dt;
 
   let timeLeft = dt;
   for (let bump = 0; bump < 3 && timeLeft > 0; bump++) {
@@ -295,7 +355,7 @@ function updateHopper(
         dz = t.wander.z - t.pos.z;
         d = Math.hypot(dx, dz);
       }
-      const speed = (def.speed ?? 7) * speedScale * rng.range(0.75, 1.15);
+      const speed = (def.speed ?? 7) * ctx.speedScale * rng.range(0.75, 1.15);
       if (d > 1e-3) {
         v.x = (dx / d) * speed;
         v.z = (dz / d) * speed;
@@ -312,7 +372,7 @@ function updateHopper(
   const r = def.region!;
   const slack = 12;
   return !(
-    t.pos.y < killY ||
+    t.pos.y < ctx.killY ||
     t.pos.x < r.minX - slack ||
     t.pos.x > r.maxX + slack ||
     t.pos.z < r.minZ - slack ||
@@ -333,41 +393,82 @@ function updateSentry(t: Target, dt: number, time: number): void {
 }
 
 /**
+ * A skier bot: head for a wandering goal with the ski key held, and spend
+ * booster energy on climbs and whenever it has lost its speed. Crude, but it
+ * produces the long arcs over crests that make these worth practising on.
+ */
+function updateSkier(t: Target, ctx: TargetCtx): void {
+  const glide = ctx.glide!;
+  const b = t.body!;
+  const o = b.origin;
+  const v = b.velocity;
+  const input = t.input;
+
+  let gx = t.wander.x - o.x;
+  let gz = t.wander.z - o.z;
+  let gd = Math.hypot(gx, gz);
+  if (gd < 50 || ctx.time >= t.retargetAt) {
+    pickGoal(t, ctx.rng, glide);
+    t.retargetAt = ctx.time + ctx.rng.range(8, 18);
+    gx = t.wander.x - o.x;
+    gz = t.wander.z - o.z;
+    gd = Math.hypot(gx, gz) || 1;
+  }
+  gx /= gd;
+  gz /= gd;
+  input.yaw = Math.atan2(-gx, -gz);
+
+  const speed = Math.hypot(v.x, v.z);
+  const cruise = SKIER_CRUISE_SPEED * ctx.speedScale;
+  // Is the ground ahead rising? Look a second or so down the line of travel.
+  const look = Math.max(20, speed * 0.9);
+  const hx = speed > 2 ? v.x / speed : gx;
+  const hz = speed > 2 ? v.z / speed : gz;
+  const uphill = glide.terrain.height(o.x + hx * look, o.z + hz * look) - glide.terrain.height(o.x, o.z) > look * 0.12;
+
+  if (input.duck) {
+    // Burning: stop when nearly dry, or once over the top and coasting.
+    if (b.energy < 8 || (!uphill && v.y > 5) || speed > cruise) input.duck = false;
+  } else if (b.energy > 65 && speed < cruise && (uphill || speed < 10)) {
+    input.duck = true;
+  }
+  input.forward = speed < cruise ? 1 : 0;
+
+  glideMove(b, input, ctx.dt, glide);
+  vset(t.pos, o.x, o.y + GLIDE_HOVER, o.z);
+  vcopy(t.vel, v);
+}
+
+/**
  * Advance one target by a tick. Returns 'spawned' on the tick it comes back
  * to life so the caller can announce it.
  */
-export function updateTarget(
-  t: Target,
-  dt: number,
-  time: number,
-  col: CollisionWorld,
-  rng: Rng,
-  killY: number,
-  gravity: number,
-  speedScale = 1,
-): 'spawned' | null {
+export function updateTarget(t: Target, ctx: TargetCtx): 'spawned' | null {
   if (!t.alive) {
-    if (time >= t.respawnAt) {
-      placeTarget(t, rng, time);
+    if (ctx.time >= t.respawnAt) {
+      placeTarget(t, ctx.rng, ctx.time, ctx.glide);
       return 'spawned';
     }
     return null;
   }
   switch (t.kind) {
     case 'strafer':
-      updateStrafer(t, dt, time, rng, speedScale);
+      updateStrafer(t, ctx.dt, ctx.time, ctx.rng, ctx.speedScale);
       break;
     case 'floater':
-      updateFloater(t, dt, speedScale);
+      updateFloater(t, ctx.dt, ctx.speedScale);
       break;
     case 'hopper':
-      if (!updateHopper(t, dt, col, rng, killY, gravity, speedScale)) {
-        placeTarget(t, rng, time);
+      if (!updateHopper(t, ctx)) {
+        placeTarget(t, ctx.rng, ctx.time, ctx.glide);
         return 'spawned';
       }
       break;
     case 'sentry':
-      updateSentry(t, dt, time);
+      updateSentry(t, ctx.dt, ctx.time);
+      break;
+    case 'skier':
+      updateSkier(t, ctx);
       break;
   }
   return null;

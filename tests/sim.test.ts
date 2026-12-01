@@ -22,11 +22,16 @@ import { World } from '../src/sim/world';
 /** A big flat floor with nothing on it. */
 function flatMap(extra: MapData['brushes'] = []): MapData {
   return {
+    id: 'flat',
     name: 'flat',
+    movement: 'arena',
     brushes: [box(-500, -1, -500, 500, 0, 500, 'floor'), ...extra],
+    terrain: null,
+    playRadius: 0,
     jumpPads: [],
     spawns: [{ pos: vec3(0, 0.01, 0), yaw: 0 }],
     targets: [],
+    weapons: [],
     killY: -50,
     boundsMin: vec3(-600, -100, -600),
     boundsMax: vec3(600, 600, 600),
@@ -35,6 +40,8 @@ function flatMap(extra: MapData['brushes'] = []): MapData {
     sunColor: [1, 1, 1],
     skyColor: [1, 1, 1],
     ambientColor: [0, 0, 0],
+    sky: 'day',
+    beacons: [],
   };
 }
 

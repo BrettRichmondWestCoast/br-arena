@@ -4,8 +4,12 @@
 
 import { CollisionWorld, MASK_PLAYER, MASK_SHOT, Trace, segmentSphere } from './collision';
 import {
+  ENERGY_MAX,
   EYE_HEIGHT,
   EYE_HEIGHT_DUCKED,
+  GLIDE_HOVER,
+  GLIDE_RADIUS,
+  type GlideTuning,
   HEALTH_REGEN_DELAY,
   HEALTH_REGEN_RATE,
   KNOCKBACK_PER_POINT,
@@ -18,14 +22,16 @@ import {
   SELF_DAMAGE_SCALE,
   TICK_DT,
   TUNING_AIR_CONTROL,
+  TUNING_GLIDE,
   U,
   WEAPON_DROP_TIME,
   WEAPON_RAISE_TIME,
 } from './constants';
+import { type GlideEnv, glideMove, placeOnTerrain } from './glide';
 import type { MapData } from './mapdef';
 import { type MoveEnv, jumpPadVelocity, playerMaxs, playerMins, pmove } from './pmove';
 import { Rng } from './rng';
-import { TARGET_RESPAWN_DELAY, type Target, createTarget, knockTarget, updateTarget } from './targets';
+import { TARGET_RESPAWN_DELAY, type Target, type TargetCtx, createTarget, knockTarget, updateTarget } from './targets';
 import {
   type GameEvent,
   type PlayerState,
@@ -88,8 +94,10 @@ export class World {
   /** Movement tuning. Change it through applyTuning() so jump pads stay calibrated. */
   tuning: MoveTuning = TUNING_AIR_CONTROL;
   autoHop = true;
+  /** Tuning for glide movement, on maps that use it. Fields may be changed at any time. */
+  readonly glide: GlideTuning = { ...TUNING_GLIDE };
   /** This world's weapon definitions; safe to adjust at runtime. */
-  readonly weapons: WeaponDef[] = WEAPONS.map((w) => ({ ...w }));
+  readonly weapons: WeaponDef[];
   /** Multiplier on all knockback the player receives. */
   knockbackScale = 1;
   /** Multiplier on how fast the training targets travel. */
@@ -97,13 +105,17 @@ export class World {
 
   private readonly rng: Rng;
   private readonly env: MoveEnv;
+  /** Present on maps with terrain movement. */
+  private readonly glideEnv: GlideEnv | null;
+  private readonly targetCtx: TargetCtx;
   private nextProjectileId = 1;
   private stuckTicks = 0;
 
   constructor(map: MapData, seed = 1337) {
     this.map = map;
-    this.col = new CollisionWorld(map.brushes);
+    this.col = new CollisionWorld(map.brushes, map.terrain);
     this.rng = new Rng(seed);
+    this.weapons = WEAPONS.map((w, i) => ({ ...w, ...map.weapons[i] }));
     this.player = {
       origin: vec3(),
       velocity: vec3(),
@@ -123,6 +135,11 @@ export class World {
       refireTime: 0,
       health: PLAYER_MAX_HEALTH,
       lastDamageTime: -100,
+      energy: ENERGY_MAX,
+      energyDelay: 0,
+      boosting: false,
+      skiing: false,
+      outOfBounds: false,
     };
     const self = this;
     this.env = {
@@ -136,8 +153,24 @@ export class World {
       },
       emit: (e) => this.events.push(e),
     };
+    this.glideEnv =
+      map.movement === 'glide' && map.terrain
+        ? { terrain: map.terrain, tuning: this.glide, playRadius: map.playRadius, emit: (e) => this.events.push(e) }
+        : null;
+    // Bots share the terrain and tuning but nobody needs to hear them land.
+    const botEnv = this.glideEnv ? { ...this.glideEnv, emit: undefined } : null;
+    this.targetCtx = {
+      dt: TICK_DT,
+      time: 0,
+      col: this.col,
+      rng: this.rng,
+      killY: map.killY,
+      gravity: this.tuning.gravity,
+      speedScale: 1,
+      glide: botEnv,
+    };
     for (let i = 0; i < WEAPON_COUNT; i++) this.stats.push({ shots: 0, hits: 0, damage: 0, kills: 0 });
-    map.targets.forEach((def, i) => this.targets.push(createTarget(i, def, this.rng)));
+    map.targets.forEach((def, i) => this.targets.push(createTarget(i, def, this.rng, botEnv)));
     this.respawnPlayer(0);
   }
 
@@ -164,11 +197,15 @@ export class World {
     const sp = spawns[index >= 0 ? index % spawns.length : this.rng.int(spawns.length)];
     const p = this.player;
     vcopy(p.origin, sp.pos);
-    vcopy(this.prevOrigin, sp.pos);
     vset(p.velocity, 0, 0, 0);
+    // On terrain, spawn points only say where; the ground says how high.
+    if (this.glideEnv) placeOnTerrain(p, this.glideEnv.terrain, sp.pos.x, sp.pos.z);
+    vcopy(this.prevOrigin, p.origin);
+    p.energy = ENERGY_MAX;
+    p.energyDelay = 0;
     p.yaw = sp.yaw;
     p.pitch = 0;
-    p.onGround = false;
+    if (!this.glideEnv) p.onGround = false;
     p.groundPlane = false;
     p.ducked = false;
     p.knockbackTime = 0;
@@ -179,7 +216,9 @@ export class World {
     this.events.push({ type: 'respawn', yaw: sp.yaw });
   }
 
+  /** Height of the eye (and of the muzzle) above the player's origin. */
   eyeHeight(): number {
+    if (this.glideEnv) return GLIDE_HOVER;
     return this.player.ducked ? EYE_HEIGHT_DUCKED : EYE_HEIGHT;
   }
 
@@ -193,10 +232,18 @@ export class World {
     for (const pr of this.projectiles) if (pr.active) vcopy(pr.prev, pr.pos);
     for (const t of this.targets) vcopy(t.prev, t.pos);
 
-    pmove(p, cmd, dt, this.env);
-    this.checkStuck();
-
-    const speed = Math.hypot(p.velocity.x, p.velocity.z);
+    let speed: number;
+    if (this.glideEnv) {
+      p.yaw = cmd.yaw;
+      p.pitch = cmd.pitch;
+      glideMove(p, cmd, dt, this.glideEnv);
+      // When you are flying, all of your speed counts.
+      speed = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z);
+    } else {
+      pmove(p, cmd, dt, this.env);
+      this.checkStuck();
+      speed = Math.hypot(p.velocity.x, p.velocity.z);
+    }
     if (speed > this.topSpeed) this.topSpeed = speed;
 
     if (p.origin.y < this.map.killY) {
@@ -207,11 +254,12 @@ export class World {
     this.updateWeapon(cmd, dt);
     this.updateProjectiles(dt);
 
+    const ctx = this.targetCtx;
+    ctx.time = this.time;
+    ctx.gravity = this.tuning.gravity;
+    ctx.speedScale = this.targetSpeed;
     for (const t of this.targets) {
-      const spawned = updateTarget(t, dt, this.time, this.col, this.rng, this.map.killY, this.tuning.gravity, this.targetSpeed);
-      if (spawned === 'spawned') {
-        this.events.push({ type: 'targetSpawn', targetId: t.id });
-      }
+      if (updateTarget(t, ctx) === 'spawned') this.events.push({ type: 'targetSpawn', targetId: t.id });
     }
 
     if (p.health < PLAYER_MAX_HEALTH && this.time - p.lastDamageTime > HEALTH_REGEN_DELAY) {
@@ -320,7 +368,14 @@ export class World {
     pr.age = 0;
     vcopy(pr.pos, start);
     vcopy(pr.prev, start);
-    vset(pr.vel, fwd.x * def.speed, fwd.y * def.speed, fwd.z * def.speed);
+    // Optionally carry some of the shooter's own velocity (see WeaponDef.inherit).
+    const k = def.inherit;
+    vset(
+      pr.vel,
+      fwd.x * def.speed + p.velocity.x * k,
+      fwd.y * def.speed + p.velocity.y * k,
+      fwd.z * def.speed + p.velocity.z * k,
+    );
 
     this.stats[def.id].shots++;
     this.events.push({ type: 'fire', weapon: def.id, projId: pr.id, pos: vclone(start), dir: vclone(fwd) });
@@ -460,9 +515,25 @@ export class World {
       if (this.damageTarget(t, points, def.id, t.pos, true, dir)) hitAny = true;
     }
 
-    // The player catches their own splash: this is what rocket jumps are made of.
+    // The player catches their own splash: this is what blast jumps are made of.
     const p = this.player;
     const o = p.origin;
+    if (this.glideEnv) {
+      // A gliding player is an orb floating above its contact point.
+      const cx = o.x - origin.x;
+      const cy = o.y + GLIDE_HOVER - origin.y;
+      const cz = o.z - origin.z;
+      const centre = Math.hypot(cx, cy, cz);
+      const dist = Math.max(0, centre - GLIDE_RADIUS);
+      if (dist < radius && !this.col.rayBlocked(origin.x, origin.y, origin.z, o.x, o.y + GLIDE_HOVER, o.z, MASK_SHOT)) {
+        const points = def.splashDamage * (1 - dist / radius);
+        if (centre > 1e-6) vset(dir, cx / centre, cy / centre, cz / centre);
+        else vset(dir, 0, 1, 0);
+        this.knockPlayer(dir, points);
+        this.damagePlayer(points * SELF_DAMAGE_SCALE, dir);
+      }
+      return hitAny;
+    }
     const top = p.ducked ? PLAYER_DUCK_HEIGHT : PLAYER_HEIGHT;
     const ex = origin.x < o.x - PLAYER_HALF_WIDTH ? o.x - PLAYER_HALF_WIDTH - origin.x : origin.x > o.x + PLAYER_HALF_WIDTH ? origin.x - (o.x + PLAYER_HALF_WIDTH) : 0;
     const ey = origin.y < o.y ? o.y - origin.y : origin.y > o.y + top ? origin.y - (o.y + top) : 0;

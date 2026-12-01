@@ -1,0 +1,258 @@
+// "Dune Sea" — a vast pit of rolling sand.
+//
+// A bowl nearly two kilometres across whose floor is a field of dunes: long
+// crests with broad faces to ski down, rolling hills between them, and calmer
+// flats here and there. The bowl wall rises 170 m at the edge, so the whole
+// arena is one enormous half-pipe that always hands your speed back.
+//
+// The ground is generated from deterministic noise, so every client and a
+// future server build the identical surface from this code alone.
+
+import type { Beacon, MapData } from '../mapdef';
+import type { TargetDef } from '../targets';
+import { Heightfield, fbm2, noise2 } from '../terrain';
+import type { SpawnPoint } from '../types';
+import { type Vec3, vec3, vnormalize } from '../vec';
+
+const CELLS = 640;
+const CELL_SIZE = 4;
+const SEED = 20;
+
+/** Where the dune floor gives way to the bowl wall, and where the wall crests. */
+const PIT_RADIUS = 540;
+const RIM_RADIUS = 800;
+const RIM_HEIGHT = 170;
+/** Players are turned back here, most of the way up the wall. */
+const PLAY_RADIUS = 770;
+
+function smooth(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+}
+
+/** Height of the sand at a world position. */
+export function duneHeight(x: number, z: number): number {
+  const r = Math.hypot(x, z);
+
+  // The pit: a shallow dish, then the wall, then the open desert beyond the rim.
+  const dish = 16 * Math.min(r / PIT_RADIUS, 1.6) ** 2;
+  const wall = RIM_HEIGHT * smooth((r - PIT_RADIUS) / (RIM_RADIUS - PIT_RADIUS));
+  const beyond = -80 * smooth((r - RIM_RADIUS) / 320);
+
+  // Big dunes: long crests lying across the wind. The coordinates are turned
+  // off-axis and bent by a slow warp so no two crests run quite parallel.
+  const u = x * 0.8 + z * 0.6 + (noise2(x / 420, z / 420, SEED + 3) - 0.5) * 220;
+  const w = -x * 0.6 + z * 0.8 + (noise2(x / 380, z / 380, SEED + 5) - 0.5) * 160;
+  const n = noise2(u / 310, w / 200, SEED);
+  // Ridged noise gives crests; the small constant rounds them off so they can be skied over.
+  const big = (1 - Math.sqrt((2 * n - 1) ** 2 + 0.03)) * 36;
+
+  // Rolling hills in between, and a gentle swell on top of everything.
+  const hills = (fbm2(x / 150, z / 150, SEED + 11, 2) - 0.5) * 24;
+  const swell = (noise2(x / 56, z / 56, SEED + 19) - 0.5) * 2.6;
+
+  // Some regions are tall dune seas, others nearly flat pans.
+  const drama = 0.4 + 0.85 * smooth(noise2(x / 560, z / 560, SEED + 31) * 1.3 - 0.15);
+  // The wall itself is smoother, so it works as a ramp.
+  const onWall = 1 - 0.6 * smooth((r - PIT_RADIUS) / (RIM_RADIUS - PIT_RADIUS));
+
+  return dish + wall + beyond + ((big + hills) * drama + swell) * onWall;
+}
+
+function buildTerrain(): Heightfield {
+  const n = CELLS + 1;
+  const heights = new Float32Array(n * n);
+  const origin = (-CELLS * CELL_SIZE) / 2;
+  for (let j = 0; j < n; j++) {
+    const z = origin + j * CELL_SIZE;
+    for (let i = 0; i < n; i++) heights[j * n + i] = duneHeight(origin + i * CELL_SIZE, z);
+  }
+  return new Heightfield(CELLS, CELL_SIZE, heights);
+}
+
+/** The highest grid point within `radius` of (cx, cz). */
+function highestNear(t: Heightfield, cx: number, cz: number, radius: number): [number, number] {
+  let best = -Infinity;
+  let bx = cx;
+  let bz = cz;
+  for (let z = cz - radius; z <= cz + radius; z += t.cellSize) {
+    for (let x = cx - radius; x <= cx + radius; x += t.cellSize) {
+      if ((x - cx) ** 2 + (z - cz) ** 2 > radius * radius) continue;
+      const h = t.height(x, z);
+      if (h > best) {
+        best = h;
+        bx = x;
+        bz = z;
+      }
+    }
+  }
+  return [bx, bz];
+}
+
+/** Yaw that faces the best run downhill from (x, z). */
+function downhillYaw(t: Heightfield, x: number, z: number): number {
+  let best = Infinity;
+  let yaw = 0;
+  for (let k = 0; k < 32; k++) {
+    const a = (k / 32) * Math.PI * 2;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    // Favour a long descent over a short drop.
+    const h = t.height(x + dx * 60, z + dz * 60) + t.height(x + dx * 140, z + dz * 140);
+    if (h < best) {
+      best = h;
+      yaw = Math.atan2(-dx, -dz);
+    }
+  }
+  return yaw;
+}
+
+export function buildDuneSea(): MapData {
+  const terrain = buildTerrain();
+  const polar = (r: number, degrees: number): [number, number] => {
+    const a = (degrees * Math.PI) / 180;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  };
+
+  // --- spawns: dune crests with a run downhill in front of you ---
+  const spawns: SpawnPoint[] = [];
+  const addSpawn = (cx: number, cz: number, search: number): void => {
+    const [x, z] = highestNear(terrain, cx, cz, search);
+    spawns.push({ pos: vec3(x, terrain.height(x, z), z), yaw: downhillYaw(terrain, x, z) });
+  };
+  addSpawn(0, 0, 200);
+  for (const a of [20, 92, 164, 236, 308]) {
+    const [x, z] = polar(340, a);
+    addSpawn(x, z, 150);
+  }
+  const home = spawns[0].pos;
+
+  // --- targets ---
+  /** A closed loop that follows the ground at a fixed clearance. */
+  const hugging = (cx: number, cz: number, radius: number, lift: number): Vec3[] => {
+    const pts: Vec3[] = [];
+    const count = Math.max(12, Math.round((radius * 2 * Math.PI) / 16));
+    for (let k = 0; k < count; k++) {
+      const a = (k / count) * Math.PI * 2;
+      const x = cx + Math.cos(a) * radius;
+      const z = cz + Math.sin(a) * radius * 0.8;
+      pts.push(vec3(x, terrain.height(x, z) + lift, z));
+    }
+    return pts;
+  };
+  /** A closed loop through the air, clear of everything beneath it. */
+  const soaring = (cx: number, cz: number, radius: number, lift: number): Vec3[] => {
+    let top = -Infinity;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      top = Math.max(top, terrain.height(cx + Math.cos(a) * radius, cz + Math.sin(a) * radius));
+    }
+    const pts: Vec3[] = [];
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      pts.push(vec3(cx + Math.cos(a) * radius, top + lift + Math.sin(a * 2) * lift * 0.35, cz + Math.sin(a) * radius));
+    }
+    return pts;
+  };
+  const hover = (x: number, z: number, lift: number): Vec3 => vec3(x, terrain.height(x, z) + lift, z);
+
+  const R = 0.7;
+  const targets: TargetDef[] = [];
+  // Drifters: slow orbs circling over the sand. The easy ones, close to the first spawn.
+  for (const [dx, dz, radius, speed] of [
+    [40, -70, 34, 7],
+    [-90, 30, 48, 9],
+    [110, 80, 60, 11],
+    [-40, 170, 70, 12],
+  ] as const) {
+    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(home.x + dx, home.z + dz, radius, 2.2) });
+  }
+  for (const [r, a, radius, speed] of [
+    [300, 40, 70, 12],
+    [360, 130, 90, 14],
+    [280, 215, 60, 10],
+    [420, 300, 100, 15],
+  ] as const) {
+    const [x, z] = polar(r, a);
+    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(x, z, radius, 2.2) });
+  }
+  // Soarers: fast arcs high overhead, like someone at the top of a long boost.
+  for (const [r, a, radius, lift, speed] of [
+    [120, 200, 90, 24, 18],
+    [260, 80, 130, 34, 22],
+    [330, 260, 150, 44, 24],
+    [460, 350, 120, 30, 20],
+  ] as const) {
+    const [x, z] = polar(r, a);
+    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: soaring(x, z, radius, lift) });
+  }
+  // One big slow one over the middle, for sustained fire.
+  targets.push({ kind: 'floater', radius: 1.5, health: 400, speed: 6, path: soaring(home.x * 0.5, home.z * 0.5, 70, 18) });
+  // Sentries: still orbs hanging over crests, from close to very far.
+  for (const [r, a, lift, radius] of [
+    [70, 150, 3, 0.6],
+    [130, 330, 3, 0.6],
+    [210, 250, 4, 0.7],
+    [300, 100, 4, 0.8],
+    [400, 190, 5, 0.9],
+    [520, 20, 6, 1.0],
+    [600, 290, 6, 1.0],
+  ] as const) {
+    const [cx, cz] = polar(r, a);
+    const [x, z] = highestNear(terrain, home.x + cx, home.z + cz, 40);
+    targets.push({ kind: 'sentry', radius, health: 60, pos: hover(x, z, lift), bob: 0.35 });
+  }
+  // Skiers: bots moving the way players do.
+  for (const [r, a] of [
+    [150, 60],
+    [190, 180],
+    [240, 300],
+    [330, 20],
+    [380, 140],
+    [430, 250],
+  ] as const) {
+    const [x, z] = polar(r, a);
+    targets.push({ kind: 'skier', radius: R, health: 100, home: vec3(x, 0, z) });
+  }
+
+  // --- landmarks: pillars of light at the centre and around the rim ---
+  const beacons: Beacon[] = [{ x: 0, z: 0, color: [1.0, 0.86, 0.6], height: 520, radius: 3.2 }];
+  for (let k = 0; k < 6; k++) {
+    const [x, z] = polar(RIM_RADIUS, k * 60 + 30);
+    beacons.push({ x, z, color: k % 2 ? [1.0, 0.35, 0.85] : [0.35, 0.85, 1.0], height: 420, radius: 4.5 });
+  }
+
+  // Low sun: long shadows, and enough dusk for light to read as light.
+  const sunDir = vec3(0.8, 0.25, -0.54);
+  vnormalize(sunDir, sunDir);
+
+  const extent = terrain.extent + 60;
+  return {
+    id: 'dunes',
+    name: 'Dune Sea',
+    movement: 'glide',
+    brushes: [],
+    terrain,
+    playRadius: PLAY_RADIUS,
+    jumpPads: [],
+    spawns,
+    targets,
+    // Everything here happens faster and further apart, so shots are quicker
+    // and carry half the shooter's own velocity.
+    weapons: [
+      { speed: 75, refire: 1.0, splashRadius: 6.5, hitRadius: 0.3, lifetime: 8, inherit: 0.5 },
+      { speed: 150, splashRadius: 0.9, hitRadius: 0.25, lifetime: 3, inherit: 0.5 },
+      { speed: 900, hitRadius: 0.15, lifetime: 1.6, inherit: 0 },
+    ],
+    killY: terrain.minY - 500,
+    boundsMin: vec3(-extent, terrain.minY - 60, -extent),
+    boundsMax: vec3(extent, terrain.maxY + 800, extent),
+    lights: [],
+    sunDir,
+    sunColor: [1.4, 0.74, 0.42],
+    skyColor: [0.34, 0.37, 0.62],
+    ambientColor: [0.15, 0.13, 0.22],
+    sky: 'dusk',
+    beacons,
+  };
+}

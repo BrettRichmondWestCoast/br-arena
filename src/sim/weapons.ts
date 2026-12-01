@@ -20,6 +20,12 @@ export interface WeaponDef {
   hitRadius: number;
   /** Seconds before an unexploded projectile is removed. */
   lifetime: number;
+  /**
+   * Fraction of the shooter's velocity added to the projectile. Zero keeps
+   * shots exactly on the crosshair; at skiing speeds some inheritance is what
+   * stops you outrunning your own shots.
+   */
+  inherit: number;
   /** Signature colour for effects and UI. */
   color: number;
 }
@@ -30,9 +36,10 @@ export interface WeaponDef {
  */
 export const WEAPONS: readonly Readonly<WeaponDef>[] = [
   {
-    // Slow, heavy, big splash. Aim at feet and where targets are going to be.
+    // A slow, heavy ball of light that bursts with a big splash. Aim at the
+    // ground where targets are going to be.
     id: W_ROCKET,
-    name: 'Rocket Launcher',
+    name: 'Blast Orb',
     refire: 0.8,
     speed: 1000 * U,
     damage: 100,
@@ -40,12 +47,13 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     splashRadius: 120 * U,
     hitRadius: 0.1,
     lifetime: 10,
+    inherit: 0,
     color: 0xff7a2a,
   },
   {
-    // Rapid stream of medium-speed orbs: rewards tracking.
+    // Rapid stream of small, quick orbs: rewards tracking.
     id: W_ORB,
-    name: 'Orb Repeater',
+    name: 'Pulse Repeater',
     refire: 0.1,
     speed: 2400 * U,
     damage: 20,
@@ -53,12 +61,13 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     splashRadius: 20 * U,
     hitRadius: 0.15,
     lifetime: 4,
+    inherit: 0,
     color: 0x3fe8ff,
   },
   {
-    // Near-instant bolt with a long cooldown: the precision weapon.
+    // Near-instant beam with a long cooldown: the precision weapon.
     id: W_LASER,
-    name: 'Laser Lance',
+    name: 'Light Lance',
     refire: 1.5,
     speed: 9000 * U,
     damage: 100,
@@ -66,6 +75,7 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     splashRadius: 0,
     hitRadius: 0.05,
     lifetime: 2,
+    inherit: 0,
     color: 0xff3df2,
   },
 ];

@@ -8,6 +8,7 @@
 // This gives exact, tunnelling-free collision at any speed with no physics
 // engine, and the same code is cheap enough to run on a server.
 
+import type { Heightfield } from './terrain';
 import { type Vec3, vec3 } from './vec';
 
 export const CONTENTS_SOLID = 1; // blocks everything
@@ -71,27 +72,39 @@ const ZERO: Vec3 = Object.freeze(vec3()) as Vec3;
 
 export class CollisionWorld {
   readonly brushes: Brush[];
+  /** Optional ground surface. Rays and spheres collide with it; box sweeps do not. */
+  readonly terrain: Heightfield | null;
 
-  constructor(brushes: readonly Brush[]) {
+  constructor(brushes: readonly Brush[], terrain: Heightfield | null = null) {
     this.brushes = brushes.filter((b) => b.contents !== 0);
+    this.terrain = terrain;
   }
 
   /** Sweep an AABB (mins/maxs relative to the moving origin) from start to end. */
   traceBox(tr: Trace, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: number): Trace {
-    return this.sweep(tr, start, end, mins, maxs, 0, mask);
+    return this.sweep(tr, start, end, mins, maxs, 0, mask, false);
   }
 
   /** Sweep a sphere from start to end. */
   traceSphere(tr: Trace, start: Vec3, end: Vec3, radius: number, mask: number): Trace {
-    return this.sweep(tr, start, end, ZERO, ZERO, radius, mask);
+    return this.sweep(tr, start, end, ZERO, ZERO, radius, mask, true);
   }
 
   /** Sweep a point from start to end. */
   traceRay(tr: Trace, start: Vec3, end: Vec3, mask: number): Trace {
-    return this.sweep(tr, start, end, ZERO, ZERO, 0, mask);
+    return this.sweep(tr, start, end, ZERO, ZERO, 0, mask, true);
   }
 
-  private sweep(tr: Trace, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, radius: number, mask: number): Trace {
+  private sweep(
+    tr: Trace,
+    start: Vec3,
+    end: Vec3,
+    mins: Vec3,
+    maxs: Vec3,
+    radius: number,
+    mask: number,
+    useTerrain: boolean,
+  ): Trace {
     const sx = start.x;
     const sy = start.y;
     const sz = start.z;
@@ -200,6 +213,8 @@ export class CollisionWorld {
       }
     }
 
+    if (useTerrain && this.terrain) this.terrain.traceRay(tr, start, end, radius);
+
     const f = tr.fraction;
     if (f === 1) {
       tr.endpos.x = ex;
@@ -265,11 +280,12 @@ export class CollisionWorld {
       }
       if (enter < leave && enter > -1) return true;
     }
-    return false;
+    return this.terrain !== null && this.terrain.rayBlocked(sx, sy, sz, ex, ey, ez);
   }
 
   /** Is the point strictly inside a brush (by more than `tolerance`)? */
   pointInSolid(x: number, y: number, z: number, mask: number, tolerance = 0): boolean {
+    if (this.terrain && y < this.terrain.height(x, z) - tolerance) return true;
     const brushes = this.brushes;
     for (let bi = 0; bi < brushes.length; bi++) {
       const b = brushes[bi];
