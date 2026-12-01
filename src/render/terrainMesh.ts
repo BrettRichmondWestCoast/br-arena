@@ -9,6 +9,7 @@
 // landscape to a few tens of thousands of triangles on screen.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MapData, RGB } from '../sim/mapdef';
 import type { Heightfield } from '../sim/terrain';
 
@@ -124,9 +125,9 @@ void main() {
 `;
 
 /** Cells along one side of a chunk. Must divide the terrain size and be divisible by every LOD stride. */
-const CHUNK = 32;
-const LOD_STRIDES = [1, 2, 4];
-const LOD_DISTANCES = [0, 320, 680];
+const CHUNK = 64;
+const LOD_STRIDES = [1, 2, 4, 8];
+const LOD_DISTANCES = [0, 400, 800, 1500];
 /** Skirts hang this far below chunk edges to hide the seams between detail levels. */
 const SKIRT = 5;
 
@@ -338,7 +339,7 @@ export async function buildTerrainMesh(
       const cz = t.origin + (j0 + CHUNK / 2) * t.cellSize;
       const cy = t.at(i0 + CHUNK / 2, j0 + CHUNK / 2);
       // Out past the rim nobody ever gets close: only the coarsest level is built.
-      const remote = Math.hypot(cx, cz) > map.playRadius + 260;
+      const remote = Math.hypot(cx, cz) > map.playRadius + 320;
       const lod = new THREE.LOD();
       lod.position.set(cx, cy, cz);
       for (let level = remote ? LOD_STRIDES.length - 1 : 0; level < LOD_STRIDES.length; level++) {
@@ -381,30 +382,43 @@ export function buildBeacons(map: MapData): THREE.Group {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
 
-  const geo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0);
+  // Every pillar goes into one mesh, coloured per vertex, so they are a single draw call.
+  const parts: THREE.BufferGeometry[] = [];
+  const m = new THREE.Matrix4();
   for (const b of map.beacons) {
     const base = map.terrain.height(b.x, b.z) - 4;
-    for (const [scale, opacity] of [
+    for (const [scale, strength] of [
       [1, 0.3],
       [0.3, 0.75],
     ] as const) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: tex,
-        color: new THREE.Color(b.color[0], b.color[1], b.color[2]),
-        transparent: true,
-        opacity,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(b.x, base, b.z);
-      mesh.scale.set(b.radius * scale, b.height, b.radius * scale);
-      mesh.renderOrder = 3;
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      group.add(mesh);
+      const geo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0);
+      m.makeScale(b.radius * scale, b.height, b.radius * scale).setPosition(b.x, base, b.z);
+      geo.applyMatrix4(m);
+      const count = geo.getAttribute('position').count;
+      const colors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = b.color[0] * strength;
+        colors[i * 3 + 1] = b.color[1] * strength;
+        colors[i * 3 + 2] = b.color[2] * strength;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      parts.push(geo);
     }
   }
+  const mesh = new THREE.Mesh(
+    mergeGeometries(parts),
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      vertexColors: true,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  group.add(mesh);
   return group;
 }

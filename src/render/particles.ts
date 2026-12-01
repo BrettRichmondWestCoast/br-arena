@@ -59,6 +59,8 @@ export class ParticleSystem {
   private readonly max: number;
   private readonly data: Float32Array;
   private count = 0;
+  /** Sprites to draw this frame only: x, y, z, size, r, g, b, a. */
+  private readonly frame: number[] = [];
   private readonly offsets: THREE.InstancedBufferAttribute;
   private readonly sizes: THREE.InstancedBufferAttribute;
   private readonly colors: THREE.InstancedBufferAttribute;
@@ -126,6 +128,15 @@ export class ParticleSystem {
     this.count++;
   }
 
+  /**
+   * Draw one glow this frame, in the same draw call as the particles. This is
+   * how everything that is simply "a light" gets on screen (orbs, halos,
+   * shots), however many of them there are. Call before update().
+   */
+  sprite(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number): void {
+    this.frame.push(x, y, z, size, r, g, b, a);
+  }
+
   update(dt: number): void {
     const d = this.data;
     const off = this.offsets.array as Float32Array;
@@ -162,6 +173,19 @@ export class ParticleSystem {
       i++;
     }
     this.count = n;
+    // This frame's sprites go after the live particles.
+    const f = this.frame;
+    for (let k = 0; k + 7 < f.length && n < this.max; k += 8, n++) {
+      off[n * 3] = f[k];
+      off[n * 3 + 1] = f[k + 1];
+      off[n * 3 + 2] = f[k + 2];
+      siz[n] = f[k + 3];
+      col[n * 4] = f[k + 4];
+      col[n * 4 + 1] = f[k + 5];
+      col[n * 4 + 2] = f[k + 6];
+      col[n * 4 + 3] = f[k + 7];
+    }
+    f.length = 0;
     this.geometry.instanceCount = n;
     if (n > 0) {
       this.offsets.clearUpdateRanges();

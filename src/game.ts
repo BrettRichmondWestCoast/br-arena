@@ -203,7 +203,7 @@ export class Game {
       this.dust = new Dust();
       gfx.scene.add(this.dust.lines);
       this.effects = new Effects(gfx.scene, uniforms, uniforms, glow);
-      this.targets = new TargetViews(gfx.scene, world, glow, 1 / uniforms.fogDensity.value);
+      this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive, 1 / uniforms.fogDensity.value);
       summary = `${mesh.chunks} terrain chunks, ${mesh.triangles} triangles at full detail, built in ${Math.round(mesh.bakeMs)} ms`;
     } else {
       const textures = createWorldTextures(gfx.renderer.capabilities.getMaxAnisotropy());
@@ -211,13 +211,13 @@ export class Game {
       const mesh = await buildWorldMesh(map, textures, uniforms, progress);
       gfx.scene.add(mesh.group);
       this.effects = new Effects(gfx.scene, uniforms, null, glow);
-      this.targets = new TargetViews(gfx.scene, world, glow);
+      this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive);
       summary = `${mesh.triangles} triangles, lighting baked in ${Math.round(mesh.bakeMs)} ms`;
     }
 
     this.sky = new Sky(map.sunDir, map.sky);
     gfx.scene.add(this.sky.mesh);
-    this.projectiles = new ProjectileViews(gfx.scene, this.effects, glow);
+    this.projectiles = new ProjectileViews(gfx.scene, this.effects);
     this.viewmodel = new ViewModel(gfx.vmScene, glow);
 
     // Compile every shader up front so the first burst of effects doesn't hitch.

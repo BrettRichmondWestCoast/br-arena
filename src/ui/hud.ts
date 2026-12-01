@@ -40,10 +40,14 @@ interface DamageNumber {
   total: number;
   life: number;
   rise: number;
+  /** Extra size right after a hit, shrinking back to nothing over POP_TIME. */
+  pop: number;
+  popAge: number;
   world: THREE.Vector3;
 }
 
 const DAMAGE_LIFE = 0.9;
+const POP_TIME = 0.16;
 const tmp = new THREE.Vector3();
 
 export class Hud {
@@ -234,7 +238,7 @@ export class Hud {
       n = this.numbers.find((q) => q.life <= 0);
       if (!n) {
         if (this.numbers.length >= 24) return;
-        n = { node: el('div', 'dmg'), key, total: 0, life: 0, rise: 0, world: new THREE.Vector3() };
+        n = { node: el('div', 'dmg'), key, total: 0, life: 0, rise: 0, pop: 0, popAge: 0, world: new THREE.Vector3() };
         this.damageLayer.append(n.node);
         this.numbers.push(n);
       }
@@ -248,8 +252,10 @@ export class Hud {
     n.node.textContent = String(n.total);
     n.node.style.color = killed ? '#ffe27a' : cssColor(WEAPONS[weapon].color);
     n.node.classList.toggle('kill', killed);
-    n.node.getAnimations().forEach((a) => a.cancel());
-    n.node.animate([{ scale: killed ? '1.7' : '1.35' }, { scale: '1' }], { duration: 160, easing: 'ease-out' });
+    // The pop is part of the number's own transform (see update), so it
+    // swells about its centre rather than about the corner of the screen.
+    n.pop = killed ? 0.7 : 0.35;
+    n.popAge = 0;
   }
 
   /** Red flash when you hurt yourself. */
@@ -379,7 +385,10 @@ export class Hud {
       }
       const x = (tmp.x * 0.5 + 0.5) * width;
       const y = (-tmp.y * 0.5 + 0.5) * height - 24 - n.rise;
-      n.node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      n.popAge += dt;
+      const k = Math.max(0, 1 - n.popAge / POP_TIME);
+      const scale = 1 + n.pop * k * k;
+      n.node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
       n.node.style.opacity = String(Math.min(1, n.life / 0.3));
     }
   }
