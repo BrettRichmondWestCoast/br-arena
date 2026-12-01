@@ -296,6 +296,8 @@ function stepSlideMove(ps: PlayerState, dt: number, env: MoveEnv, gravity: boole
   vcopy(startV, vel);
 
   if (!slideMove(ps, dt, env, gravity)) return; // got exactly where we wanted first try
+  // Where the plain move ended, to tell afterwards how much stepping lifted us.
+  const plainY = org.y;
 
   vcopy(down, startO);
   down.y -= STEP_SIZE;
@@ -322,7 +324,10 @@ function stepSlideMove(ps: PlayerState, dt: number, env: MoveEnv, gravity: boole
   if (!tr.allSolid) vcopy(org, tr.endpos);
   if (tr.fraction < 1) clipVelocity(vel, tr.normal, vel, OVERCLIP);
 
-  const delta = org.y - startO.y;
+  // Report only the height gained by stepping. Measuring from the start of
+  // the tick instead would count a jump's own rise as a "step" whenever the
+  // move brushed a wall, and the camera would lag behind every wall-hugging hop.
+  const delta = org.y - plainY;
   if (delta > MIN_STEP_EVENT) env.emit({ type: 'step', height: delta });
 }
 

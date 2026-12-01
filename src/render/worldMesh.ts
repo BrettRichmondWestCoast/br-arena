@@ -148,19 +148,19 @@ class Lighter {
     const col = this.col;
     const map = this.map;
 
-    // Tangent frame for the hemisphere samples.
+    // Orthonormal tangent frame for the hemisphere samples: t = normalize(a x n)
+    // for whichever of the Y and X axes is less aligned with the normal.
     let tx: number;
     let ty: number;
     let tz: number;
     if (Math.abs(ny) < 0.9) {
-      // t = normalize(Y x n)
       tx = nz;
       ty = 0;
       tz = -nx;
     } else {
-      tx = 1;
-      ty = 0;
-      tz = 0;
+      tx = 0;
+      ty = -nz;
+      tz = ny;
     }
     const tl = Math.hypot(tx, ty, tz);
     tx /= tl;

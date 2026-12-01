@@ -17,8 +17,9 @@ export class Gfx {
   readonly camera: THREE.PerspectiveCamera;
   readonly vmScene = new THREE.Scene();
   readonly vmCamera: THREE.PerspectiveCamera;
-  width = 1;
-  height = 1;
+  width = 0;
+  height = 0;
+  private pixelRatio = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -39,22 +40,28 @@ export class Gfx {
     this.vmScene.add(this.vmCamera);
   }
 
-  resize(renderScale: number): void {
+  /** Match the canvas to the window. Returns false if nothing needed to change. */
+  resize(renderScale: number): boolean {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    this.width = w;
-    this.height = h;
     let ratio = Math.min(window.devicePixelRatio || 1, 2);
     // Frame rate matters more than pixel count here: don't shade more than
     // roughly a 1440p frame however dense the display is.
     const budget = MAX_PIXELS / (w * h * ratio * ratio);
     if (budget < 1) ratio *= Math.sqrt(budget);
-    this.renderer.setPixelRatio(ratio * renderScale);
+    ratio *= renderScale;
+    // Resizing reallocates and clears the drawing buffer, so only do it for a real change.
+    if (w === this.width && h === this.height && Math.abs(ratio - this.pixelRatio) < 1e-4) return false;
+    this.width = w;
+    this.height = h;
+    this.pixelRatio = ratio;
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.vmCamera.aspect = w / h;
     this.vmCamera.updateProjectionMatrix();
+    return true;
   }
 
   setVerticalFov(deg: number): void {

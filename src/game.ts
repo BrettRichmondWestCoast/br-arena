@@ -84,7 +84,6 @@ export class Game {
   private eyeHeight = EYE_HEIGHT;
   private landDip = 0;
   private landVel = 0;
-  private kickPitch = 0;
   private kickRoll = 0;
   private fovV: number;
   /** 0 at normal field of view, 1 fully zoomed. */
@@ -118,7 +117,9 @@ export class Game {
 
     this.input.onLockChange = (locked) => {
       if (locked) {
+        // Capture works (again): leave the free-cursor fallback behind.
         this.lockFailures = 0;
+        this.freeLook = false;
         this.enterPlaying();
       } else {
         this.lastUnlock = performance.now();
@@ -128,7 +129,9 @@ export class Game {
     this.input.onLockError = () => this.lockFailed('failed');
     this.input.onAction = (action) => {
       if (action === 'pause') {
-        if (this.freeLook) this.pause();
+        // With a lock held, releasing it pauses us via pointerlockchange.
+        // Without one there is nothing to release, so pause directly.
+        if (this.freeLook || !this.input.pointerLocked) this.pause();
         else this.input.releaseLock();
       } else if (action === 'respawn' && this.state === 'playing') {
         // Step through the spawn points in turn, so the key always takes you somewhere new.
@@ -138,7 +141,9 @@ export class Game {
     window.addEventListener('blur', () => {
       if (this.state === 'playing' && this.freeLook) this.pause();
     });
-    window.addEventListener('resize', () => this.gfx.resize(this.settings.renderScale));
+    window.addEventListener('resize', () => {
+      if (this.gfx.resize(this.settings.renderScale)) this.redraw();
+    });
   }
 
   /** Build the level and everything that draws it, then start the frame loop. */
@@ -211,23 +216,34 @@ export class Game {
     this.sfx.setVolume(s.volume);
     this.hud.applySettings();
     this.gfx.resize(s.renderScale);
+    this.redraw();
+  }
+
+  /**
+   * Draw a frame right now without advancing time. Resizing clears the
+   * canvas, and while paused the frame loop only redraws occasionally, so
+   * anything that changes what should be on screen calls this.
+   */
+  private redraw(): void {
+    if (this.state !== 'loading' && !this.manualStepping) this.step(0);
   }
 
   private async play(): Promise<void> {
     this.sfx.unlock();
     this.menu.setNote('');
-    if (this.freeLook) {
-      this.enterPlaying();
-      return;
-    }
+    // Always ask for the mouse, even after falling back to a free cursor
+    // earlier: whatever blocked capture then may have been temporary.
     const result = await this.input.requestLock();
     if (result !== 'ok') this.lockFailed(result);
     // On success, pointerlockchange takes it from here.
   }
 
   private lockFailed(result: LockResult): void {
-    if (this.state !== 'menu' || this.freeLook) return;
-    if (result === 'unsupported' || result === 'blocked') {
+    if (this.state !== 'menu') return;
+    if (this.freeLook) {
+      // Capture is still unavailable: carry on without it, as before.
+      this.enterPlaying();
+    } else if (result === 'unsupported' || result === 'blocked') {
       this.startFreeLook();
     } else if (performance.now() - this.lastUnlock < RELOCK_COOLDOWN_MS) {
       // Browsers refuse to re-capture the mouse for a moment after Esc. The
@@ -361,7 +377,6 @@ export class Game {
           e.weapon === W_ORB ? 3 : 4.5,
           e.weapon === W_ORB ? 0.06 : 0.1,
         );
-        if (e.weapon !== W_ORB) this.kickPitch += e.weapon === W_ROCKET ? 0.012 : 0.008;
         break;
       }
       case 'impact': {
@@ -373,8 +388,7 @@ export class Game {
           const cam = this.gfx.camera.position;
           const d = Math.hypot(e.pos.x - cam.x, e.pos.y - cam.y, e.pos.z - cam.z);
           const k = Math.max(0, 1 - d / 14);
-          this.kickPitch += k * 0.02 * (Math.random() < 0.5 ? -1 : 1);
-          this.kickRoll += k * 0.025 * (Math.random() < 0.5 ? -1 : 1);
+          this.kickRoll += k * 0.03 * (Math.random() < 0.5 ? -1 : 1);
         } else if (e.weapon === W_ORB) {
           effects.orbImpact(e.pos, e.normal, !e.direct, def.splashRadius);
         } else {
@@ -533,7 +547,6 @@ export class Game {
     this.landDip += this.landVel * dt;
     if (this.landDip < -0.3) this.landDip = -0.3;
 
-    this.kickPitch *= Math.exp(-dt * 11);
     this.kickRoll *= Math.exp(-dt * 9);
 
     // Stairs: the hull pops up a step in one tick; the eye glides up instead.
@@ -545,14 +558,19 @@ export class Game {
       prev.y + (p.origin.y - prev.y) * alpha + this.eyeHeight - step + this.landDip,
       prev.z + (p.origin.z - prev.z) * alpha,
     );
-    // View angles come straight from the mouse: no interpolation, no added latency.
-    cam.rotation.set(input.pitch + this.kickPitch, input.yaw, this.kickRoll);
+    // View angles come straight from the mouse: no interpolation, no added
+    // latency. Shake only ever rolls the view about its own axis, so the
+    // centre of the screen is always exactly where shots will go.
+    cam.rotation.set(input.pitch, input.yaw, this.kickRoll);
 
     // Zoom.
     const baseV = quakeFovToVertical(this.settings.fov);
     const zooming = this.state === 'playing' && input.zoomHeld;
     const targetV = zooming ? Math.min(baseV, quakeFovToVertical(this.settings.zoomFov)) : baseV;
-    this.fovV = dt > 0 ? this.fovV + (targetV - this.fovV) * (1 - Math.exp(-dt * 24)) : this.fovV;
+    // Ease in and out of zoom while time is running; when paused (dt = 0)
+    // follow the setting directly so the menu's FOV slider previews live.
+    if (dt > 0) this.fovV += (targetV - this.fovV) * (1 - Math.exp(-dt * 24));
+    else this.fovV = targetV;
     if (Math.abs(this.fovV - targetV) < 0.01) this.fovV = targetV;
     gfx.setVerticalFov(this.fovV);
     const zoomV = quakeFovToVertical(this.settings.zoomFov);

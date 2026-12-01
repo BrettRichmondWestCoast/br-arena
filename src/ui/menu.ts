@@ -1,7 +1,16 @@
 // Start / pause menu with the settings panel.
 
 import { el } from './hud';
-import { type CrosshairStyle, DEFAULT_SETTINGS, DEFAULT_TUNING, type Settings, type Tuning, saveSettings } from './settings';
+import {
+  type CrosshairStyle,
+  DEFAULT_SETTINGS,
+  DEFAULT_TUNING,
+  SETTING_RANGE,
+  type Settings,
+  TUNING_RANGE,
+  type Tuning,
+  saveSettings,
+} from './settings';
 
 export interface MenuCallbacks {
   onPlay(): void;
@@ -92,12 +101,17 @@ export class Menu {
     const settingsPanel = el('div', 'tab-panel');
     const form = el('div', 'settings');
     const s = this.settings;
-    this.slider(form, 'Mouse sensitivity', () => s.sensitivity, (v) => (s.sensitivity = v), 0.2, 8, 0.05, (v) => v.toFixed(2));
-    this.slider(form, 'Field of view', () => s.fov, (v) => (s.fov = v), 70, 130, 1, (v) => `${v}`);
-    this.slider(form, 'Zoom field of view', () => s.zoomFov, (v) => (s.zoomFov = v), 15, 70, 1, (v) => `${v}`);
-    this.slider(form, 'Volume', () => s.volume, (v) => (s.volume = v), 0, 1, 0.01, (v) => `${Math.round(v * 100)}%`);
-    this.slider(form, 'Render scale', () => s.renderScale, (v) => (s.renderScale = v), 0.5, 1, 0.05, (v) => `${Math.round(v * 100)}%`);
-    this.slider(form, 'Crosshair size', () => s.crosshairSize, (v) => (s.crosshairSize = v), 0.5, 2.5, 0.1, (v) => v.toFixed(1));
+    const numeric = (label: string, key: keyof typeof SETTING_RANGE, format: (v: number) => string): void => {
+      const [min, max, step] = SETTING_RANGE[key];
+      this.slider(form, label, () => s[key], (v) => (s[key] = v), min, max, step, format);
+    };
+    const percent = (v: number): string => `${Math.round(v * 100)}%`;
+    numeric('Mouse sensitivity', 'sensitivity', (v) => v.toFixed(2));
+    numeric('Field of view', 'fov', (v) => `${v}`);
+    numeric('Zoom field of view', 'zoomFov', (v) => `${v}`);
+    numeric('Volume', 'volume', percent);
+    numeric('Render scale', 'renderScale', percent);
+    numeric('Crosshair size', 'crosshairSize', (v) => v.toFixed(1));
     this.choice(form, 'Crosshair', 'crosshairStyle', [
       ['cross', 'Cross'],
       ['dot', 'Dot'],
@@ -224,34 +238,36 @@ export class Menu {
     );
     const units = (v: number): string => `${Math.round(v)}`;
     const secs = (v: number): string => `${v.toFixed(2)}s`;
-    const group = (title: string, rows: [string, keyof Tuning, number, number, number, (v: number) => string][]): void => {
+    const times = (v: number): string => `×${v.toFixed(2)}`;
+    const group = (title: string, rows: [string, keyof Tuning, (v: number) => string][]): void => {
       panel.append(el('h3', '', title));
       const form = el('div', 'settings');
-      for (const [label, key, min, max, step, format] of rows) {
+      for (const [label, key, format] of rows) {
+        const [min, max, step] = TUNING_RANGE[key];
         this.slider(form, label, () => this.settings.tuning[key], (v) => (this.settings.tuning[key] = v), min, max, step, format);
       }
       panel.append(form);
     };
     group('Movement', [
-      ['Run speed', 'runSpeed', 200, 500, 10, units],
-      ['Jump speed', 'jumpSpeed', 180, 400, 5, units],
-      ['Gravity', 'gravity', 400, 1200, 25, units],
-      ['Knockback', 'knockback', 0.5, 2, 0.05, (v) => `×${v.toFixed(2)}`],
+      ['Run speed', 'runSpeed', units],
+      ['Jump speed', 'jumpSpeed', units],
+      ['Gravity', 'gravity', units],
+      ['Knockback', 'knockback', times],
     ]);
     group('Rocket Launcher', [
-      ['Rocket speed', 'rocketSpeed', 500, 2500, 50, units],
-      ['Time between shots', 'rocketRefire', 0.3, 1.5, 0.05, secs],
-      ['Splash radius', 'rocketSplash', 40, 260, 10, units],
+      ['Rocket speed', 'rocketSpeed', units],
+      ['Time between shots', 'rocketRefire', secs],
+      ['Splash radius', 'rocketSplash', units],
     ]);
     group('Orb Repeater', [
-      ['Orb speed', 'orbSpeed', 1000, 6000, 100, units],
-      ['Time between shots', 'orbRefire', 0.04, 0.3, 0.01, secs],
+      ['Orb speed', 'orbSpeed', units],
+      ['Time between shots', 'orbRefire', secs],
     ]);
     group('Laser Lance', [
-      ['Bolt speed', 'laserSpeed', 2500, 25000, 500, units],
-      ['Time between shots', 'laserRefire', 0.4, 3, 0.1, secs],
+      ['Bolt speed', 'laserSpeed', units],
+      ['Time between shots', 'laserRefire', secs],
     ]);
-    group('Targets', [['Target speed', 'targetSpeed', 0.25, 2.5, 0.05, (v) => `×${v.toFixed(2)}`]]);
+    group('Targets', [['Target speed', 'targetSpeed', times]]);
 
     // The current values as text, so a set-up that feels right can be shared or made the default.
     const out = el('input', 'tuning-out');

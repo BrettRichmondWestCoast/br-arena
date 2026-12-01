@@ -42,8 +42,9 @@ export class Input {
   private zoomHeldFlag = false;
   private attackBuffer = 0;
   private lastWeapon: WeaponId = W_ORB;
-  private wheelAccum = 0;
-  private requestInFlight = false;
+  private lastWheelSwitch = -1e9;
+  /** This browser reports pointer-lock failure through the request's promise. */
+  private lockUsesPromise = false;
 
   constructor(canvas: HTMLCanvasElement, settings: Settings) {
     this.canvas = canvas;
@@ -55,8 +56,9 @@ export class Input {
     });
     document.addEventListener('pointerlockerror', () => {
       // Browsers that return a promise from requestPointerLock report failure
-      // there; this event is the only signal on those that don't.
-      if (!this.requestInFlight) this.onLockError?.();
+      // there (and fire this event as well, which must not count twice); on
+      // those that don't, this event is the only signal.
+      if (!this.lockUsesPromise) this.onLockError?.();
     });
 
     document.addEventListener('mousemove', (e) => this.onMouseMove(e));
@@ -70,12 +72,17 @@ export class Input {
       (e) => {
         if (!this.active) return;
         e.preventDefault();
-        // Trackpads send many small deltas; step once per notch-worth.
-        this.wheelAccum += e.deltaY;
-        if (Math.abs(this.wheelAccum) >= 50) {
-          this.cycleWeapon(this.wheelAccum > 0 ? 1 : -1);
-          this.wheelAccum = 0;
-        }
+        // Holding Shift (crouch) turns the wheel into a horizontal scroll.
+        const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+        if (delta === 0) return;
+        // One weapon per notch. Notches arrive as anything from a single
+        // 100px event to a 4px one, and trackpads send long streams of tiny
+        // deltas, so rate-limit rather than count pixels.
+        const pixels = Math.abs(delta) * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+        const gap = pixels < 15 ? 220 : 70;
+        if (e.timeStamp - this.lastWheelSwitch < gap) return;
+        this.lastWheelSwitch = e.timeStamp;
+        this.cycleWeapon(delta > 0 ? 1 : -1);
       },
       { passive: false },
     );
@@ -102,9 +109,12 @@ export class Input {
       requestPointerLock(options?: { unadjustedMovement?: boolean }): Promise<void> | void;
     };
     if (typeof el.requestPointerLock !== 'function') return 'unsupported';
-    this.requestInFlight = true;
     try {
-      await el.requestPointerLock({ unadjustedMovement: true });
+      const pending = el.requestPointerLock({ unadjustedMovement: true });
+      if (pending && typeof pending.then === 'function') {
+        this.lockUsesPromise = true;
+        await pending;
+      }
       return 'ok';
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
@@ -120,8 +130,6 @@ export class Input {
       }
       if (message.includes('sandbox')) return 'blocked';
       return 'failed';
-    } finally {
-      this.requestInFlight = false;
     }
   }
 

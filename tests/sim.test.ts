@@ -239,7 +239,32 @@ describe('movement', () => {
     expect(w.player.origin.x).toBeGreaterThan(5);
     expect(w.player.origin.y).toBeGreaterThan(1.5);
     expect(w.player.origin.y).toBeLessThan(1.52);
-    expect(w.events.filter((e) => e.type === 'step').length).toBe(3);
+    const stepEvents = w.events.filter((e) => e.type === 'step');
+    expect(stepEvents.length).toBe(3);
+    // The reported heights are what the camera smooths over: they must add up to the climb.
+    const climbed = stepEvents.reduce((sum, e) => sum + (e.type === 'step' ? e.height : 0), 0);
+    expect(climbed).toBeGreaterThan(1.45);
+    expect(climbed).toBeLessThan(1.55);
+  });
+
+  it('does not mistake a jump against a wall for a stair step', () => {
+    // A jump rises a few centimetres per tick. Brushing a wall on the way up
+    // must not report that rise as a step (the camera would lag behind it).
+    const w = new World(flatMap([box(1, 0, -20, 2, 20, 20)]));
+    run(w, emptyCmd(), 10);
+    const cmd = emptyCmd();
+    cmd.forward = 1;
+    cmd.yaw = -Math.PI / 2; // run into the wall at +X
+    run(w, cmd, TICK_RATE / 2);
+    w.events.length = 0;
+    cmd.jump = true;
+    let peak = 0;
+    run(w, cmd, TICK_RATE, () => {
+      peak = Math.max(peak, w.player.origin.y);
+    });
+    expect(peak).toBeGreaterThan(1.3);
+    expect(w.events.filter((e) => e.type === 'jump').length).toBeGreaterThan(0);
+    expect(w.events.filter((e) => e.type === 'step')).toEqual([]);
   });
 
   it('is blocked by a ledge taller than a step', () => {
