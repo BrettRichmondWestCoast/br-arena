@@ -1,7 +1,7 @@
 // Heads-up display, built from DOM elements layered over the canvas.
 
 import * as THREE from 'three';
-import { ENERGY_MAX, ROYALE_MAX_LIVES } from '../sim/constants';
+import { BURST_COOLDOWN, ENERGY_MAX, TEAM_MAX_LIVES } from '../sim/constants';
 import type { WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
@@ -73,12 +73,15 @@ export class Hud {
   private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
   private readonly healthFill: HTMLDivElement;
-  /** Teams: your two team mates' health, as a pair of slimmer bars over your own. No figures. */
+  /** Teams: your two team mates' health, top left, each a slim bar under their name. No figures. */
+  private readonly mateNames: HTMLSpanElement[] = [];
   private readonly mates: HTMLDivElement;
   private readonly mateFills: HTMLDivElement[] = [];
   private readonly lastMates = [-1, -1];
   private readonly speedFill: HTMLDivElement;
   private readonly energyFill: HTMLDivElement;
+  private readonly burstFill: HTMLDivElement;
+  private lastBurst = -1;
   private lastEnergy = -1;
   private readonly fps: HTMLDivElement;
   private readonly vignette: HTMLDivElement;
@@ -142,13 +145,22 @@ export class Hud {
     row.append(bar, text);
     this.mates = el('div', 'mates hidden');
     for (let i = 0; i < 2; i++) {
-      const mate = el('div', 'bar');
+      const mate = el('div', 'mate');
+      const name = el('span', 'mate-name');
+      const bar = el('div', 'bar');
       const fill = el('div', 'bar-fill health-fill');
-      mate.append(fill);
+      bar.append(fill);
+      mate.append(name, bar);
       this.mates.append(mate);
       this.mateFills.push(fill);
+      this.mateNames.push(name);
     }
-    vitals.append(this.mates, row);
+    vitals.append(row);
+
+    // Beside the energy column: the burst, filling as it recovers and bright when it is ready.
+    const burst = el('div', 'column burst');
+    this.burstFill = el('div', 'column-fill burst-fill');
+    burst.append(this.burstFill);
 
     // Up the left-hand side: booster energy, as a column that empties from the top. No figure.
     const energy = el('div', 'column energy');
@@ -178,7 +190,7 @@ export class Hud {
     alive.append(this.aliveLabel, this.aliveValue);
     const lives = el('div', 'royale-cell');
     const pips = el('span', 'lives');
-    for (let i = 0; i < ROYALE_MAX_LIVES; i++) {
+    for (let i = 0; i < TEAM_MAX_LIVES; i++) {
       const pip = el('i');
       pips.append(pip);
       this.lifePips.push(pip);
@@ -205,7 +217,9 @@ export class Hud {
       this.buff,
       this.death,
       vitals,
+      this.mates,
       energy,
+      burst,
       speed,
       this.fps,
       this.royale,
@@ -305,7 +319,8 @@ export class Hud {
   }
 
   /** A new match has begun: show what its mode calls for, and forget the last one. */
-  newMatch(world: World): void {
+  newMatch(world: World, mates: string[] = []): void {
+    this.mateNames.forEach((n, i) => (n.textContent = mates[i] ?? ''));
     const royale = world.royale;
     this.royale.classList.toggle('hidden', !royale);
     this.aliveLabel.textContent = world.teams.length ? 'TEAMS' : 'ALIVE';
@@ -393,8 +408,14 @@ export class Hud {
         this.lastMates[i] = shown;
         this.mateFills[i].style.transform = `scaleX(${Math.max(0, shown) / 200})`;
         this.mateFills[i].classList.toggle('low', shown >= 0 && shown <= 60);
-        this.mateFills[i].parentElement!.classList.toggle('gone', shown === -2);
+        this.mateFills[i].parentElement!.parentElement!.classList.toggle('gone', shown === -2);
       }
+    }
+    const ready = Math.round(Math.min(1, 1 - (p.burstAt - world.time) / BURST_COOLDOWN) * 100);
+    if (ready !== this.lastBurst) {
+      this.lastBurst = ready;
+      this.burstFill.style.transform = `scaleY(${ready / 100})`;
+      this.burstFill.classList.toggle('ready', ready >= 100);
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {

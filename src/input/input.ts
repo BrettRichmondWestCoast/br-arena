@@ -149,6 +149,7 @@ export class Input {
     // You are always skiing: there is one movement key, and it is the booster.
     cmd.ski = true;
     cmd.boost = this.down.has('Space');
+    cmd.burst = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     cmd.attack = this.fireHeld || this.attackBuffer > 0;
     cmd.pulse = this.pulseHeld;
     cmd.yaw = this.yaw;

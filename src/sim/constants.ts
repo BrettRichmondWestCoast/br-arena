@@ -121,6 +121,18 @@ export const MAX_HEALTH_LOSS = 0.25;
  */
 export const ROYALE_START_LIVES = 1;
 export const ROYALE_MAX_LIVES = 3;
+/**
+ * Teams keep their lives in one pool: this many to start with (one each), and
+ * at most this many, a limit that comes down as the ground goes just as the solo one does.
+ */
+export const TEAM_START_LIVES = 3;
+export const TEAM_MAX_LIVES = 5;
+
+// --- The burst ---------------------------------------------------------------
+/** A shove in whatever direction you are steering: this much speed, at once... */
+export const BURST_SPEED = 32;
+/** ...and then this long before the next. */
+export const BURST_COOLDOWN = 20;
 
 // --- Weapons ---------------------------------------------------------------
 /** Projectiles start this far in front of the eye. */

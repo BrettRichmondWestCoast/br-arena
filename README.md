@@ -43,6 +43,7 @@ each frame, and the resolution in use.
 | `W A S D` | Steer |
 | Mouse | Look |
 | `Space` | Boost: burns energy to climb and fly |
+| `Shift` | Burst: a shove the way you are steering; 20 s to recover |
 | Left click | Blast Orb |
 | Right click (hold) | Pulse Repeater |
 | `K` | Respawn (deathmatch) |
@@ -72,6 +73,10 @@ a slope and over the crest; the higher above the sand you are the weaker it gets
 longer hold you there. A whole tank from a standstill lifts you about 20 m. The tank lasts three seconds and
 only refills while the booster is off.
 
+**The burst** (`Shift`) is a shove of 32 m/s, all at once, in whatever direction your movement keys point
+(straight ahead with none held), on the ground or in the air. It takes twenty seconds to recover; the thin
+column beside the energy column fills as it does and turns white when it is ready.
+
 **In the air you strafe, as in Quake.** Holding `W` along your direction of travel does nothing up there. Hold
 `A` or `D` and turn the mouse the same way, and your path bends round with the view, picking up a little speed
 as it goes. Strafing without turning the view only nudges you.
@@ -89,7 +94,7 @@ and nothing to zoom.
 | Weapon | Button | Speed | Damage | Refire | Full damage to | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Blast Orb | Left | 150 m/s | 66 direct; splash from 66 at the centre to 13 at its edge | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
-| Pulse Repeater | Right | 200 m/s | 10 (+6 splash) | 0.1 s | 60 m | Dead straight; a rapid stream for tracking |
+| Pulse Repeater | Right | 200 m/s | 10, direct hits only | 0.1 s | 60 m | Dead straight, no splash; a rapid stream for tracking |
 
 Both carry half of your own velocity, so you do not outrun your shots but must allow for your own motion.
 
@@ -120,7 +125,10 @@ Shooting the practice targets earns nothing: only the bots count as players.
 **Being shot down costs five seconds.** A screen says what got you and counts down, and then you are back: at
 a spawn point in a deathmatch, on lasting ground in a battle royale (if you had a life to spend).
 
-**Every player has a colour and a shape of their own.** Each bot is a glowing polygon (a triangle, square,
+**You are white.** You, your shots, and in teams your team mates are always plain white, and your team mates
+are circles. Nobody else is ever white, and nobody else is ever round.
+
+**Every other player has a colour and a shape of their own.** Each bot is a glowing polygon (a triangle, square,
 diamond, pentagon, hexagon or octagon) in its own colour, dealt out afresh each match and spread round the
 colour wheel so that no two are alike. Everyone's shots, wakes and blasts are in their colour too, yours
 included, so you can tell at a glance whose fire it is. The practice targets in a deathmatch stay round.
@@ -194,17 +202,19 @@ list of who got whom; it warns you only when you are actually over the edge.
 Pick **Teams** on the home page: a battle royale between teams of three (three teams with the usual number of
 bots; the *Opponents* slider sets how many). You are with two bots.
 
-- **Your own health and your own lives**, exactly as in the solo battle royale. There is no hurting your own
-  side. Your two team mates' health shows as a pair of slim bars above your own.
+- **Your own health**, exactly as in the solo battle royale. There is no hurting your own side. Your two team
+  mates' health shows top left, a slim bar under each name.
+- **One stock of lives for the team**: three to start, five at most (then three, then one, as the ground
+  goes). A kill by any of you adds one; a death of any of you spends one. With none left, whoever goes down
+  next is out.
 - **A team is out when the last of its three is.** If you are knocked out first, you watch, and your team can
   still win without you.
-- **Knocking a team out** (landing the hit that puts its last member out) wins every one of your team a spare
-  life, up to the limit of the moment, and 75 health, never past their maximum. That is on top of what each
-  kill gives the one who made it.
+- **Knocking a team out** (landing the hit that puts its last member out) wins a bonus life, on top of the
+  one for the kill.
 - **Last team standing wins.**
 
-Team mates share a colour and a shape, and no two teams have the same shape, so the kill feed calls teams by
-theirs ("the hexagons").
+Each other team shares a colour and a shape, and no two teams have the same shape, so the kill feed calls
+teams by theirs ("the hexagons").
 
 ## The HUD
 

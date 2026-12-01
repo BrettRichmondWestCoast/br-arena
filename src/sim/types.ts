@@ -46,13 +46,15 @@ export interface UserCmd {
   attack: boolean;
   /** Right button: fire the pulse repeater. */
   pulse: boolean;
+  /** Shift: the burst, a shove in the direction being steered (straight ahead if none). */
+  burst: boolean;
   /** View angles in radians. */
   yaw: number;
   pitch: number;
 }
 
 export function emptyCmd(): UserCmd {
-  return { forward: 0, right: 0, ski: false, boost: false, attack: false, pulse: false, yaw: 0, pitch: 0 };
+  return { forward: 0, right: 0, ski: false, boost: false, attack: false, pulse: false, burst: false, yaw: 0, pitch: 0 };
 }
 
 // --- Player ----------------------------------------------------------------
@@ -96,8 +98,10 @@ export interface PlayerState {
   respawnAt: number;
   /** Simulation time until which their shots do double damage (a pickup). */
   damageUntil: number;
-  /** Battle royale: extra lives in hand. */
+  /** Battle royale: extra lives in hand (in teams, the team's shared stock of them). */
   lives: number;
+  /** Simulation time at which the burst is ready again. */
+  burstAt: number;
 }
 
 // --- Map entities ------------------------------------------------------------
@@ -163,6 +167,8 @@ export type GameEvent =
       eliminated: boolean;
     }
   | { type: 'respawn'; yaw: number }
+  /** The player used their burst. */
+  | { type: 'burst' }
   // --- battle royale ---
   | {
       /** Somebody was shot down or fell: `killer` and `victim` are PLAYER or target ids (the killer may be NOBODY). */

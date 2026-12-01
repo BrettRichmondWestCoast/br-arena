@@ -28,6 +28,7 @@ const CONTROLS: [string, string][] = [
   ['W A S D', 'Steer'],
   ['Mouse', 'Look'],
   ['Space', 'Boost — burns energy to climb and fly'],
+  ['Shift', 'Burst — a shove the way you are steering; 20 s to recover'],
   ['Left click', 'Blast Orb'],
   ['Right click', 'Pulse Repeater — hold'],
   ['K', 'Respawn (deathmatch)'],
@@ -45,7 +46,7 @@ const MODES: [GameMode, string, string][] = [
   [
     'teams',
     'Teams',
-    'Battle royale in teams of three. You cannot hurt your own side, and knocking a whole team out rewards all of yours. Last team standing wins.',
+    'Battle royale in teams of three, sharing one stock of lives. You and yours are the white circles. Last team standing wins.',
   ],
 ];
 

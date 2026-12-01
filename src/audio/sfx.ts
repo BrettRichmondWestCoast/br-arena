@@ -304,6 +304,14 @@ export class Sfx {
     this.burst(o, 'lowpass', 700, 180, 0.09, 0.12 + 0.3 * v);
   }
 
+  /** The burst: a short rush of air. */
+  rush(): void {
+    const o = this.out();
+    if (!o) return;
+    this.burst(o, 'bandpass', 500, 2600, 0.28, 0.5, 0.8, 0, 0.02);
+    this.tone(o, 'sine', 140, 320, 0.2, 0.3, 0, 0.01);
+  }
+
   respawn(): void {
     const o = this.out();
     if (!o) return;

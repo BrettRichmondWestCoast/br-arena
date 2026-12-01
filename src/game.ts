@@ -387,7 +387,10 @@ export class Game {
     this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
     this.projectiles.clear();
     this.applyTuning();
-    this.hud.newMatch(this.world);
+    this.hud.newMatch(
+      this.world,
+      (this.world.teams[0]?.members ?? []).filter((id) => id !== PLAYER).map(botName),
+    );
     this.acc = 0;
     this.nextSpawn = 1;
     this.warnedBounds = false;
@@ -450,7 +453,8 @@ export class Game {
     const bots = world.targets.filter((t) => t.body);
     // Who gets a look of their own: every player, or in team mode every team (and no two teams the same shape).
     const groups: number[][] = world.teams.length ? world.teams.map((team) => team.members) : [[PLAYER], ...bots.map((t) => [t.id])];
-    const n = groups.length;
+    // Everyone else's colours, spread round the wheel. (Yours is not among them: see below.)
+    const n = groups.length - 1;
     const turn = Math.random();
     const shuffled = (count: number): number[] => {
       const order = Array.from({ length: count }, (_, i) => i);
@@ -460,18 +464,26 @@ export class Game {
       }
       return order;
     };
-    const order = shuffled(n);
+    const order = shuffled(Math.max(1, n));
     const shapes = shuffled(SHAPES.length);
     const tone = new THREE.Color();
     const looks = new Map<number, { color: number; shape: number }>();
     this.colors.clear();
     this.shapes.clear();
     groups.forEach((members, i) => {
+      if (i === 0) {
+        // You, and anyone on your side, are always plain white circles: nobody else is white, and nobody else is round.
+        for (const id of members) {
+          this.colors.set(id, [1, 1, 1]);
+          if (id !== PLAYER) looks.set(id, { color: 0xffffff, shape: -1 });
+        }
+        return;
+      }
       // (Display values: everything that glows here is written straight to the screen.)
-      tone.setHSL((turn + order[i] / n) % 1, 0.95, 0.58, THREE.SRGBColorSpace);
+      tone.setHSL((turn + order[i - 1] / Math.max(1, n)) % 1, 0.95, 0.58, THREE.SRGBColorSpace);
       const hex = tone.getHex(THREE.SRGBColorSpace);
       const rgb: [number, number, number] = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
-      const shape = world.teams.length ? shapes[i % shapes.length] : Math.floor(Math.random() * SHAPES.length);
+      const shape = world.teams.length ? shapes[(i - 1) % shapes.length] : Math.floor(Math.random() * SHAPES.length);
       for (const id of members) {
         this.colors.set(id, rgb);
         this.shapes.set(id, shape);
@@ -597,6 +609,9 @@ export class Game {
         hud.setDeath(how, sub);
         break;
       }
+      case 'burst':
+        if (this.state === 'playing') sfx.rush();
+        break;
       case 'teamDown': {
         const tail = e.eliminated ? '  ·  out' : '';
         const who = this.teamName(e.team);
@@ -605,7 +620,7 @@ export class Game {
         if (e.by === 0 && this.state === 'playing') {
           sfx.life();
           const lives = world.player.lives;
-          hud.toast(`Knocked out ${who}  ·  +75 health and a life for each of you  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'}`, 4);
+          hud.toast(`Knocked out ${who}  ·  a bonus life  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'}`, 4);
         }
         break;
       }
@@ -749,6 +764,7 @@ export class Game {
           this.cmd.ski = false;
           this.cmd.boost = false;
           this.cmd.attack = false;
+          this.cmd.burst = false;
           this.cmd.yaw = input.yaw;
           this.cmd.pitch = input.pitch;
         }

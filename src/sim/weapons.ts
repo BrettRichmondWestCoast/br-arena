@@ -90,9 +90,10 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     name: 'Pulse Repeater',
     refire: 0.1,
     speed: 200,
+    // (No splash at all: it has to hit.)
     damage: 10,
-    splashDamage: 6,
-    splashRadius: 0.9,
+    splashDamage: 0,
+    splashRadius: 0,
     splashMin: 0,
     knock: 1,
     hitRadius: 0.25,

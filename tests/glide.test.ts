@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Trace } from '../src/sim/collision';
-import { ENERGY_MAX, GLIDE_HOVER, type GlideTuning, TICK_DT, TICK_RATE, TUNING_GLIDE } from '../src/sim/constants';
+import { BURST_COOLDOWN, BURST_SPEED, ENERGY_MAX, GLIDE_HOVER, type GlideTuning, TICK_DT, TICK_RATE, TUNING_GLIDE } from '../src/sim/constants';
 import { type GlideBody, type GlideEnv, type GlideInput, glideMove, placeOnTerrain } from '../src/sim/glide';
 import { buildDuneSea } from '../src/sim/maps/duneSea';
 import { Rng } from '../src/sim/rng';
@@ -786,5 +786,40 @@ describe('dune sea', () => {
         expect(p.energy).toBeLessThanOrEqual(ENERGY_MAX);
       }
     }
+  });
+});
+
+describe('the burst', () => {
+  it('shoves you the way the movement keys point, then takes twenty seconds to come back', () => {
+    const w = new World(buildDuneSea());
+    w.botsShoot = false;
+    const p = w.player;
+    const cmd = emptyCmd();
+    cmd.yaw = 0.7;
+    // Straight ahead with no key held.
+    cmd.burst = true;
+    w.step(cmd);
+    const speed = Math.hypot(p.velocity.x, p.velocity.z);
+    expect(speed).toBeGreaterThan(BURST_SPEED * 0.9);
+    expect(p.velocity.x / speed).toBeCloseTo(-Math.sin(0.7), 1);
+    expect(p.velocity.z / speed).toBeCloseTo(-Math.cos(0.7), 1);
+    expect(w.events.some((e) => e.type === 'burst')).toBe(true);
+    expect(BURST_COOLDOWN).toBe(20);
+    // Held down, it does nothing more until it has recovered.
+    w.events.length = 0;
+    for (let i = 0; i < TICK_RATE * (BURST_COOLDOWN - 0.5); i++) w.step(cmd);
+    expect(w.events.some((e) => e.type === 'burst')).toBe(false);
+    for (let i = 0; i < TICK_RATE; i++) w.step(cmd);
+    expect(w.events.filter((e) => e.type === 'burst').length).toBe(1);
+
+    // To the left with the left key held.
+    const w2 = new World(buildDuneSea());
+    const c2 = emptyCmd();
+    c2.right = -1;
+    c2.burst = true;
+    w2.step(c2);
+    const v = w2.player.velocity;
+    expect(v.x).toBeLessThan(-BURST_SPEED * 0.8);
+    expect(Math.abs(v.z)).toBeLessThan(BURST_SPEED * 0.4);
   });
 });

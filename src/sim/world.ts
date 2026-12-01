@@ -35,6 +35,10 @@ import {
   DROP_INTERVAL_MAX,
   DROP_INTERVAL_MIN,
   ROYALE_START_LIVES,
+  TEAM_MAX_LIVES,
+  TEAM_START_LIVES,
+  BURST_COOLDOWN,
+  BURST_SPEED,
   SELF_DAMAGE_SCALE,
   TICK_DT,
   TUNING_GLIDE,
@@ -97,6 +101,8 @@ export interface Team {
   id: number;
   /** Who is in it: PLAYER, and target ids. */
   members: number[];
+  /** Spare lives, which they hold in common. */
+  lives: number;
   /** Every one of them has been knocked out of the match. */
   out: boolean;
 }
@@ -259,6 +265,7 @@ export class World {
       respawnAt: 0,
       damageUntil: -1,
       lives: 0,
+      burstAt: 0,
     };
     this.glideEnv = {
       terrain: this.terrain,
@@ -333,7 +340,7 @@ export class World {
       if (size > 1) {
         let team = this.teams[g];
         if (!team) {
-          team = { id: g, members: [], out: false };
+          team = { id: g, members: [], lives: TEAM_START_LIVES, out: false };
           this.teams.push(team);
         }
         const id = i === 0 ? PLAYER : bots[i - 1].id;
@@ -342,12 +349,21 @@ export class World {
       }
     }
     this.player.lives = ROYALE_START_LIVES;
+    if (size > 1) this.lifeCap = TEAM_MAX_LIVES;
+    this.shareLives();
   }
 
   /** Are these two (PLAYER or target ids) on the same team? Never, when there are no teams. */
   private allies(a: number, b: number): boolean {
     const team = this.teamOf.get(a);
     return team !== undefined && team === this.teamOf.get(b);
+  }
+
+  /** Teams: show every member the team's stock of lives as their own, which is what everything else reads. */
+  private shareLives(): void {
+    for (const team of this.teams) {
+      for (const id of team.members) (id === PLAYER ? this.player : this.targets[id]).lives = team.lives;
+    }
   }
 
   /** Stand the player on the ground at (x, z), good as new. */
@@ -419,6 +435,19 @@ export class World {
     p.pitch = cmd.pitch;
     if (p.down && p.alive && this.time >= p.respawnAt) this.revivePlayer();
     if (this.playerUp) {
+      if (cmd.burst && this.time >= p.burstAt) {
+        // The burst: a shove, all at once, the way the movement keys point (straight ahead with none held).
+        const f = cmd.forward === 0 && cmd.right === 0 ? 1 : cmd.forward;
+        const sy = Math.sin(cmd.yaw);
+        const cy = Math.cos(cmd.yaw);
+        const bx = -sy * f + cy * cmd.right;
+        const bz = -cy * f - sy * cmd.right;
+        const bl = Math.hypot(bx, bz) || 1;
+        p.velocity.x += (bx / bl) * BURST_SPEED;
+        p.velocity.z += (bz / bl) * BURST_SPEED;
+        p.burstAt = this.time + BURST_COOLDOWN;
+        this.events.push({ type: 'burst' });
+      }
       glideMove(p, cmd, dt, this.glideEnv);
       // When you are flying, all of your speed counts.
       const speed = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z);
@@ -431,11 +460,14 @@ export class World {
       if (advanceZone(this.zone, dt * this.zonePace)) this.events.push({ type: 'zone' });
       this.terrain.collapseRadius = this.zone.radius;
       // Fewer lives can be held as the match goes on: three, then two, then one.
-      const cap = Math.max(1, ROYALE_MAX_LIVES - Math.floor(this.zone.progress * ROYALE_MAX_LIVES));
+      // (For a team's shared stock: five, then three, then one.)
+      const third = Math.min(2, Math.floor(this.zone.progress * 3));
+      const cap = this.teams.length ? TEAM_MAX_LIVES - third * 2 : ROYALE_MAX_LIVES - third;
       if (cap < this.lifeCap) {
         this.lifeCap = cap;
         if (p.lives > cap) p.lives = cap;
         for (const t of this.targets) if (t.lives > cap) t.lives = cap;
+        for (const team of this.teams) if (team.lives > cap) team.lives = cap;
         this.events.push({ type: 'lifeCap', cap });
       }
     }
@@ -470,6 +502,7 @@ export class World {
       }
     }
 
+    this.shareLives();
     this.tick++;
     this.time = this.tick * dt;
   }
@@ -1003,6 +1036,12 @@ export class World {
 
   /** Battle royale: a kill puts a life in the bank, up to a few. */
   private awardLife(killer: number): void {
+    const team = this.teamOf.get(killer);
+    if (team) {
+      // A team's lives go into what they hold in common.
+      if (!team.out && team.lives < this.lifeCap) team.lives++;
+      return;
+    }
     if (killer === PLAYER) {
       const p = this.player;
       if (p.alive && p.lives < this.lifeCap) p.lives++;
@@ -1023,8 +1062,11 @@ export class World {
       return;
     }
     this.awardLife(killer);
+    const team = this.teamOf.get(t.id);
+    if (team) t.lives = team.lives;
     if (t.lives > 0 && this.zone.radius > LAST_GROUND) {
       t.lives--;
+      if (team) team.lives = t.lives;
       t.respawnAt = this.time + RESPAWN_DELAY;
     } else {
       t.lives = 0;
@@ -1056,11 +1098,14 @@ export class World {
       return;
     }
     if (killer !== PLAYER) this.awardLife(killer);
+    const team = this.teamOf.get(PLAYER);
+    if (team) p.lives = team.lives;
     const eliminated = p.lives <= 0 || this.zone.radius <= LAST_GROUND;
     this.events.push({ type: 'kill', killer, victim: PLAYER, fell, eliminated });
     this.events.push({ type: 'playerDeath', attacker: killer, fell, eliminated });
     if (!eliminated) {
       p.lives--;
+      if (team) team.lives = p.lives;
       p.down = true;
       p.health = 0;
       p.respawnAt = this.time + RESPAWN_DELAY;
@@ -1115,8 +1160,8 @@ export class World {
 
   /**
    * Teams: someone has just been knocked out for good. If that was the last
-   * of their team, the team is out, and whoever finished it wins every one
-   * of their own team a life and a kill's worth of health.
+   * of their team, the team is out, and the team that finished it wins a
+   * bonus life for its stock.
    */
   private memberOut(id: number, killer: number): void {
     const team = this.teamOf.get(id);
@@ -1125,12 +1170,8 @@ export class World {
     team.out = true;
     const by = this.teamOf.get(killer);
     const winner = by && by !== team && !by.out ? by : undefined;
-    if (winner) {
-      for (const m of winner.members) {
-        this.awardLife(m);
-        this.healKiller(m);
-      }
-    }
+    // (A bonus life, on top of the one the last kill brought.)
+    if (winner && winner.lives < this.lifeCap) winner.lives++;
     this.events.push({ type: 'teamDown', team: team.id, by: winner ? winner.id : -1, fell: false, eliminated: true });
     if (team.id === 0) {
       this.place = this.standing + 1;
