@@ -124,9 +124,9 @@ diamond, pentagon, hexagon or octagon) in its own colour, dealt out afresh each 
 colour wheel so that no two are alike. Everyone's shots, wakes and blasts are in their colour too, yours
 included, so you can tell at a glance whose fire it is. The practice targets in a deathmatch stay round.
 
-**A ring of light is their health.** Nothing has a health bar, and nobody fades. Each player's body is always
-solid and bright; around it stands a ring of their colour, wide at full health and closing in on the body as
-they are hurt. A maximum raised past the usual makes the ring wider still.
+**Their glow is their health.** Nothing has a health bar, and nobody fades. Each player's body is always solid
+and bright; around it is a soft glow of their colour that reaches far out at full health and draws in close as
+they are hurt. A maximum raised past the usual makes the glow reach further still.
 
 ## Drops from the sky
 
@@ -137,7 +137,7 @@ Whoever gets within five metres first has it. The bots go out of their way for t
 
 - **Health** (green, marked `+100`): 100 more maximum health, and 100 health with it.
 - **Double damage** (gold, marked `2x`): your shots do twice the damage to other people for 15 seconds. Anyone carrying it
-  wears a second, gold ring outside their health ring, and your own shows as a timer above the bars.
+  wears a gold ring around their body, and your own shows as a timer above the bars.
 
 ## Deathmatch: targets, and bots that shoot back
 

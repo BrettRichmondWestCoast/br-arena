@@ -3,8 +3,8 @@
 // how high one is). The colour says how it moves. This is the look other
 // players will have, too.
 //
-// A ring of light round each says how much health it has: wide when it has
-// plenty, tight when it is nearly gone. There are no health bars.
+// The glow round each says how much health it has: reaching far out when it
+// has plenty, drawn in close when it is nearly gone. There are no health bars.
 //
 // Every glow goes through the shared sprite batch and every pool through one
 // instanced mesh, so thirty orbs cost two draw calls, not a hundred.
@@ -153,29 +153,26 @@ export class TargetViews {
       // Far-off orbs dim into the haze but never shrink to nothing: they are what you navigate by.
       const haze = Math.exp(-Math.pow(dist / this.hazeDistance, 1.5));
       const R = t.radius * s;
-      // A soft aura and halo of its colour, and in the middle the body itself,
-      // always at full strength: a solid shape the size of what a shot has
-      // to hit, which flares white when one does.
-      glows.sprite(x, y, z, Math.max(R * 7, dist * 0.024) * breathe, v.r, v.g, v.b, (0.26 + f * 0.3) * haze);
-      glows.sprite(x, y, z, Math.max(R * 4.4, dist * 0.012) * breathe * (1 + f * 0.5), v.r, v.g, v.b, 0.9 * haze);
+      // Health is the glow around the body: a soft light of its own colour
+      // that reaches a long way out at full health (further still for a
+      // maximum raised past the usual) and draws in as the health goes,
+      // until someone nearly gone is little more than the bare shape.
+      const hp = Math.max(0, t.health / t.def.health);
+      const size = Math.max(R * 2, dist * 0.006) * (1 + f * 0.15);
+      glows.sprite(x, y, z, size * (1.6 + 5.4 * hp) * breathe, v.r, v.g, v.b, (0.2 + 0.25 * Math.min(1, hp) + f * 0.3) * haze);
+      glows.sprite(x, y, z, size * (1.3 + 3.2 * hp) * breathe * (1 + f * 0.5), v.r, v.g, v.b, 0.95 * haze);
+      // The body itself is always at full strength: a solid shape the size
+      // of what a shot has to hit, which flares white when one does.
       const br = v.r + (1 - v.r) * f;
       const bg = v.g + (1 - v.g) * f;
       const bb = v.b + (1 - v.b) * f;
-      const size = Math.max(R * 2, dist * 0.006) * (1 + f * 0.15);
       // Players are polygons, each their own; everything else is round. (A
       // polygon is drawn a little over size, so that it covers what a shot has to hit.)
       if (v.shape >= 0) glows.poly(x, y, z, size * 1.22, br, bg, bb, haze, v.shape);
       else glows.disc(x, y, z, size, br, bg, bb, haze);
 
-      // Health is a ring of light standing off from the body: wide at full
-      // health (wider still for a maximum raised past the usual), closing
-      // in on the body as the health goes, and gone with the last of it.
-      const hp = Math.max(0, t.health / t.def.health);
-      const ring = size * (1.3 + 1.5 * hp);
-      if (hp > 0.02) glows.ring(x, y, z, ring, v.r, v.g, v.b, 0.85 * haze);
-
-      // Double damage shows too: a ring of gold outside that one, turning slowly brighter and dimmer.
-      if (t.damageUntil > time) glows.ring(x, y, z, Math.max(ring * 1.3, size * 2.6), 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);
+      // Double damage shows as a ring of gold standing off from the body, turning slowly brighter and dimmer.
+      if (t.damageUntil > time) glows.ring(x, y, z, size * 2.6, 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);
 
       // Pool of light on the sand underneath.
       world.terrain.sample(x, z, surf);
