@@ -523,10 +523,12 @@ export class Game {
         return;
       }
       // (Display values: everything that glows here is written straight to the screen.)
-      // (From yellow-green round to crimson: the stretch of the wheel either side of orange is left out.)
-      tone.setHSL((70 + ((turn + order[i - 1] / Math.max(1, n)) % 1) * 275) / 360, 0.95, 0.58, THREE.SRGBColorSpace);
+      // (From green round to magenta: reds and yellows are left out with orange, being too like it. Neighbours on the
+      // wheel take turns being deep and pale, so that close hues still tell apart.)
+      const hue = 95 + ((turn + order[i - 1] / Math.max(1, n)) % 1) * 225;
+      tone.setHSL(hue / 360, 0.95, order[i - 1] % 2 ? 0.76 : 0.52, THREE.SRGBColorSpace);
       const hex = tone.getHex(THREE.SRGBColorSpace);
-      this.hues.set(i, 70 + ((turn + order[i - 1] / Math.max(1, n)) % 1) * 275);
+      this.hues.set(i, hue);
       const rgb: [number, number, number] = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
       const shape = world.teams.length ? shapes[(i - 1) % shapes.length] : Math.floor(Math.random() * SHAPES.length);
       for (const id of members) {

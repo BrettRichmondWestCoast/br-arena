@@ -44,7 +44,6 @@ const tmp = new THREE.Vector3();
 
 /** A heart, for a life in hand; chevrons, for the booster; a bolt, for the burst. */
 const ICON_HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5l-1.3-1.2C5.6 14.7 3 12.3 3 9.2 3 6.8 4.9 5 7.2 5c1.4 0 2.7.6 3.6 1.7L12 8l1.2-1.3C14.1 5.6 15.4 5 16.8 5 19.1 5 21 6.8 21 9.2c0 3.1-2.6 5.5-7.7 10.1L12 20.5z" fill="currentColor"/></svg>';
-const ICON_BOOST = '<svg viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 19l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_PULSE = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><circle cx="19.5" cy="12" r="3.4" fill="currentColor"/></svg>';
 const ICON_BURST = '<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13.5h5.5L9.5 22 19 10h-6l.5-8z" fill="currentColor"/></svg>';
 
@@ -160,10 +159,7 @@ export class Hud {
     // Along the whole bottom edge: the booster's tank. Above it, in the middle, a tile each for the burst and the repeater.
     this.energyBox = el('div', 'boost');
     this.energyFill = el('div', 'boost-fill');
-    const boostSign = el('span', 'boost-sign');
-    boostSign.innerHTML = ICON_BOOST;
-    boostSign.append(el('span', 'boost-key', 'SPACE'));
-    this.energyBox.append(this.energyFill, boostSign);
+    this.energyBox.append(this.energyFill);
     const gauges = el('div', 'tiles');
     const tile = (icon: string, key: string): [HTMLSpanElement, HTMLDivElement] => {
       const slot = el('div', 'tile-slot');
@@ -390,14 +386,13 @@ export class Hud {
       this.heatBox.style.setProperty('--done', `${(1 - p.heat) * 360}deg`);
       this.heatBox.classList.toggle('over', p.overheated);
       this.heatBox.classList.toggle('busy', p.overheated);
-      this.heatBox.classList.toggle('ready', p.heat <= 0);
+      this.heatBox.classList.toggle('ready', !p.overheated);
       this.heatStatus.textContent = p.overheated ? (p.heat * world.pulseCoolTime).toFixed(1) : '';
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
       this.lastEnergy = energy;
       this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
-      this.energyBox.classList.toggle('low', energy < 15);
     }
     // --- double damage, while it lasts ---
     const boost = Math.ceil(Math.max(0, p.damageUntil - world.time));

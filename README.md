@@ -233,11 +233,11 @@ round again), so the kill feed calls teams by both ("the teal hexagons").
 ## The HUD
 
 Deliberately little. Bottom left is your health as a large figure (there is no health bar), and in a battle
-royale your spare lives above it, a heart in a ring for each. The booster's tank is a bar along the
-whole bottom edge of the screen, red when nearly dry. Above it, in the middle, are two square tiles: the burst
-(SHIFT) and the repeater (RMB). A shadow sweeps off each as it comes back. The burst's tile counts the seconds
-and lights up white when it is ready; the repeater's darkens as it heats, and when it overheats turns red and
-counts the seconds until it is back. Top left is how many players (or teams) are left, and
+royale your spare lives above it, a heart in a ring for each. The booster's tank is a plain orange bar along the
+whole bottom edge of the screen. Above it, in the middle, are two square tiles: the burst (SHIFT) and the
+repeater (RMB). A tile you can use is lit orange; one you cannot is dark. The burst's goes dark and counts the
+seconds while a shadow sweeps off it. The repeater's shadow grows as it heats, and when it overheats the tile
+goes dark with a red edge and counts the seconds until it is back. Top left is how many players (or teams) are left, and
 in teams your team mates' names and health. Speed is not shown, and nothing is said about the edge: watch for
 it. There is a crosshair, a hit marker, and damage numbers; nothing points at who hit you. Nothing rolls, shakes or dips the
 view: where the mouse points is all that moves it. No weapon is drawn and there is nothing to pick.

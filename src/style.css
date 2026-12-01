@@ -387,45 +387,19 @@ body {
   line-height: 1;
 }
 
-/* the whole bottom edge: the booster's tank */
+/* the whole bottom edge: the booster's tank, in your own colour and nothing else */
 .boost {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(20px + env(safe-area-inset-bottom, 0px));
-  background: rgba(10, 11, 16, 0.7);
-  border-top: 1px solid var(--panel-edge);
-  overflow: hidden;
+  height: calc(14px + env(safe-area-inset-bottom, 0px));
 }
 .boost-fill {
   position: absolute;
   inset: 0;
-  background: linear-gradient(#7fe4ff, #2fb9ea);
+  background: #ff7a2a;
   transform-origin: left center;
-  will-change: transform;
-}
-.boost.low .boost-fill {
-  background: #ff5647;
-}
-.boost-sign {
-  position: absolute;
-  left: calc(12px + env(safe-area-inset-left, 0px));
-  top: 3px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #fff;
-  mix-blend-mode: difference;
-}
-.boost-sign svg {
-  width: 14px;
-  height: 14px;
-  display: block;
-}
-.boost-key {
-  font: 700 10px var(--mono-font);
-  letter-spacing: 0.1em;
 }
 
 /* above it, in the middle: the burst and the repeater, a tile each that a shadow sweeps off as it comes back */
@@ -450,8 +424,8 @@ body {
   height: 74px;
   border-radius: 12px;
   overflow: hidden;
-  background: rgba(22, 25, 34, 0.85);
-  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 13, 18, 0.8);
+  border: 2px solid rgba(255, 255, 255, 0.12);
   display: grid;
   place-items: center;
   transition:
@@ -461,7 +435,7 @@ body {
 .tile-icon {
   width: 40px;
   height: 40px;
-  color: #e3e7ee;
+  color: #6d7380;
 }
 .tile-icon svg {
   width: 100%;
@@ -495,11 +469,15 @@ body {
 }
 /* there to be used */
 .tile.ready {
-  border-color: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 0 14px rgba(255, 255, 255, 0.35);
+  background: #ff7a2a;
+  border-color: #ffd2b0;
+  box-shadow: 0 0 18px rgba(255, 122, 42, 0.75);
 }
 .tile.ready .tile-icon {
-  color: #fff;
+  color: #1c0d03;
+}
+.tile.ready .tile-sweep {
+  background: conic-gradient(rgba(0, 0, 0, 0) var(--done), rgba(30, 12, 2, 0.6) 0);
 }
 /* locked out */
 .tile.over {
@@ -508,6 +486,9 @@ body {
 }
 .tile.over .tile-icon {
   color: #ff5647;
+}
+.tile.over {
+  background: rgba(40, 8, 6, 0.85);
 }
 .tile.over .tile-num {
   color: #ffb0a6;
