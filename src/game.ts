@@ -398,7 +398,7 @@ export class Game {
     } else if (!first) {
       this.hud.toast('Deathmatch  ·  the open arena', 3);
     } else if (!this.freeLook) {
-      this.hud.toast('Hold Space to ski downhill  ·  hold Shift to boost up the next rise  ·  left click blast, right click pulse', 7);
+      this.hud.toast('You ski by yourself  ·  hold Space to boost up the next rise  ·  left click blast, right click pulse', 7);
     }
   }
 

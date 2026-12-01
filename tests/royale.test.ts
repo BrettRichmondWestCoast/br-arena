@@ -490,6 +490,11 @@ describe('battle royale', () => {
     expect(p.down).toBe(false);
     expect(p.health).toBeGreaterThan(PLAYER_MAX_HEALTH - 1);
     expect(Math.hypot(p.origin.x, p.origin.z)).toBeLessThan(w.zone.radius);
+    // ...near the edge, facing in, so that the drop is at your back and nobody else can be.
+    expect(Math.hypot(p.origin.x, p.origin.z)).toBeGreaterThan(w.zone.radius - 80);
+    const back = events.find((e) => e.type === 'respawn');
+    const yaw = back && back.type === 'respawn' ? back.yaw : 0;
+    expect(-Math.sin(yaw) * p.origin.x - Math.cos(yaw) * p.origin.z).toBeLessThan(-200);
     expect(w.terrain.sunk(p.origin.x, p.origin.z)).toBe(0);
     expect(events.some((e) => e.type === 'respawn')).toBe(true);
     expect(w.over).toBe(false);

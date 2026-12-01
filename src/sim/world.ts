@@ -1210,17 +1210,19 @@ export class World {
   }
 
   /**
-   * Battle royale: somewhere to come back to, into `spot`. On ground that is
-   * going to last, and as far from everyone else as a few tries can find.
+   * Battle royale: somewhere to come back to, into `spot`: just inside the
+   * edge, and as far from everyone else as a few tries can find.
    */
   private safeSpot(self: number): void {
     const rng = this.rng;
     const p = this.player;
-    const limit = Math.max(6, this.safeRadius() * 0.75);
+    // Out near the edge, with the drop at your back: nobody can easily be
+    // behind you there. (Far enough in that the edge is not on you at once.)
+    const outer = Math.min(this.map.playRadius - 20, this.zone.radius);
     let best = -1;
     for (let i = 0; i < 6; i++) {
       const a = rng.range(0, Math.PI * 2);
-      const r = Math.sqrt(rng.next()) * limit;
+      const r = Math.max(0, outer - rng.range(45, 75));
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       let nearest = 1e9;

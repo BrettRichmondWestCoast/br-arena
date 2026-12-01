@@ -82,6 +82,8 @@ export class Hud {
   private readonly toastNode: HTMLDivElement;
   private readonly damageLayer: HTMLDivElement;
   private readonly numbers: DamageNumber[] = [];
+  /** What each thing fallen from the sky is, written over it. */
+  private readonly tags: HTMLDivElement[] = [];
   private readonly hurtArcs: HurtArc[] = [];
   // Battle royale: who is left, lives in hand, what the edge is doing; who got whom; how it ended.
   private readonly royale: HTMLDivElement;
@@ -430,6 +432,30 @@ export class Hud {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toastNode.classList.remove('show');
     }
+
+    // --- what each pickup is: "2x" over double damage, "+100" over health ---
+    let used = 0;
+    for (const pk of world.pickups) {
+      if (!pk.active) continue;
+      tmp.set(pk.pos.x, pk.pos.y + 3.2, pk.pos.z).project(camera);
+      if (tmp.z > 1 || tmp.z < -1) continue;
+      let tag = this.tags[used];
+      if (!tag) {
+        tag = el('div', 'tag');
+        this.damageLayer.append(tag);
+        this.tags.push(tag);
+      }
+      used++;
+      const gold = pk.kind === 'damage';
+      const text = gold ? '2x' : '+100';
+      if (tag.textContent !== text) {
+        tag.textContent = text;
+        tag.classList.toggle('gold', gold);
+      }
+      tag.style.opacity = '1';
+      tag.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
+    }
+    for (let i = used; i < this.tags.length; i++) this.tags[i].style.opacity = '0';
 
     // --- damage numbers ---
     for (const n of this.numbers) {

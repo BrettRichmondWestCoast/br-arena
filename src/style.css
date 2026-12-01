@@ -510,6 +510,23 @@ body {
   will-change: transform, opacity;
   white-space: nowrap;
 }
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  font: 800 17px var(--ui-font);
+  letter-spacing: 0.04em;
+  color: #8dffa6;
+  text-shadow:
+    0 0 4px #000,
+    0 1px 2px #000;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.tag.gold {
+  color: #ffd040;
+}
 .dmg.kill {
   font-size: 25px;
 }

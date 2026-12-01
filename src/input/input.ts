@@ -146,8 +146,9 @@ export class Input {
   buildCmd(cmd: UserCmd, dt: number): void {
     cmd.forward = this.axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown');
     cmd.right = this.axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft');
-    cmd.ski = this.down.has('Space');
-    cmd.boost = this.down.has('ShiftLeft') || this.down.has('ShiftRight') || this.down.has('KeyE');
+    // You are always skiing: there is one movement key, and it is the booster.
+    cmd.ski = true;
+    cmd.boost = this.down.has('Space');
     cmd.attack = this.fireHeld || this.attackBuffer > 0;
     cmd.pulse = this.pulseHeld;
     cmd.yaw = this.yaw;

@@ -42,8 +42,7 @@ each frame, and the resolution in use.
 | --- | --- |
 | `W A S D` | Steer |
 | Mouse | Look |
-| `Space` | Ski: hold to slide with no friction |
-| `Shift` (or `E`) | Boost: burns energy to climb and fly |
+| `Space` | Boost: burns energy to climb and fly |
 | Left click | Blast Orb |
 | Right click (hold) | Pulse Repeater |
 | `K` | Respawn (deathmatch) |
@@ -63,12 +62,12 @@ plain dusk sky, long shadows. The only bright things are lights, and everything 
 
 ## Movement
 
-You are an orb 2.6 m across, hovering just above the sand. Hold `Space` and friction is gone: gravity pulls you down every slope and you
-keep whatever speed you gain, so the hills become the engine. Steering while skiing carves, turning your
-velocity without costing speed, and steering against your direction of travel brakes. Let go of `Space` and you
-are back to an ordinary hover-walk, which holds you still on any slope you can stand on.
+You are an orb 2.6 m across, hovering just above the sand, and you are always skiing: there is no friction, so
+gravity pulls you down every slope and you keep whatever speed you gain. The hills are the engine. Steering
+carves, turning your velocity without costing speed, and steering against your direction of travel brakes.
+There is one movement key.
 
-`Shift` fires the booster: mostly upward thrust, with a push in the direction you are steering. It drains a tank
+`Space` fires the booster: mostly upward thrust, with a push in the direction you are steering. It drains a tank
 that lasts three seconds and only refills while the booster is off. Use it to carry speed over the next crest
 rather than to climb from a standstill. In the air, steering (with or without the booster) turns you and can
 slow you, but never adds to the speed you have.
@@ -125,8 +124,8 @@ players still in it (at least one), so there are never enough to go round. A mes
 says they are coming, and each comes down under a tall streak of light and then waits just above the sand.
 Whoever gets within five metres first has it. The bots go out of their way for them too.
 
-- **Health** (green): 100 more maximum health, and 100 health with it.
-- **Double damage** (gold): your shots do twice the damage to other people for 15 seconds. Anyone carrying it
+- **Health** (green, marked `+100`): 100 more maximum health, and 100 health with it.
+- **Double damage** (gold, marked `2x`): your shots do twice the damage to other people for 15 seconds. Anyone carrying it
   wears a gold ring around their orb, and your own shows as a timer above the bars.
 
 ## Deathmatch: targets, and bots that shoot back
@@ -163,7 +162,7 @@ Pick **Battle Royale** at the top of the menu. There are no drifters or sentries
   hole for as long as your booster lasts, and if the ground goes from under you there is a moment in which to
   boost back. Anyone who gets fifty metres below where the sand used to be is gone.
 - **Lives.** Everyone starts with one spare life. Being shot down or going over the edge spends one, and puts
-  you back, five seconds later, somewhere on ground that is going to last, with full health. With none left you are out, and watch
+  you back, five seconds later, just inside the edge and facing in (so that nobody can easily be behind you), with full health. With none left you are out, and watch
   the rest from above. Shooting someone down banks you another life; so does knocking them over the edge, if
   you hurt them in the eight seconds before they fell.
 - **Fewer lives can be held as the match goes on.** The most spare lives anyone may bank is three while the
