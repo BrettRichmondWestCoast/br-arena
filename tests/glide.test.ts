@@ -274,6 +274,17 @@ describe('glide movement', () => {
     expect(climb(true)).toBeGreaterThan(20);
   });
 
+  it('gets going briskly on the flat when you ski from a standstill', () => {
+    const { body, input, run } = setup(() => 0, { drag: 0 });
+    input.jump = true;
+    input.forward = 1;
+    run(0.5);
+    expect(speedOf(body)).toBeGreaterThan(TUNING_GLIDE.skiPushSpeed * 0.95);
+    // ...and no further: on the flat there is nothing else to accelerate you.
+    run(3);
+    expect(speedOf(body)).toBeLessThan(TUNING_GLIDE.skiPushSpeed * 1.01);
+  });
+
   it('carves: steering while skiing turns you without costing speed', () => {
     const { body, input, run } = setup(() => 0, { drag: 0 });
     body.velocity.x = 40;

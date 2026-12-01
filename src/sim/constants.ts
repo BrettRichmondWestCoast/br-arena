@@ -93,7 +93,9 @@ export interface GlideTuning {
   groundFriction: number;
   /** While skiing you can push yourself along up to this speed... */
   skiPushSpeed: number;
-  /** ...but only this hard (m/s^2): too weak to climb a real slope. Speed comes from the hills. */
+  /** ...briskly on the flat or downhill (m/s^2)... */
+  skiStartAccel: number;
+  /** ...but only this hard against a slope: too weak to climb. Speed comes from the hills. */
   skiAccel: number;
   /** Carving: sideways acceleration (m/s^2) that turns you without costing speed. */
   skiTurn: number;
@@ -127,6 +129,7 @@ export const TUNING_GLIDE: GlideTuning = {
   groundAccel: 70,
   groundFriction: 3,
   skiPushSpeed: 9,
+  skiStartAccel: 30,
   skiAccel: 3.5,
   skiTurn: 13,
   skiBrake: 5,

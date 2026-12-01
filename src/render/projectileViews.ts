@@ -37,8 +37,8 @@ interface Beam {
   glow: THREE.Mesh;
   core: THREE.Mesh;
   head: THREE.Sprite;
-  glowMat: THREE.MeshBasicMaterial;
-  coreMat: THREE.MeshBasicMaterial;
+  glowMat: THREE.ShaderMaterial;
+  coreMat: THREE.ShaderMaterial;
   /** Beam start (the muzzle) and current end. */
   sx: number;
   sy: number;
@@ -51,7 +51,40 @@ interface Beam {
 }
 
 const BLEND_DISTANCE: Record<number, number> = { [W_ROCKET]: 12, [W_ORB]: 16, [W_LASER]: 1 };
-const BEAM_FADE = 0.45;
+const BEAM_FADE = 0.55;
+/** The beam fades in over this many metres from the muzzle, so its near end is never a blunt stub. */
+const BEAM_TAPER = 9;
+
+/** Additive beam material whose brightness ramps up along its length from the start. */
+function beamMaterial(r: number, g: number, b: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      color: { value: new THREE.Vector3(r, g, b) },
+      opacity: { value: 1 },
+      taper: { value: 0.1 },
+    },
+    vertexShader: /* glsl */ `
+      varying float vAlong;
+      void main() {
+        vAlong = uv.y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 color;
+      uniform float opacity;
+      uniform float taper;
+      varying float vAlong;
+      void main() {
+        gl_FragColor = vec4(color, opacity * smoothstep(0.0, taper, vAlong));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+}
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
@@ -72,31 +105,22 @@ export class ProjectileViews {
     this.scene = scene;
     this.effects = effects;
 
-    // --- rockets ---
-    const bodyGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.4, 8).rotateX(Math.PI / 2);
-    const noseGeo = new THREE.ConeGeometry(0.055, 0.16, 8).rotateX(Math.PI / 2).translate(0, 0, 0.28);
-    const finGeo = new THREE.BoxGeometry(0.2, 0.012, 0.12).translate(0, 0, -0.16);
-    const bodyMat = new THREE.MeshLambertMaterial({ color: 0xb9bec6 });
-    const noseMat = new THREE.MeshLambertMaterial({ color: 0xd9482b });
-    const finMat = new THREE.MeshLambertMaterial({ color: 0x3b3f47 });
-    const flameMat = new THREE.SpriteMaterial({
+    // --- blast orbs: a heavy ball of warm light ---
+    const blastGeo = new THREE.SphereGeometry(0.2, 14, 10);
+    const blastMat = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
+    const blastHalo = new THREE.SpriteMaterial({
       map: glowTex,
-      color: 0xffa040,
+      color: 0xffa23c,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       transparent: true,
     });
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const g = new THREE.Group();
-      g.add(new THREE.Mesh(bodyGeo, bodyMat), new THREE.Mesh(noseGeo, noseMat));
-      const fin1 = new THREE.Mesh(finGeo, finMat);
-      const fin2 = new THREE.Mesh(finGeo, finMat);
-      fin2.rotation.z = Math.PI / 2;
-      g.add(fin1, fin2);
-      const flame = new THREE.Sprite(flameMat);
-      flame.position.z = -0.3;
-      flame.scale.setScalar(0.9);
-      g.add(flame);
+      g.add(new THREE.Mesh(blastGeo, blastMat));
+      const halo = new THREE.Sprite(blastHalo);
+      halo.scale.setScalar(2.6);
+      g.add(halo);
       this.rockets.push(this.makeView(g, W_ROCKET));
     }
 
@@ -122,19 +146,8 @@ export class ProjectileViews {
     // --- laser beams ---
     const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
     for (let i = 0; i < 6; i++) {
-      const glowMat = new THREE.MeshBasicMaterial({
-        color: 0xff2fe6,
-        blending: THREE.AdditiveBlending,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const coreMat = new THREE.MeshBasicMaterial({
-        color: 0xffe6ff,
-        blending: THREE.AdditiveBlending,
-        transparent: true,
-        depthWrite: false,
-      });
+      const glowMat = beamMaterial(1.0, 0.18, 0.9);
+      const coreMat = beamMaterial(1.0, 0.9, 1.0);
       const glow = new THREE.Mesh(beamGeo, glowMat);
       const core = new THREE.Mesh(beamGeo, coreMat);
       const head = new THREE.Sprite(
@@ -266,7 +279,8 @@ export class ProjectileViews {
     }
   }
 
-  update(alpha: number, dt: number): void {
+  /** `muzzle` is where the weapon mote is right now: beams still in flight stay attached to it. */
+  update(alpha: number, dt: number, muzzle: THREE.Vector3): void {
     const fx = this.effects;
 
     for (const pool of [this.rockets, this.orbs]) {
@@ -291,13 +305,12 @@ export class ProjectileViews {
         v.object.visible = true;
 
         if (v.weapon === W_ROCKET) {
-          v1.set(vx + p.vel.x, vy + p.vel.y, vz + p.vel.z);
-          v.object.lookAt(v1);
-          v.spin += dt * 9;
-          v.object.rotateZ(v.spin);
-          fx.frameLight(vx, vy, vz, 1.5, 0.8, 0.3, 8);
-          // Leave exhaust puffs at even spacing along the path.
-          const spacing = 0.4;
+          // A slow pulse, so the orb feels alive rather than painted on.
+          v.spin += dt * 14;
+          v.object.scale.setScalar(1 + Math.sin(v.spin) * 0.08);
+          fx.frameLight(vx, vy, vz, 1.7, 1.0, 0.42, 11);
+          // Leave a wake of light at even spacing along the path.
+          const spacing = 0.5;
           let dx = vx - v.tx;
           let dy = vy - v.ty;
           let dz = vz - v.tz;
@@ -307,7 +320,7 @@ export class ProjectileViews {
             v.tx += (dx / d) * spacing;
             v.ty += (dy / d) * spacing;
             v.tz += (dz / d) * spacing;
-            fx.rocketTrail(v.tx, v.ty, v.tz);
+            fx.blastTrail(v.tx, v.ty, v.tz);
             dx = vx - v.tx;
             dy = vy - v.ty;
             dz = vz - v.tz;
@@ -345,6 +358,11 @@ export class ProjectileViews {
           b.proj = null;
           b.head.visible = false;
         } else {
+          // While the bolt is still flying the beam comes from wherever the
+          // mote is now, so moving fast never leaves its near end behind you.
+          b.sx = muzzle.x;
+          b.sy = muzzle.y;
+          b.sz = muzzle.z;
           b.ex = p.prev.x + (p.pos.x - p.prev.x) * alpha;
           b.ey = p.prev.y + (p.pos.y - p.prev.y) * alpha;
           b.ez = p.prev.z + (p.pos.z - p.prev.z) * alpha;
@@ -383,8 +401,11 @@ export class ProjectileViews {
       const s = strength * strength;
       b.glow.scale.set(0.075 * (0.4 + 0.6 * strength), len, 0.075 * (0.4 + 0.6 * strength));
       b.core.scale.set(0.022 * strength, len, 0.022 * strength);
-      b.glowMat.opacity = 0.55 * s;
-      b.coreMat.opacity = s;
+      const taper = Math.min(0.6, BEAM_TAPER / len);
+      b.glowMat.uniforms.opacity.value = 0.55 * s;
+      b.glowMat.uniforms.taper.value = taper;
+      b.coreMat.uniforms.opacity.value = s;
+      b.coreMat.uniforms.taper.value = taper;
     }
   }
 }

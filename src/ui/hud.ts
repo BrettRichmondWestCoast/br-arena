@@ -1,7 +1,7 @@
 // Heads-up display, built from DOM elements layered over the canvas.
 
 import * as THREE from 'three';
-import { PLAYER_MAX_HEALTH, U } from '../sim/constants';
+import { ENERGY_MAX, PLAYER_MAX_HEALTH, U } from '../sim/constants';
 import { WEAPON_COUNT, WS_READY, W_ORB, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
@@ -20,15 +20,15 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 const WEAPON_ICONS: string[] = [
-  // rocket
-  '<svg viewBox="0 0 32 32"><path d="M4 16l6-4h12l6 4-6 4H10z" fill="currentColor"/><path d="M4 12v8M8 9v14" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>',
+  // blast: a heavy orb with a burst around it
+  '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="7.5" fill="currentColor"/><path d="M16 2v5M16 25v5M2 16h5M25 16h5M6 6l3.5 3.5M22.5 22.5L26 26M26 6l-3.5 3.5M9.5 22.5L6 26" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
   // orb
   '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="6" fill="currentColor"/><circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="5 4"/></svg>',
   // laser
   '<svg viewBox="0 0 32 32"><path d="M3 16h26" stroke="currentColor" stroke-width="3.2"/><path d="M22 9l7 7-7 7" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M6 11v10" stroke="currentColor" stroke-width="2.4"/></svg>',
 ];
 
-const WEAPON_SHORT = ['RKT', 'ORB', 'LSR'];
+const WEAPON_SHORT = ['BLAST', 'PULSE', 'LANCE'];
 
 function cssColor(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
@@ -58,6 +58,11 @@ export class Hud {
   private readonly speedValue: HTMLSpanElement;
   private readonly speedFill: HTMLDivElement;
   private readonly speedTop: HTMLSpanElement;
+  private readonly energyValue: HTMLSpanElement;
+  private readonly energyFill: HTMLDivElement;
+  /** Gliding shows energy and reads speed in km/h; arena movement reads in Quake units. */
+  private readonly glide: boolean;
+  private lastEnergy = -1;
   private readonly weaponRows: HTMLDivElement[] = [];
   private readonly statCells: HTMLSpanElement[][] = [];
   private readonly statTotals: HTMLDivElement;
@@ -76,8 +81,9 @@ export class Hud {
   private fpsAccum = 0;
   private fpsFrames = 0;
 
-  constructor(parent: HTMLElement, settings: Settings) {
+  constructor(parent: HTMLElement, settings: Settings, glide: boolean) {
     this.settings = settings;
+    this.glide = glide;
     this.root = el('div', 'hud');
 
     this.crosshair = el('div', 'crosshair');
@@ -104,12 +110,25 @@ export class Hud {
     speed.append(this.speedValue);
     const speedBar = el('div', 'bar');
     this.speedFill = el('div', 'bar-fill speed-fill');
-    const speedMark = el('div', 'bar-mark');
-    speedBar.append(this.speedFill, speedMark);
+    speedBar.append(this.speedFill);
+    // In Quake units the bar carries a tick at run speed (320).
+    if (!glide) speedBar.append(el('div', 'bar-mark'));
     speed.append(speedBar);
     this.speedTop = el('span', 'sub', 'top 0');
     speed.append(this.speedTop);
+    speed.querySelector('.label')!.textContent = glide ? 'KM/H' : 'SPEED';
+
+    const energy = el('div', 'vital');
+    energy.append(el('span', 'label', 'ENERGY'));
+    this.energyValue = el('span', 'value', '100');
+    energy.append(this.energyValue);
+    const energyBar = el('div', 'bar');
+    this.energyFill = el('div', 'bar-fill energy-fill');
+    energyBar.append(this.energyFill);
+    energy.append(energyBar, el('span', 'sub', 'shift to boost'));
+
     vitals.append(health, speed);
+    if (glide) vitals.append(energy);
 
     // Bottom right: weapons.
     const weapons = el('div', 'weapons');
@@ -257,18 +276,41 @@ export class Hud {
       this.healthFill.style.transform = `scaleX(${hp / PLAYER_MAX_HEALTH})`;
       this.healthFill.classList.toggle('low', hp <= 35);
     }
-    // Speed in Quake units per second: the numbers arena players know (320 = run speed).
-    const ups = Math.round(Math.hypot(p.velocity.x, p.velocity.z) / U);
-    if (ups !== this.lastSpeed) {
-      this.lastSpeed = ups;
-      this.speedValue.textContent = String(ups);
-      this.speedFill.style.transform = `scaleX(${Math.min(1, ups / 960)})`;
-      this.speedFill.classList.toggle('fast', ups > 330);
-    }
-    const top = Math.round(world.topSpeed / U);
-    if (top !== this.lastTop) {
-      this.lastTop = top;
-      this.speedTop.textContent = `top ${top}`;
+    if (this.glide) {
+      // Gliding: total speed in km/h, the way ski-and-boost games have always shown it.
+      const kmh = Math.round(Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z) * 3.6);
+      if (kmh !== this.lastSpeed) {
+        this.lastSpeed = kmh;
+        this.speedValue.textContent = String(kmh);
+        this.speedFill.style.transform = `scaleX(${Math.min(1, kmh / 300)})`;
+        this.speedFill.classList.toggle('fast', kmh > 100);
+      }
+      const top = Math.round(world.topSpeed * 3.6);
+      if (top !== this.lastTop) {
+        this.lastTop = top;
+        this.speedTop.textContent = `top ${top}`;
+      }
+      const energy = Math.round(p.energy);
+      if (energy !== this.lastEnergy) {
+        this.lastEnergy = energy;
+        this.energyValue.textContent = String(energy);
+        this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
+        this.energyFill.classList.toggle('low', energy < 15);
+      }
+    } else {
+      // Speed in Quake units per second: the numbers arena players know (320 = run speed).
+      const ups = Math.round(Math.hypot(p.velocity.x, p.velocity.z) / U);
+      if (ups !== this.lastSpeed) {
+        this.lastSpeed = ups;
+        this.speedValue.textContent = String(ups);
+        this.speedFill.style.transform = `scaleX(${Math.min(1, ups / 960)})`;
+        this.speedFill.classList.toggle('fast', ups > 330);
+      }
+      const top = Math.round(world.topSpeed / U);
+      if (top !== this.lastTop) {
+        this.lastTop = top;
+        this.speedTop.textContent = `top ${top}`;
+      }
     }
 
     // --- weapons ---

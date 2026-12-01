@@ -232,6 +232,12 @@ body {
 .health-fill.low {
   background: #ff5647;
 }
+.energy-fill {
+  background: #54d8ff;
+}
+.energy-fill.low {
+  background: #ff9a3d;
+}
 .speed-fill {
   background: #c9d2df;
   transform: scaleX(0);
@@ -322,7 +328,7 @@ body {
 }
 .stat-row {
   display: grid;
-  grid-template-columns: 38px 40px 50px 44px 44px;
+  grid-template-columns: 52px 40px 50px 44px 44px;
   justify-items: end;
   line-height: 1.6;
 }
@@ -575,6 +581,9 @@ body {
 .tabs button.on {
   background: rgba(255, 122, 42, 0.2);
   color: var(--text) !important;
+}
+.arena-picker {
+  margin: 12px 0 0;
 }
 .tuning-intro {
   margin: 0 0 4px;

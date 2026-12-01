@@ -5,23 +5,28 @@
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx';
 import { Input, type LockResult } from './input/input';
+import { Dust } from './render/dust';
 import { Effects } from './render/effects';
 import { Gfx, quakeFovToVertical } from './render/gfx';
 import { ProjectileViews } from './render/projectileViews';
 import { Sky } from './render/sky';
 import { TargetViews } from './render/targetViews';
-import { createGlowTexture, createGunTexture, createScorchTexture, createWorldTextures } from './render/textures';
+import { buildBeacons, buildTerrainMesh, createTerrainUniforms } from './render/terrainMesh';
+import { createGlowTexture, createWorldTextures } from './render/textures';
 import { ViewModel } from './render/viewmodel';
 import { buildWorldMesh, createWorldUniforms } from './render/worldMesh';
 import {
+  ENERGY_MAX,
   EYE_HEIGHT,
   EYE_HEIGHT_DUCKED,
+  GLIDE_HOVER,
   MUZZLE_FORWARD,
   TICK_DT,
   TUNING_AIR_CONTROL,
   TUNING_CLASSIC,
   U,
 } from './sim/constants';
+import { buildDuneSea } from './sim/maps/duneSea';
 import { buildTrainingArena } from './sim/maps/trainingArena';
 import { type GameEvent, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
@@ -29,7 +34,7 @@ import { WEAPONS } from './sim/weapons';
 import { World } from './sim/world';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
-import { loadSettings } from './ui/settings';
+import { type ArenaId, loadSettings, saveSettings } from './ui/settings';
 
 type State = 'loading' | 'menu' | 'playing';
 
@@ -46,20 +51,35 @@ const upV = vec3();
 const muzzle = new THREE.Vector3();
 const camFwd = new THREE.Vector3();
 
+/** Which arena to load: a #dunes or #yard link wins, otherwise the last one chosen. */
+function chooseArena(saved: ArenaId): ArenaId {
+  const hash = location.hash.replace('#', '');
+  return hash === 'dunes' || hash === 'yard' ? hash : saved;
+}
+
+/** Sand kicked up by skiing glows this colour; boosters burn this one. */
+const SPRAY: readonly [number, number, number] = [1.0, 0.8, 0.55];
+const EXHAUST: readonly [number, number, number] = [0.55, 0.88, 1.0];
+
 export class Game {
   readonly settings = loadSettings();
+  readonly arena: ArenaId;
   readonly gfx: Gfx;
   readonly world: World;
   readonly input: Input;
   readonly sfx = new Sfx();
   readonly hud: Hud;
   readonly menu: Menu;
+  /** True on maps where you ski and boost rather than run and jump. */
+  private readonly glide: boolean;
 
   private effects!: Effects;
   private projectiles!: ProjectileViews;
   private targets!: TargetViews;
   private viewmodel!: ViewModel;
   private sky!: Sky;
+  private dust: Dust | null = null;
+  private terrainCam: THREE.Vector3 | null = null;
 
   private state: State = 'loading';
   /** Until the first Play, the arena runs in the background behind the menu. */
@@ -93,27 +113,42 @@ export class Game {
   private padTimer = 0;
   private idleTime = 0;
   private reportedEventError = false;
+  /** View yaw of the spawn point last used, restored when attract mode ends. */
+  private spawnYaw = 0;
+  /** Carving banks the view slightly; this is the smoothed roll and the heading it is measured from. */
+  private bank = 0;
+  private lastHeading = 0;
+  private sprayDebt = 0;
+  private warnedBounds = false;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.gfx = new Gfx(canvas);
     this.fovV = quakeFovToVertical(this.settings.fov);
-    this.world = new World(buildTrainingArena());
+    this.arena = chooseArena(this.settings.arena);
+    this.world = new World(this.arena === 'dunes' ? buildDuneSea() : buildTrainingArena());
+    this.glide = this.world.map.movement === 'glide';
     this.input = new Input(canvas, this.settings);
-    this.hud = new Hud(ui, this.settings);
+    this.hud = new Hud(ui, this.settings, this.glide);
     this.hud.setVisible(false);
-    this.menu = new Menu(ui, this.settings, {
-      onPlay: () => void this.play(),
-      onChange: () => this.applySettings(),
-      onResetStats: () => {
-        this.world.resetStats();
-        this.menu.setNote('Stats reset.');
+    this.menu = new Menu(
+      ui,
+      this.settings,
+      {
+        onPlay: () => void this.play(),
+        onChange: () => this.applySettings(),
+        onResetStats: () => {
+          this.world.resetStats();
+          this.menu.setNote('Stats reset.');
+        },
+        onRespawn: () => {
+          this.world.respawnPlayer(this.nextSpawn++);
+          this.drainEvents();
+          this.menu.setNote('Moved to a spawn point.');
+        },
+        onArena: (id) => this.switchArena(id),
       },
-      onRespawn: () => {
-        this.world.respawnPlayer(this.nextSpawn++);
-        this.drainEvents();
-        this.menu.setNote('Moved to a spawn point.');
-      },
-    });
+      this.arena,
+    );
 
     this.input.onLockChange = (locked) => {
       if (locked) {
@@ -153,29 +188,39 @@ export class Game {
     this.applySettings();
 
     const map = world.map;
-    const textures = createWorldTextures(gfx.renderer.capabilities.getMaxAnisotropy());
-    const uniforms = createWorldUniforms();
-    const mesh = await buildWorldMesh(map, textures, uniforms, (f) => this.menu.setLoading(f));
-    gfx.scene.add(mesh.group);
-
-    this.sky = new Sky(map.sunDir);
-    gfx.scene.add(this.sky.mesh);
-
-    // Lights for the few objects that use standard materials (targets, rockets).
-    gfx.scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x7a6a58, 1.9));
-    const sun = new THREE.DirectionalLight(0xfff1dc, 1.7);
-    sun.position.set(map.sunDir.x, map.sunDir.y, map.sunDir.z);
-    gfx.scene.add(sun);
-
     const glow = createGlowTexture();
-    const scorch = createScorchTexture();
-    this.effects = new Effects(gfx.scene, uniforms, glow, scorch);
+    const progress = (f: number): void => this.menu.setLoading(f);
+    let summary: string;
+    if (map.terrain) {
+      // Open terrain: a long view, so push the far plane right out.
+      gfx.camera.near = 0.1;
+      gfx.camera.far = 6000;
+      gfx.camera.updateProjectionMatrix();
+      const uniforms = createTerrainUniforms(map);
+      this.terrainCam = uniforms.camPos.value;
+      const mesh = await buildTerrainMesh(map, uniforms, progress);
+      gfx.scene.add(mesh.group, buildBeacons(map));
+      this.dust = new Dust();
+      gfx.scene.add(this.dust.lines);
+      this.effects = new Effects(gfx.scene, uniforms, uniforms, glow);
+      this.targets = new TargetViews(gfx.scene, world, glow, 1 / uniforms.fogDensity.value);
+      summary = `${mesh.chunks} terrain chunks, ${mesh.triangles} triangles at full detail, built in ${Math.round(mesh.bakeMs)} ms`;
+    } else {
+      const textures = createWorldTextures(gfx.renderer.capabilities.getMaxAnisotropy());
+      const uniforms = createWorldUniforms();
+      const mesh = await buildWorldMesh(map, textures, uniforms, progress);
+      gfx.scene.add(mesh.group);
+      this.effects = new Effects(gfx.scene, uniforms, null, glow);
+      this.targets = new TargetViews(gfx.scene, world, glow);
+      summary = `${mesh.triangles} triangles, lighting baked in ${Math.round(mesh.bakeMs)} ms`;
+    }
+
+    this.sky = new Sky(map.sunDir, map.sky);
+    gfx.scene.add(this.sky.mesh);
     this.projectiles = new ProjectileViews(gfx.scene, this.effects, glow);
-    this.targets = new TargetViews(gfx.scene, world, glow);
+    this.viewmodel = new ViewModel(gfx.vmScene, glow);
 
-    this.viewmodel = new ViewModel(gfx.vmScene, glow, createGunTexture());
-
-    // Compile every shader up front so the first explosion doesn't hitch.
+    // Compile every shader up front so the first burst of effects doesn't hitch.
     gfx.renderer.compile(gfx.scene, gfx.camera);
     gfx.renderer.compile(gfx.vmScene, gfx.vmCamera);
 
@@ -184,7 +229,7 @@ export class Game {
     this.state = 'menu';
     this.menu.setLoading(null);
     this.menu.show(false);
-    console.info(`[arena] ${mesh.triangles} triangles, lighting baked in ${Math.round(mesh.bakeMs)} ms`);
+    console.info(`[arena] ${map.name}: ${summary}`);
 
     this.last = performance.now();
     requestAnimationFrame(this.frame);
@@ -195,28 +240,66 @@ export class Game {
   private applySettings(): void {
     const s = this.settings;
     const world = this.world;
-    const t = s.tuning;
-    world.applyTuning({
-      ...(s.airControl ? TUNING_AIR_CONTROL : TUNING_CLASSIC),
-      gravity: t.gravity * U,
-      moveSpeed: t.runSpeed * U,
-      jumpVelocity: t.jumpSpeed * U,
-    });
-    world.knockbackScale = t.knockback;
-    world.targetSpeed = t.targetSpeed;
-    const [rocket, orb, laser] = world.weapons;
-    rocket.speed = t.rocketSpeed * U;
-    rocket.refire = t.rocketRefire;
-    rocket.splashRadius = t.rocketSplash * U;
-    orb.speed = t.orbSpeed * U;
-    orb.refire = t.orbRefire;
-    laser.speed = t.laserSpeed * U;
-    laser.refire = t.laserRefire;
+    const [blast, pulse, lance] = world.weapons;
+    if (this.glide) {
+      const t = s.duneTuning;
+      const g = world.glide;
+      g.gravity = t.gravity;
+      g.boostUp = t.boostPower;
+      g.boostDrain = ENERGY_MAX / t.boostTime;
+      g.energyRegen = ENERGY_MAX / t.refillTime;
+      g.runSpeed = t.runSpeed;
+      g.skiPushSpeed = t.runSpeed;
+      g.skiTurn = t.carve;
+      world.knockbackScale = t.knockback;
+      world.targetSpeed = t.targetSpeed;
+      blast.speed = t.blastSpeed;
+      blast.refire = t.blastRefire;
+      blast.splashRadius = t.blastSplash;
+      blast.inherit = t.inherit;
+      pulse.speed = t.pulseSpeed;
+      pulse.refire = t.pulseRefire;
+      pulse.inherit = t.inherit;
+      lance.speed = t.lanceSpeed;
+      lance.refire = t.lanceRefire;
+    } else {
+      const t = s.tuning;
+      world.applyTuning({
+        ...(s.airControl ? TUNING_AIR_CONTROL : TUNING_CLASSIC),
+        gravity: t.gravity * U,
+        moveSpeed: t.runSpeed * U,
+        jumpVelocity: t.jumpSpeed * U,
+      });
+      world.knockbackScale = t.knockback;
+      world.targetSpeed = t.targetSpeed;
+      blast.speed = t.rocketSpeed * U;
+      blast.refire = t.rocketRefire;
+      blast.splashRadius = t.rocketSplash * U;
+      pulse.speed = t.orbSpeed * U;
+      pulse.refire = t.orbRefire;
+      lance.speed = t.laserSpeed * U;
+      lance.refire = t.laserRefire;
+    }
     world.autoHop = s.autoHop;
     this.sfx.setVolume(s.volume);
     this.hud.applySettings();
     this.gfx.resize(s.renderScale);
     this.redraw();
+  }
+
+  /** Load a different arena. The world is rebuilt from scratch, so this reloads the page. */
+  private switchArena(id: ArenaId): void {
+    this.settings.arena = id;
+    saveSettings(this.settings);
+    this.menu.setNote('Loading arena…');
+    // Carry the choice in the address as well, in case storage is unavailable.
+    try {
+      location.hash = id;
+      location.reload();
+    } catch {
+      // Fall through to the note below.
+    }
+    window.setTimeout(() => this.menu.setNote('Reload the page to switch arena.'), 2500);
   }
 
   /**
@@ -282,7 +365,16 @@ export class Game {
       // First start: begin from a clean slate rather than wherever attract mode left things.
       this.attract = false;
       this.world.resetStats();
-      if (!this.freeLook) this.hud.toast('1  2  3 switch weapons  ·  right click zooms  ·  Esc for settings and tuning', 6);
+      // The view drifted round while the menu was up: face the way the spawn point does.
+      this.input.setView(this.spawnYaw, 0);
+      if (!this.freeLook) {
+        this.hud.toast(
+          this.glide
+            ? 'Hold Space to ski downhill  ·  hold Shift to boost up the next rise  ·  1  2  3 weapons'
+            : '1  2  3 switch weapons  ·  right click zooms  ·  Esc for settings and tuning',
+          7,
+        );
+      }
     }
     this.state = 'playing';
     this.input.active = true;
@@ -300,11 +392,25 @@ export class Game {
     this.state = 'menu';
     this.input.active = false;
     this.input.releaseAll();
+    this.sfx.setAmbience(0, false, false);
     this.menu.show(true);
     document.body.classList.remove('free-look');
   }
 
   // --- simulation events -> presentation ------------------------------------------------
+
+  /** World position at which the weapon mote appears for an eye at (x, y, z) with the given view. Result in `muzzle`. */
+  private muzzleFrom(x: number, y: number, z: number, yaw: number, pitch: number): void {
+    angleVectors(yaw, pitch, fwd, rightV, upV);
+    const m = this.viewmodel.muzzleView;
+    const ratio = Math.tan((this.fovV * DEG) / 2) / Math.tan((this.gfx.vmCamera.fov * DEG) / 2);
+    const depth = -m.z;
+    muzzle.set(
+      x + rightV.x * m.x * ratio + upV.x * m.y * ratio + fwd.x * depth,
+      y + rightV.y * m.x * ratio + upV.y * m.y * ratio + fwd.y * depth,
+      z + rightV.z * m.x * ratio + upV.z * m.y * ratio + fwd.z * depth,
+    );
+  }
 
   private drainEvents(): void {
     const events = this.world.events;
@@ -331,7 +437,7 @@ export class Game {
         break;
       case 'land':
         sfx.land(e.speed);
-        this.landVel -= Math.min(e.speed, 18) * 0.03;
+        this.landVel -= Math.min(e.speed, this.glide ? 26 : 18) * 0.03;
         this.viewmodel.land(e.speed);
         break;
       case 'step':
@@ -349,21 +455,16 @@ export class Game {
       case 'fire': {
         this.input.consumeAttack();
         sfx.fire(e.weapon);
-        this.viewmodel.fire(e.weapon);
-        // Where the gun's muzzle appears, expressed in world space. The gun is
-        // drawn with a narrower field of view than the world, so its sideways
-        // offset is scaled to land on the same spot on screen.
-        angleVectors(this.cmd.yaw, this.cmd.pitch, fwd, rightV, upV);
-        const m = this.viewmodel.muzzleView;
-        const ratio = Math.tan((this.fovV * DEG) / 2) / Math.tan((this.gfx.vmCamera.fov * DEG) / 2);
-        const depth = -m.z;
-        const ex = e.pos.x - e.dir.x * MUZZLE_FORWARD;
-        const ey = e.pos.y - e.dir.y * MUZZLE_FORWARD;
-        const ez = e.pos.z - e.dir.z * MUZZLE_FORWARD;
-        muzzle.set(
-          ex + rightV.x * m.x * ratio + upV.x * m.y * ratio + fwd.x * depth,
-          ey + rightV.y * m.x * ratio + upV.y * m.y * ratio + fwd.y * depth,
-          ez + rightV.z * m.x * ratio + upV.z * m.y * ratio + fwd.z * depth,
+        this.viewmodel.fire();
+        // Where the weapon mote appears, expressed in world space. It is drawn
+        // with a narrower field of view than the world, so its sideways offset
+        // is scaled to land on the same spot on screen.
+        this.muzzleFrom(
+          e.pos.x - e.dir.x * MUZZLE_FORWARD,
+          e.pos.y - e.dir.y * MUZZLE_FORWARD,
+          e.pos.z - e.dir.z * MUZZLE_FORWARD,
+          this.cmd.yaw,
+          this.cmd.pitch,
         );
         this.projectiles.spawn(world, e.projId, e.weapon, muzzle);
         const c = WEAPONS[e.weapon].color;
@@ -383,16 +484,16 @@ export class Game {
         this.projectiles.end(e.projId, e.pos);
         const def = world.weapons[e.weapon];
         if (e.weapon === W_ROCKET) {
-          effects.explosion(e.pos, e.normal, !e.direct, def.splashRadius);
+          effects.blast(e.pos, e.normal, !e.direct, def.splashRadius);
           // Nearby blasts rattle the view a little.
           const cam = this.gfx.camera.position;
           const d = Math.hypot(e.pos.x - cam.x, e.pos.y - cam.y, e.pos.z - cam.z);
-          const k = Math.max(0, 1 - d / 14);
+          const k = Math.max(0, 1 - d / (def.splashRadius * 3.5));
           this.kickRoll += k * 0.03 * (Math.random() < 0.5 ? -1 : 1);
         } else if (e.weapon === W_ORB) {
-          effects.orbImpact(e.pos, e.normal, !e.direct, def.splashRadius);
+          effects.pulseImpact(e.pos, e.normal, !e.direct, def.splashRadius);
         } else {
-          effects.laserImpact(e.pos, e.normal, !e.direct);
+          effects.lanceImpact(e.pos, e.normal, !e.direct);
         }
         sfx.impact(e.weapon, e.pos);
         break;
@@ -425,6 +526,8 @@ export class Game {
         break;
       case 'respawn':
         this.input.setView(e.yaw, 0);
+        this.spawnYaw = e.yaw;
+        this.bank = 0;
         this.stepPrev = 0;
         this.stepCur = 0;
         this.landDip = 0;
@@ -466,6 +569,8 @@ export class Game {
         if (this.state === 'playing') {
           input.buildCmd(this.cmd, TICK_DT);
         } else {
+          // Behind the start menu: stand still and look slowly around.
+          input.yaw += TICK_DT * 0.045;
           this.cmd.forward = 0;
           this.cmd.right = 0;
           this.cmd.jump = false;
@@ -493,7 +598,9 @@ export class Game {
     const speed = Math.hypot(p.velocity.x, p.velocity.z);
     const cam = this.gfx.camera;
 
-    if (this.state === 'playing' && p.onGround && speed > 2.5) {
+    if (this.glide) {
+      this.presentGlide(fxDt, running);
+    } else if (this.state === 'playing' && p.onGround && speed > 2.5) {
       this.footDist += speed * fxDt;
       if (this.footDist > 2.5) {
         this.footDist = 0;
@@ -513,7 +620,8 @@ export class Game {
 
     this.sky.update(this.clock);
     this.targets.update(world, alpha, fxDt, cam);
-    this.projectiles.update(alpha, fxDt);
+    this.muzzleFrom(cam.position.x, cam.position.y, cam.position.z, input.yaw, input.pitch);
+    this.projectiles.update(alpha, fxDt, muzzle);
     this.viewmodel.update(
       fxDt,
       p,
@@ -532,36 +640,111 @@ export class Game {
     this.gfx.render();
   }
 
+  /** Sights and sounds of skiing and boosting: spray, exhaust, light pools, wind. */
+  private presentGlide(dt: number, running: boolean): void {
+    const { world, effects } = this;
+    const p = world.player;
+    const terrain = world.map.terrain!;
+    const cam = this.gfx.camera;
+    const playing = this.state === 'playing';
+    const speed = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z);
+
+    // You are an orb of light too: it pools on the sand under you and fades as you climb.
+    const ground = terrain.height(cam.position.x, cam.position.z);
+    const altitude = Math.max(0, cam.position.y - GLIDE_HOVER - ground);
+    const pool = Math.max(0, 1 - altitude / 16);
+    if (pool > 0) {
+      effects.frameLight(cam.position.x, ground + 1.6, cam.position.z, 0.2 * pool, 0.18 * pool, 0.15 * pool, 6 + altitude * 0.6);
+    }
+
+    if (running && dt > 0) {
+      // Spray thrown up by skis, in proportion to distance covered.
+      if (p.skiing && speed > 6) {
+        this.sprayDebt += speed * dt * 0.55;
+        while (this.sprayDebt >= 1) {
+          this.sprayDebt -= 1;
+          effects.skiSpray(cam.position.x, ground, cam.position.z, p.velocity.x, p.velocity.y, p.velocity.z, SPRAY[0], SPRAY[1], SPRAY[2]);
+        }
+      }
+      if (p.boosting) {
+        effects.boostExhaust(cam.position.x, cam.position.y - 0.9, cam.position.z, p.velocity.x, p.velocity.y, p.velocity.z, EXHAUST[0], EXHAUST[1], EXHAUST[2]);
+      }
+      // The bots leave the same traces, which is how you read what they are doing from afar.
+      for (let i = 0; i < world.targets.length; i++) {
+        const t = world.targets[i];
+        const b = t.body;
+        if (!b || !t.alive) continue;
+        const d = Math.hypot(t.pos.x - cam.position.x, t.pos.z - cam.position.z);
+        if (d > 450) continue;
+        const c = this.targets.colorOf(t.id);
+        const v = b.velocity;
+        if (b.skiing && Math.random() < dt * 40) effects.skiSpray(b.origin.x, b.origin.y, b.origin.z, v.x, v.y, v.z, c.r, c.g, c.b);
+        if (b.boosting && Math.random() < dt * 50) effects.boostExhaust(t.pos.x, t.pos.y - 0.6, t.pos.z, v.x, v.y, v.z, c.r, c.g, c.b);
+      }
+    }
+
+    this.dust?.update(dt, cam.position, p.velocity);
+    this.sfx.setAmbience(playing ? speed : 0, playing && p.skiing, playing && p.boosting);
+
+    if (playing && p.outOfBounds && !this.warnedBounds) this.hud.toast('Edge of the arena — turning you back', 2.5);
+    this.warnedBounds = p.outOfBounds;
+  }
+
   private updateView(dt: number, alpha: number): void {
     const { world, input, gfx } = this;
     const p = world.player;
     const prev = world.prevOrigin;
 
-    // Crouching eases the eye down rather than snapping.
-    const eyeTarget = p.ducked ? EYE_HEIGHT_DUCKED : EYE_HEIGHT;
-    this.eyeHeight += (eyeTarget - this.eyeHeight) * (1 - Math.exp(-dt * 16));
-
     // Landing dip: a damped spring kicked by the land event.
     this.landVel += -this.landDip * 200 * dt;
     this.landVel *= Math.exp(-dt * 15);
     this.landDip += this.landVel * dt;
-    if (this.landDip < -0.3) this.landDip = -0.3;
+    if (this.landDip < -0.45) this.landDip = -0.45;
 
     this.kickRoll *= Math.exp(-dt * 9);
 
-    // Stairs: the hull pops up a step in one tick; the eye glides up instead.
-    const step = this.stepPrev + (this.stepCur - this.stepPrev) * alpha;
-
     const cam = gfx.camera;
-    cam.position.set(
-      prev.x + (p.origin.x - prev.x) * alpha,
-      prev.y + (p.origin.y - prev.y) * alpha + this.eyeHeight - step + this.landDip,
-      prev.z + (p.origin.z - prev.z) * alpha,
-    );
+    let roll = this.kickRoll;
+    if (this.glide) {
+      // The eye is the orb, floating a fixed height over the contact point.
+      // Carving leans the view into the turn a little.
+      const hs = Math.hypot(p.velocity.x, p.velocity.z);
+      if (dt > 0) {
+        let target = 0;
+        if (hs > 4) {
+          const heading = Math.atan2(-p.velocity.x, -p.velocity.z);
+          let d = heading - this.lastHeading;
+          if (d > Math.PI) d -= Math.PI * 2;
+          else if (d < -Math.PI) d += Math.PI * 2;
+          this.lastHeading = heading;
+          // Sideways acceleration, turned into a few degrees of lean.
+          target = THREE.MathUtils.clamp(((d / dt) * hs) / 260, -0.06, 0.06);
+        }
+        this.bank += (target - this.bank) * (1 - Math.exp(-dt * 5));
+      }
+      roll += this.bank;
+      cam.position.set(
+        prev.x + (p.origin.x - prev.x) * alpha,
+        prev.y + (p.origin.y - prev.y) * alpha + GLIDE_HOVER + this.landDip,
+        prev.z + (p.origin.z - prev.z) * alpha,
+      );
+      this.terrainCam?.copy(cam.position);
+    } else {
+      // Crouching eases the eye down rather than snapping.
+      const eyeTarget = p.ducked ? EYE_HEIGHT_DUCKED : EYE_HEIGHT;
+      this.eyeHeight += (eyeTarget - this.eyeHeight) * (1 - Math.exp(-dt * 16));
+      // Stairs: the hull pops up a step in one tick; the eye glides up instead.
+      const step = this.stepPrev + (this.stepCur - this.stepPrev) * alpha;
+      cam.position.set(
+        prev.x + (p.origin.x - prev.x) * alpha,
+        prev.y + (p.origin.y - prev.y) * alpha + this.eyeHeight - step + this.landDip,
+        prev.z + (p.origin.z - prev.z) * alpha,
+      );
+    }
     // View angles come straight from the mouse: no interpolation, no added
-    // latency. Shake only ever rolls the view about its own axis, so the
-    // centre of the screen is always exactly where shots will go.
-    cam.rotation.set(input.pitch, input.yaw, this.kickRoll);
+    // latency. Shake and lean only ever roll the view about its own axis, so
+    // the centre of the screen is always exactly where shots will go.
+    cam.rotation.set(input.pitch, input.yaw, roll);
 
     // Zoom.
     const baseV = quakeFovToVertical(this.settings.fov);

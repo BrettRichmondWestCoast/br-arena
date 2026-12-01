@@ -15,6 +15,14 @@ export class Sfx {
   private noise: AudioBuffer | null = null;
   private volume = 0.7;
   private stepFlip = false;
+  /** Continuous layers for gliding: rushing air, ski hiss, booster. */
+  private ambience: {
+    wind: GainNode;
+    windFilter: BiquadFilterNode;
+    hiss: GainNode;
+    boost: GainNode;
+    boostTone: GainNode;
+  } | null = null;
 
   /** Browsers only allow audio after a user gesture, so this is called from the Play click. */
   unlock(): void {
@@ -82,6 +90,52 @@ export class Sfx {
       l.setPosition(pos.x, pos.y, pos.z);
       l.setOrientation(fwd.x, fwd.y, fwd.z, 0, 1, 0);
     }
+  }
+
+  /**
+   * Continuous movement sound for gliding, set every frame: wind that rises
+   * with speed, a hiss while skis are on sand, and the booster's rumble.
+   * Pass zero speed and false to fade everything out (paused, or not gliding).
+   */
+  setAmbience(speed: number, skiing: boolean, boosting: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.noise) return;
+    if (!this.ambience) {
+      if (speed <= 0 && !boosting) return; // nothing to play yet: don't build the graph
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const layer = (type: BiquadFilterType, freq: number, q: number): [BiquadFilterNode, GainNode] => {
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = freq;
+        filter.Q.value = q;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(filter).connect(gain).connect(this.master!);
+        return [filter, gain];
+      };
+      const [windFilter, wind] = layer('bandpass', 400, 0.55);
+      const [, hiss] = layer('highpass', 3200, 0.7);
+      const [, boost] = layer('lowpass', 240, 1.1);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = 58;
+      const boostTone = ctx.createGain();
+      boostTone.gain.value = 0;
+      osc.connect(boostTone).connect(this.master);
+      src.start();
+      osc.start();
+      this.ambience = { wind, windFilter, hiss, boost, boostTone };
+    }
+    const a = this.ambience;
+    const t = ctx.currentTime;
+    const k = Math.min(1, Math.max(0, (speed - 6) / 70));
+    a.wind.gain.setTargetAtTime(Math.pow(k, 1.2) * 0.5, t, 0.1);
+    a.windFilter.frequency.setTargetAtTime(260 + Math.min(speed, 110) * 14, t, 0.1);
+    a.hiss.gain.setTargetAtTime(skiing ? Math.min(1, speed / 70) * 0.13 : 0, t, 0.06);
+    a.boost.gain.setTargetAtTime(boosting ? 0.5 : 0, t, 0.05);
+    a.boostTone.gain.setTargetAtTime(boosting ? 0.26 : 0, t, 0.05);
   }
 
   // --- building blocks -----------------------------------------------------------

@@ -1,51 +1,34 @@
-// The first-person weapon. Purely cosmetic: built from a few primitives,
-// drawn in its own scene with a fixed field of view, and animated with bob,
-// sway, recoil and a quick drop/raise on weapon switches.
+// What you hold is not a gun but a mote of light, floating at the edge of
+// your view: you are an orb, and your shots are pieces of you. Each weapon
+// has its own mote (a heavy warm orb, a cluster of quick sparks, a sliver of
+// beam) that swells back as it recharges and flares when it fires.
 
 import * as THREE from 'three';
 import { WEAPON_DROP_TIME, WEAPON_RAISE_TIME } from '../sim/constants';
 import { type PlayerState, WS_DROPPING, WS_RAISING, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
 
-interface Gun {
+interface Mote {
   group: THREE.Group;
-  /** Muzzle position in the gun's local space. */
-  muzzle: THREE.Vector3;
-  /** Parts that glow, dimmed while the weapon is recharging. */
-  glow: THREE.MeshBasicMaterial[];
+  halo: THREE.Sprite;
+  haloMat: THREE.SpriteMaterial;
+  haloSize: number;
+  /** Small lights circling the core. */
+  satellites: THREE.Mesh[];
+  orbit: number;
   kickBack: number;
-  kickUp: number;
   recover: number;
-  flashColor: number;
-  flashSize: number;
 }
 
-const REST = new THREE.Vector3(0.2, -0.195, -0.43);
-
-function box(w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  return m;
-}
-
-/** Cylinder lying along the gun's barrel axis (Z). */
-function tube(r0: number, r1: number, len: number, x: number, y: number, z: number, mat: THREE.Material, seg = 12): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, seg).rotateX(Math.PI / 2), mat);
-  m.position.set(x, y, z);
-  return m;
-}
+const REST = new THREE.Vector3(0.21, -0.165, -0.46);
 
 export class ViewModel {
-  /** Muzzle position in view-model camera space, for lining up projectile visuals. */
+  /** Where shots appear to come from, in view-model camera space. */
   readonly muzzleView = new THREE.Vector3();
 
   private readonly root = new THREE.Group();
-  private readonly guns: Gun[] = [];
-  private readonly flash: THREE.Sprite;
-  private readonly flashLight: THREE.PointLight;
+  private readonly motes: Mote[] = [];
   private current: WeaponId = W_ROCKET;
   private kick = 0;
-  private flashTime = 0;
-  private flashLife = 0.06;
   private swayX = 0;
   private swayY = 0;
   private lastYaw = 0;
@@ -54,159 +37,86 @@ export class ViewModel {
   private landVel = 0;
   private bobPhase = 0;
   private bobAmount = 0;
+  private spin = 0;
+  private clock = 0;
 
-  constructor(scene: THREE.Scene, glowTex: THREE.Texture, metalTex: THREE.Texture) {
+  constructor(scene: THREE.Scene, glowTex: THREE.Texture) {
     scene.add(this.root);
-    scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x8a7868, 2.0));
-    const key = new THREE.DirectionalLight(0xfff0dc, 2.4);
-    key.position.set(-0.6, 1, 0.5);
-    scene.add(key);
+    const ball = new THREE.SphereGeometry(1, 16, 12);
 
-    const steel = new THREE.MeshLambertMaterial({ color: 0xc9cfda, map: metalTex });
-    const dark = new THREE.MeshLambertMaterial({ color: 0x737a8a, map: metalTex });
-    const black = new THREE.MeshLambertMaterial({ color: 0x3a3d46 });
-    const glowMat = (color: number): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ color });
-
-    // --- Rocket launcher: a fat tube with an orange muzzle ring ---
-    {
-      const g = new THREE.Group();
-      const orange = new THREE.MeshLambertMaterial({ color: 0xe0762c });
-      const lamp = glowMat(0xffa24a);
-      g.add(
-        tube(0.05, 0.05, 0.56, 0, 0, -0.16, steel),
-        tube(0.066, 0.058, 0.07, 0, 0, -0.44, orange),
-        tube(0.042, 0.042, 0.02, 0, 0, -0.478, black),
-        tube(0.058, 0.058, 0.06, 0, 0, 0.13, dark),
-        box(0.07, 0.07, 0.26, 0, -0.068, -0.03, dark),
-        box(0.036, 0.1, 0.05, 0, -0.14, 0.04, black),
-        box(0.022, 0.03, 0.09, 0, 0.062, -0.1, orange),
-        box(0.106, 0.014, 0.16, 0, 0.012, -0.24, orange),
-        box(0.012, 0.012, 0.06, 0, 0.082, -0.1, lamp),
-      );
-      this.guns.push({
-        group: g,
-        muzzle: new THREE.Vector3(0, 0, -0.5),
-        glow: [lamp],
-        kickBack: 0.075,
-        kickUp: 0.11,
-        recover: 9,
-        flashColor: 0xffa040,
-        flashSize: 0.5,
-      });
-    }
-
-    // --- Orb repeater: compact body with a caged energy core ---
-    {
-      const g = new THREE.Group();
-      const core = glowMat(0x7df3ff);
-      const cell = glowMat(0x35d6f5);
-      g.add(
-        box(0.076, 0.1, 0.3, 0, -0.01, -0.07, dark),
-        box(0.03, 0.022, 0.24, 0, 0.05, -0.07, steel),
-        box(0.036, 0.1, 0.05, 0, -0.105, 0.04, black),
-        tube(0.05, 0.044, 0.05, 0, 0, -0.235, steel),
-        tube(0.015, 0.015, 0.13, 0.046, 0.0, -0.05, cell, 8),
-        tube(0.015, 0.015, 0.13, -0.046, 0.0, -0.05, cell, 8),
-      );
-      for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
-        g.add(box(0.012, 0.012, 0.14, Math.cos(a) * 0.04, Math.sin(a) * 0.04, -0.31, steel));
-      }
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), core);
-      ball.position.set(0, 0, -0.32);
-      g.add(ball);
-      this.guns.push({
-        group: g,
-        muzzle: new THREE.Vector3(0, 0, -0.39),
-        glow: [core, cell],
-        kickBack: 0.016,
-        kickUp: 0.012,
-        recover: 28,
-        flashColor: 0x50e6ff,
-        flashSize: 0.3,
-      });
-    }
-
-    // --- Laser lance: long, thin, with a scope and a charge strip ---
-    {
-      const g = new THREE.Group();
-      const strip = glowMat(0xff4bf0);
-      const lens = glowMat(0xff9af7);
-      g.add(
-        box(0.03, 0.046, 0.62, 0, 0, -0.27, dark),
-        box(0.046, 0.062, 0.12, 0, 0, -0.5, steel),
-        tube(0.012, 0.02, 0.06, 0, 0, -0.6, lens, 8),
-        box(0.056, 0.086, 0.24, 0, -0.012, 0.03, dark),
-        box(0.036, 0.1, 0.05, 0, -0.105, 0.06, black),
-        tube(0.021, 0.021, 0.2, 0, 0.058, -0.1, black),
-        tube(0.017, 0.017, 0.012, 0, 0.058, -0.205, lens, 10),
-        box(0.034, 0.009, 0.42, 0, 0.0, -0.25, strip),
-        box(0.012, 0.03, 0.03, 0, 0.034, -0.02, steel),
-      );
-      this.guns.push({
-        group: g,
-        muzzle: new THREE.Vector3(0, 0, -0.64),
-        glow: [strip, lens],
-        kickBack: 0.06,
-        kickUp: 0.06,
-        recover: 6.5,
-        flashColor: 0xff5af2,
-        flashSize: 0.55,
-      });
-    }
-
-    for (const gun of this.guns) {
-      gun.group.visible = false;
-      this.root.add(gun.group);
-      gun.glow.forEach((m) => m.userData.base = m.color.clone());
-    }
-    this.guns[this.current].group.visible = true;
-
-    this.flash = new THREE.Sprite(
-      new THREE.SpriteMaterial({
+    const sprite = (color: number, size: number, opacity: number, order: number): [THREE.Sprite, THREE.SpriteMaterial] => {
+      const mat = new THREE.SpriteMaterial({
         map: glowTex,
+        color,
+        opacity,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         depthTest: false,
         transparent: true,
-      }),
-    );
-    this.flash.visible = false;
-    this.flash.renderOrder = 10;
-    this.root.add(this.flash);
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.setScalar(size);
+      sp.renderOrder = order;
+      return [sp, mat];
+    };
 
-    this.flashLight = new THREE.PointLight(0xffffff, 0, 2);
-    this.root.add(this.flashLight);
+    const make = (
+      coreColor: number,
+      haloColor: number,
+      /** A sprite core stays round at the edge of a wide view; a sliver has to be a mesh. */
+      coreSize: number | [number, number, number],
+      haloSize: number,
+      satellites: number,
+      orbit: number,
+      kickBack: number,
+      recover: number,
+    ): Mote => {
+      const group = new THREE.Group();
+      let core: THREE.Object3D;
+      if (typeof coreSize === 'number') {
+        core = sprite(coreColor, coreSize, 1, 3)[0];
+      } else {
+        core = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ color: coreColor }));
+        core.scale.set(...coreSize);
+      }
+      const [halo, haloMat] = sprite(haloColor, haloSize, 0.6, 2);
+      group.add(halo, core);
+      const sats: THREE.Mesh[] = [];
+      const satMat = new THREE.MeshBasicMaterial({ color: coreColor });
+      for (let i = 0; i < satellites; i++) {
+        const sat = new THREE.Mesh(ball, satMat);
+        sat.scale.setScalar(0.0032);
+        group.add(sat);
+        sats.push(sat);
+      }
+      group.visible = false;
+      this.root.add(group);
+      return { group, halo, haloMat, haloSize, satellites: sats, orbit, kickBack, recover };
+    };
 
-    this.updateMuzzle();
+    // Blast: one heavy, warm orb with a single companion.
+    this.motes.push(make(0xfff1d2, 0xff9a30, 0.075, 0.19, 1, 0.05, 0.07, 8));
+    // Pulse: a small core with three sparks racing round it.
+    this.motes.push(make(0xe6ffff, 0x35dfff, 0.045, 0.13, 3, 0.036, 0.018, 26));
+    // Lance: a sliver of beam.
+    this.motes.push(make(0xffe9ff, 0xff4bf0, [0.006, 0.006, 0.09], 0.1, 0, 0, 0.06, 6));
+
+    this.motes[this.current].group.visible = true;
+    this.muzzleView.copy(REST);
   }
 
-  /** A shot was fired: kick the gun and show the muzzle flash. */
-  fire(weapon: WeaponId): void {
-    const gun = this.guns[weapon];
+  /** A shot was fired: flare and recoil. */
+  fire(): void {
     this.kick = 1;
-    this.flashLife = weapon === W_ORB ? 0.045 : 0.08;
-    this.flashTime = this.flashLife;
-    const mat = this.flash.material;
-    mat.color.setHex(gun.flashColor);
-    mat.rotation = Math.random() * Math.PI * 2;
-    this.flash.scale.setScalar(gun.flashSize * (0.85 + Math.random() * 0.3));
-    this.flashLight.color.setHex(gun.flashColor);
   }
 
   land(speed: number): void {
     this.landVel -= Math.min(speed, 16) * 0.012;
   }
 
-  private updateMuzzle(): void {
-    this.root.updateMatrixWorld(true);
-    const gun = this.guns[this.current];
-    this.muzzleView.copy(gun.muzzle).applyMatrix4(gun.group.matrixWorld);
-  }
-
   /**
-   * `zoom` is 0..1: how far the view is zoomed in, which tucks the gun out of
-   * the way. `refire` is the held weapon's cooldown length, for the charge glow.
+   * `zoom` is 0..1: how far the view is zoomed in, which tucks the mote out of
+   * the way. `refire` is the held weapon's cooldown length, for the recharge swell.
    */
   update(
     dt: number,
@@ -218,78 +128,71 @@ export class ViewModel {
     zoom: number,
     refire: number,
   ): void {
-    // Show whichever weapon the simulation says is in hand.
+    this.clock += dt;
     if (ps.weapon !== this.current) {
-      this.guns[this.current].group.visible = false;
+      this.motes[this.current].group.visible = false;
       this.current = ps.weapon;
-      this.guns[this.current].group.visible = true;
+      this.motes[this.current].group.visible = true;
       this.kick = 0;
     }
-    const gun = this.guns[this.current];
+    const mote = this.motes[this.current];
 
-    // Drop / raise during a switch.
+    // Shrink away and back during a switch.
     let lower = 0;
     if (ps.weaponState === WS_DROPPING) lower = 1 - Math.max(0, ps.switchTime) / WEAPON_DROP_TIME;
     else if (ps.weaponState === WS_RAISING) lower = Math.max(0, ps.switchTime) / WEAPON_RAISE_TIME;
     lower = lower * lower * (3 - 2 * lower);
 
-    // Recoil springs back at a per-weapon rate.
-    this.kick *= Math.exp(-dt * gun.recover);
+    this.kick *= Math.exp(-dt * mote.recover);
     if (this.kick < 0.001) this.kick = 0;
 
-    // Sway: the gun trails the view slightly when turning.
+    // Sway: the mote trails the view slightly when turning.
     let dyaw = yaw - this.lastYaw;
     if (dyaw > Math.PI) dyaw -= Math.PI * 2;
     else if (dyaw < -Math.PI) dyaw += Math.PI * 2;
     const dpitch = pitch - this.lastPitch;
     this.lastYaw = yaw;
     this.lastPitch = pitch;
-    const follow = 1 - Math.exp(-dt * 14);
+    const follow = 1 - Math.exp(-dt * 12);
     this.swayX += (THREE.MathUtils.clamp(dyaw * 0.9, -0.05, 0.05) - this.swayX) * follow;
     this.swayY += (THREE.MathUtils.clamp(-dpitch * 0.9, -0.04, 0.04) - this.swayY) * follow;
 
-    // Bob with ground speed.
+    // A gentle drift of its own, plus a bob with ground speed.
     const moving = ps.onGround ? Math.min(1, speed / 10) : 0;
     this.bobAmount += (moving - this.bobAmount) * (1 - Math.exp(-dt * 8));
-    this.bobPhase += dt * (6 + speed * 0.55) * (ps.onGround ? 1 : 0.2);
+    this.bobPhase += dt * (6 + Math.min(speed, 12) * 0.55) * (ps.onGround ? 1 : 0.2);
     const amt = bob ? this.bobAmount : 0;
-    const bobX = Math.sin(this.bobPhase) * 0.0055 * amt;
-    const bobY = -Math.abs(Math.cos(this.bobPhase)) * 0.006 * amt;
+    const floatX = Math.sin(this.clock * 1.3) * 0.003 + Math.sin(this.bobPhase) * 0.004 * amt;
+    const floatY = Math.sin(this.clock * 2.1) * 0.004 - Math.abs(Math.cos(this.bobPhase)) * 0.004 * amt;
 
     // Landing dip: a damped spring.
     this.landVel += -this.landDip * 220 * dt;
     this.landVel *= Math.exp(-dt * 16);
     this.landDip += this.landVel * dt;
 
-    // Rising and falling tilts the gun a touch.
-    const fall = THREE.MathUtils.clamp(ps.velocity.y * 0.0016, -0.03, 0.03);
-
+    const fall = THREE.MathUtils.clamp(ps.velocity.y * 0.0012, -0.025, 0.025);
     this.root.position.set(
-      REST.x + this.swayX + bobX + zoom * 0.05,
-      REST.y + this.swayY + bobY + this.landDip - fall - lower * 0.26 - zoom * 0.11,
-      REST.z + this.kick * gun.kickBack,
+      REST.x + this.swayX + floatX + zoom * 0.05,
+      REST.y + this.swayY + floatY + this.landDip - fall - lower * 0.1 - zoom * 0.1,
+      REST.z + this.kick * mote.kickBack,
     );
-    this.root.rotation.set(this.kick * gun.kickUp + lower * 0.5 - fall * 1.2, this.swayX * 0.9, -this.swayX * 0.6);
 
-    // Glowing parts dim after a shot and brighten as the weapon recharges.
+    // The mote is its own charge gauge: it dims and shrinks after a shot and
+    // swells back as the weapon comes ready.
     const charge = this.current === W_ORB ? 1 : 1 - Math.min(1, Math.max(0, ps.refireTime) / refire);
-    const level = 0.25 + 0.75 * charge * charge;
-    for (const m of gun.glow) m.color.copy(m.userData.base as THREE.Color).multiplyScalar(level);
+    const size = (0.5 + 0.5 * charge * charge) * (1 - lower);
+    mote.group.scale.setScalar(Math.max(0.001, size));
+    mote.halo.scale.setScalar(mote.haloSize * (1 + this.kick * 1.8));
+    mote.haloMat.opacity = Math.min(1, 0.5 + this.kick * 0.5) * (0.45 + 0.55 * charge);
 
-    this.updateMuzzle();
-
-    // Muzzle flash.
-    if (this.flashTime > 0) {
-      this.flashTime -= dt;
-      const k = Math.max(0, this.flashTime / this.flashLife);
-      this.flash.visible = k > 0;
-      this.flash.position.copy(gun.muzzle).applyMatrix4(gun.group.matrix);
-      this.flash.material.opacity = k;
-      this.flashLight.position.copy(this.flash.position);
-      this.flashLight.intensity = k * (this.current === W_ROCKET ? 3 : 1.8);
-    } else {
-      this.flash.visible = false;
-      this.flashLight.intensity = 0;
+    // Companions orbit, faster while firing.
+    this.spin += dt * (this.current === W_ROCKET ? 2.2 : 7 + this.kick * 40);
+    const count = mote.satellites.length;
+    for (let i = 0; i < count; i++) {
+      const a = this.spin + (i / count) * Math.PI * 2;
+      mote.satellites[i].position.set(Math.cos(a) * mote.orbit, Math.sin(a) * mote.orbit, Math.sin(a * 0.5) * mote.orbit * 0.4);
     }
+
+    this.muzzleView.copy(this.root.position);
   }
 }

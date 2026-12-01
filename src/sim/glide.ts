@@ -195,10 +195,15 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
             v.z *= k;
           }
         }
-        // A weak push so you can get moving on the flat. It cannot beat a
-        // slope, and it stops helping once you are up to speed, so weaving
+        // A push to get you moving: brisk on the flat or downhill, but fading
+        // to almost nothing against a slope, so climbing takes momentum or
+        // the booster. It stops helping once you are up to speed, so weaving
         // from side to side is never a way to manufacture momentum.
-        if (sp < T.skiPushSpeed) push(v, tx, ty, tz, T.skiPushSpeed * wish, T.skiAccel, dt);
+        if (sp < T.skiPushSpeed) {
+          const uphill = ty < 0.02 ? 0 : ty > 0.14 ? 1 : (ty - 0.02) / 0.12;
+          const accel = T.skiStartAccel + (T.skiAccel - T.skiStartAccel) * uphill * uphill * (3 - 2 * uphill);
+          push(v, tx, ty, tz, T.skiPushSpeed * wish, accel, dt);
+        }
       }
     } else if (n.y >= MIN_WALK_NORMAL) {
       // Hover-walking: friction, which is also what stops you when you let go of ski.

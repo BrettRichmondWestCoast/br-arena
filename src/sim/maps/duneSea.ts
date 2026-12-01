@@ -249,9 +249,9 @@ export function buildDuneSea(): MapData {
     boundsMax: vec3(extent, terrain.maxY + 800, extent),
     lights: [],
     sunDir,
-    sunColor: [1.4, 0.74, 0.42],
-    skyColor: [0.34, 0.37, 0.62],
-    ambientColor: [0.15, 0.13, 0.22],
+    sunColor: [1.25, 0.62, 0.34],
+    skyColor: [0.25, 0.27, 0.48],
+    ambientColor: [0.1, 0.09, 0.16],
     sky: 'dusk',
     beacons,
   };
