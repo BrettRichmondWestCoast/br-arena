@@ -46,8 +46,6 @@ interface DamageNumber {
 
 const DAMAGE_LIFE = 0.9;
 const HURT_ARC_LIFE = 1.4;
-/** Speed (m/s) at which the HUD's speed column is full. */
-const SPEED_FULL = 100;
 const POP_TIME = 0.16;
 /** How long a line stays in the list of who got whom. */
 const FEED_LIFE_MS = 7000;
@@ -78,7 +76,6 @@ export class Hud {
   private readonly mates: HTMLDivElement;
   private readonly mateFills: HTMLDivElement[] = [];
   private readonly lastMates = [-1, -1];
-  private readonly speedFill: HTMLDivElement;
   private readonly energyFill: HTMLDivElement;
   private readonly burstFill: HTMLDivElement;
   private lastBurst = -1;
@@ -109,7 +106,6 @@ export class Hud {
 
   private lastHealth = -1;
   private lastMax = -1;
-  private lastSpeed = -1;
   private toastTimer = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
@@ -157,7 +153,7 @@ export class Hud {
     }
     vitals.append(row);
 
-    // Beside the energy column: the burst, filling as it recovers and bright when it is ready.
+    // Up the right-hand side: the burst, filling as it recovers and bright when it is ready.
     const burst = el('div', 'column burst');
     this.burstFill = el('div', 'column-fill burst-fill');
     burst.append(this.burstFill);
@@ -166,11 +162,6 @@ export class Hud {
     const energy = el('div', 'column energy');
     this.energyFill = el('div', 'column-fill energy-fill');
     energy.append(this.energyFill);
-
-    // Up the right-hand side: speed, as a column that fills from the bottom. No figure.
-    const speed = el('div', 'column speed');
-    this.speedFill = el('div', 'column-fill speed-fill');
-    speed.append(this.speedFill);
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
@@ -220,7 +211,6 @@ export class Hud {
       this.mates,
       energy,
       burst,
-      speed,
       this.fps,
       this.royale,
       this.feed,
@@ -423,14 +413,6 @@ export class Hud {
       this.energyFill.style.transform = `scaleY(${p.energy / ENERGY_MAX})`;
       this.energyFill.classList.toggle('low', energy < 15);
     }
-    // All of your speed, the way it has always counted here.
-    const speed = Math.round(Math.min(1, Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z) / SPEED_FULL) * 200);
-    if (speed !== this.lastSpeed) {
-      this.lastSpeed = speed;
-      this.speedFill.style.transform = `scaleY(${speed / 200})`;
-      this.speedFill.classList.toggle('fast', speed > 56);
-    }
-
     // --- double damage, while it lasts ---
     const boost = Math.ceil(Math.max(0, p.damageUntil - world.time));
     if (boost !== this.lastBuff) {

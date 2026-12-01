@@ -74,8 +74,8 @@ longer hold you there. A whole tank from a standstill lifts you about 20 m. The 
 only refills while the booster is off.
 
 **The burst** (`Shift`) is a shove of 32 m/s, all at once, in whatever direction your movement keys point
-(straight ahead with none held), on the ground or in the air. It takes twenty seconds to recover; the thin
-column beside the energy column fills as it does and turns white when it is ready.
+(straight ahead with none held), on the ground or in the air. It takes twenty seconds to recover; the column
+up the right-hand side fills as it does and turns white when it is ready.
 
 **In the air you strafe, as in Quake.** Holding `W` along your direction of travel does nothing up there. Hold
 `A` or `D` and turn the mouse the same way, and your path bends round with the view, picking up a little speed
@@ -225,8 +225,8 @@ round again), so the kill feed calls teams by both ("the teal hexagons").
 ## The HUD
 
 Deliberately little. Health is a bar along the bottom (with your team mates' above it, in teams), half the width of the screen, with its figure small at
-the right-hand end. Booster energy is a column up the left-hand side and speed a column up the right, neither
-with a figure. There
+the right-hand end. Booster energy is a column up the left-hand side and the burst's recovery a column up the
+right, neither with a figure. Speed is not shown. There
 is a crosshair, a hit marker, damage numbers, and an arc
 pointing at whoever just hit you, faint and in their colour. Nothing rolls, shakes or dips the
 view: where the mouse points is all that moves it. No weapon is drawn and there is nothing to pick.
