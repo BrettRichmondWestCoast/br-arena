@@ -26,6 +26,8 @@ const RIM_RADIUS = 900;
 const RIM_HEIGHT = 230;
 /** Players are turned back here, most of the way up the wall. */
 const PLAY_RADIUS = 850;
+/** Skier bots begin at least this far from the first spawn point. */
+const BOT_START_DISTANCE = 300;
 
 function smooth(t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -218,7 +220,15 @@ export function buildDuneSea(): MapData {
     [380, 140],
     [430, 250],
   ] as const) {
-    const [x, z] = polar(r, a);
+    let [x, z] = polar(r, a);
+    // Not on top of where the player starts: a fight should take a moment to find you.
+    const dx = x - home.x;
+    const dz = z - home.z;
+    const d = Math.hypot(dx, dz) || 1;
+    if (d < BOT_START_DISTANCE) {
+      x = home.x + (dx / d) * BOT_START_DISTANCE;
+      z = home.z + (dz / d) * BOT_START_DISTANCE;
+    }
     targets.push({ kind: 'skier', radius: R, health: 100, home: vec3(x, 0, z) });
   }
 

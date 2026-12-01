@@ -34,6 +34,13 @@ function cssColor(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
 
+/** An arc beside the crosshair pointing at where a shot that hurt you came from. */
+interface HurtArc {
+  node: HTMLDivElement;
+  life: number;
+  from: THREE.Vector3;
+}
+
 interface DamageNumber {
   node: HTMLDivElement;
   key: number;
@@ -47,6 +54,7 @@ interface DamageNumber {
 }
 
 const DAMAGE_LIFE = 0.9;
+const HURT_ARC_LIFE = 1.4;
 /** Speed at which the HUD's speed bar is full. */
 const SPEED_BAR_KMH = 360;
 const POP_TIME = 0.16;
@@ -75,6 +83,7 @@ export class Hud {
   private readonly toastNode: HTMLDivElement;
   private readonly damageLayer: HTMLDivElement;
   private readonly numbers: DamageNumber[] = [];
+  private readonly hurtArcs: HurtArc[] = [];
 
   private statTimer = 0;
   private lastHealth = -1;
@@ -167,11 +176,16 @@ export class Hud {
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
+    for (let i = 0; i < 4; i++) {
+      const node = el('div', 'hurt-arc');
+      this.hurtArcs.push({ node, life: 0, from: new THREE.Vector3() });
+    }
     this.toastNode = el('div', 'toast');
     this.damageLayer = el('div', 'damage-layer');
 
     this.root.append(
       this.vignette,
+      ...this.hurtArcs.map((a) => a.node),
       this.damageLayer,
       this.crosshair,
       this.hitmarker,
@@ -253,11 +267,20 @@ export class Hud {
     n.popAge = 0;
   }
 
-  /** Red flash when you hurt yourself. */
-  selfDamage(amount: number): void {
+  /** Red flash when you are hurt. */
+  hurt(amount: number): void {
     const strength = Math.min(0.75, 0.2 + amount / 60);
     this.vignette.getAnimations().forEach((a) => a.cancel());
     this.vignette.animate([{ opacity: strength }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
+  }
+
+  /** Show which way a shot that hit you came from. */
+  hurtFrom(from: Vec3): void {
+    // Reuse the stalest arc.
+    let arc = this.hurtArcs[0];
+    for (const a of this.hurtArcs) if (a.life < arc.life) arc = a;
+    arc.life = HURT_ARC_LIFE;
+    arc.from.set(from.x, from.y, from.z);
   }
 
   toast(text: string, seconds = 1.2): void {
@@ -328,7 +351,24 @@ export class Hud {
         kills += s.kills;
         dmg += s.damage;
       }
-      this.statTotals.textContent = `${kills} ${kills === 1 ? 'kill' : 'kills'}  ·  ${dmg} damage`;
+      const deaths = world.deaths;
+      this.statTotals.textContent =
+        `${kills} ${kills === 1 ? 'kill' : 'kills'}  ·  ${dmg} damage` + (deaths > 0 ? `  ·  ${deaths} ${deaths === 1 ? 'death' : 'deaths'}` : '');
+    }
+
+    // --- where the last few hits came from ---
+    for (const a of this.hurtArcs) {
+      if (a.life <= 0) continue;
+      a.life -= dt;
+      if (a.life <= 0) {
+        a.node.style.opacity = '0';
+        continue;
+      }
+      // Bearing of the shooter in the view: 0 is dead ahead, positive to the right.
+      tmp.copy(a.from).applyMatrix4(camera.matrixWorldInverse);
+      const bearing = Math.atan2(tmp.x, -tmp.z);
+      a.node.style.transform = `translate(-50%, -50%) rotate(${bearing.toFixed(3)}rad)`;
+      a.node.style.opacity = String(Math.min(1, a.life / 0.5));
     }
 
     // --- fps ---

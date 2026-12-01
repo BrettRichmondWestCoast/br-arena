@@ -38,6 +38,7 @@ const TIPS: string[] = [
   'Boost as you start up the next rise, not at the bottom: it keeps the speed you built instead of spending it on the climb.',
   'Landing is where speed is won or lost. Come down on a slope that falls away in the direction you are travelling and you keep it all; land flat or into a rise and you lose what was aimed at the ground.',
   'Shots carry half of your own velocity, so lead less when chasing and more when crossing. The blast orb also throws you: fire at your feet to jump.',
+  'The pink orbs are bots, and they shoot back: the nearest three come after you. Their shots are red, and a red arc by the crosshair shows where a hit came from. They aim at where you will be if you carry on as you are, so do not. The Tuning tab sets how good they are, or turns them off.',
   'The pillars of light mark the centre and the rim. The wall is a ramp: ski up it to turn round.',
 ];
 
@@ -180,12 +181,14 @@ export class Menu {
     this.cb.onChange();
   }
 
-  private row(form: HTMLElement, label: string): HTMLDivElement {
+  /** A labelled row in a form, at the end or (with `first`) at the top. */
+  private row(form: HTMLElement, label: string, first = false): HTMLDivElement {
     const row = el('label', 'setting');
     row.append(el('span', 'setting-label', label));
     const control = el('div', 'setting-control');
     row.append(control);
-    form.append(row);
+    if (first) form.prepend(row);
+    else form.append(row);
     return control;
   }
 
@@ -240,8 +243,8 @@ export class Menu {
     const times = (v: number): string => `×${v.toFixed(2)}`;
     const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
-    /** One titled group of sliders. */
-    const group = (title: string, rows: [string, keyof Tuning, (v: number) => string][]): void => {
+    /** One titled group of sliders. Returns the form, for anything else that belongs in it. */
+    const group = (title: string, rows: [string, keyof Tuning, (v: number) => string][]): HTMLDivElement => {
       panel.append(el('h3', '', title));
       const form = el('div', 'settings');
       for (const [label, key, format] of rows) {
@@ -258,6 +261,7 @@ export class Menu {
         );
       }
       panel.append(form);
+      return form;
     };
 
     group('Movement', [
@@ -286,6 +290,11 @@ export class Menu {
       ['Velocity carried by shots', 'inherit', percent],
       ['Target speed', 'targetSpeed', times],
     ]);
+    const bots = group('Bots', [
+      ['Aim', 'botAim', percent],
+      ['Damage', 'botDamage', times],
+    ]);
+    this.toggle(bots, 'Shoot back', 'botsShoot', true);
 
     // The current values as text, so a set-up that feels right can be shared or made the default.
     const out = el('input', 'tuning-out');
@@ -320,6 +329,7 @@ export class Menu {
     const resetTuning = el('button', 'ghost', 'Reset tuning');
     resetTuning.addEventListener('click', () => {
       Object.assign(this.settings.tuning, DEFAULT_TUNING);
+      this.settings.botsShoot = DEFAULT_SETTINGS.botsShoot;
       this.refresh();
       this.changed();
     });
@@ -328,8 +338,8 @@ export class Menu {
     return panel;
   }
 
-  private toggle(form: HTMLElement, label: string, key: 'viewBob' | 'invertY' | 'showFps'): void {
-    const control = this.row(form, label);
+  private toggle(form: HTMLElement, label: string, key: 'viewBob' | 'invertY' | 'showFps' | 'botsShoot', first = false): void {
+    const control = this.row(form, label, first);
     const input = el('input');
     input.type = 'checkbox';
     const refresh = (): void => {

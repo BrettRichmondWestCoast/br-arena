@@ -228,8 +228,9 @@ export class Sfx {
 
   // --- weapons ---------------------------------------------------------------------
 
-  fire(weapon: WeaponId): void {
-    const o = this.out();
+  /** A weapon firing: your own (no position), or someone else's out in the world. */
+  fire(weapon: WeaponId, at?: Vec3): void {
+    const o = at ? this.out(at, 16) : this.out();
     if (!o) return;
     const jitter = 1 + (Math.random() - 0.5) * 0.06;
     if (weapon === W_ROCKET) {

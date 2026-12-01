@@ -16,7 +16,7 @@ import { createGlowTexture } from './render/textures';
 import { ViewModel } from './render/viewmodel';
 import { ENERGY_MAX, GLIDE_HOVER, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import { buildDuneSea } from './sim/maps/duneSea';
-import { type GameEvent, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
+import { type GameEvent, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
 import { WEAPONS } from './sim/weapons';
 import { World } from './sim/world';
@@ -201,6 +201,10 @@ export class Game {
     g.skiTurn = t.carve;
     world.knockbackScale = t.knockback;
     world.targetSpeed = t.targetSpeed;
+    // Nobody shoots at the view behind the start menu.
+    world.botsShoot = s.botsShoot && !this.attract;
+    world.botAccuracy = t.botAim;
+    world.botDamage = t.botDamage;
     blast.speed = t.blastSpeed;
     blast.refire = t.blastRefire;
     blast.splashRadius = t.blastSplash;
@@ -279,7 +283,12 @@ export class Game {
       // First start: begin from a clean slate rather than wherever attract mode left things.
       this.attract = false;
       this.world.resetStats();
-      // The view drifted round while the menu was up: face the way the spawn point does.
+      this.world.botsShoot = this.settings.botsShoot;
+      // Start from the first spawn point as if newly arrived, which also
+      // buys a moment before any bot may open fire. The view drifted round
+      // while the menu was up: the respawn faces it the way the spawn does.
+      this.world.respawnPlayer(0);
+      this.drainEvents();
       this.input.setView(this.spawnYaw, 0);
       if (!this.freeLook) {
         this.hud.toast('Hold Space to ski downhill  ·  hold Shift to boost up the next rise  ·  1  2  3 weapons', 7);
@@ -350,6 +359,13 @@ export class Game {
         sfx.weaponSwitch();
         break;
       case 'fire': {
+        if (e.owner !== PLAYER) {
+          // Someone else's shot: it starts where the simulation says, in red.
+          sfx.fire(e.weapon, e.pos);
+          this.projectiles.spawn(world, e.projId, e.weapon, null, true);
+          effects.addLight(e.pos.x, e.pos.y, e.pos.z, 1.3, 0.25, 0.35, e.weapon === W_ORB ? 4 : 7, 0.1);
+          break;
+        }
         this.input.consumeAttack();
         sfx.fire(e.weapon);
         this.viewmodel.fire();
@@ -380,17 +396,18 @@ export class Game {
       case 'impact': {
         this.projectiles.end(e.projId);
         const def = world.weapons[e.weapon];
+        const hostile = e.owner !== PLAYER;
         if (e.weapon === W_ROCKET) {
-          effects.blast(e.pos, e.normal, !e.direct, def.splashRadius);
+          effects.blast(e.pos, e.normal, !e.direct, def.splashRadius, hostile);
           // Nearby blasts rattle the view a little.
           const cam = this.gfx.camera.position;
           const d = Math.hypot(e.pos.x - cam.x, e.pos.y - cam.y, e.pos.z - cam.z);
           const k = Math.max(0, 1 - d / (def.splashRadius * 3.5));
           this.kickRoll += k * 0.03 * (Math.random() < 0.5 ? -1 : 1);
         } else if (e.weapon === W_ORB) {
-          effects.pulseImpact(e.pos, e.normal, !e.direct, def.splashRadius);
+          effects.pulseImpact(e.pos, e.normal, !e.direct, def.splashRadius, hostile);
         } else {
-          effects.lanceImpact(e.pos, e.normal, !e.direct);
+          effects.lanceImpact(e.pos, e.normal, !e.direct, hostile);
         }
         sfx.impact(e.weapon, e.pos);
         break;
@@ -416,10 +433,17 @@ export class Game {
         effects.targetSpawn(t.pos, this.targets.colorOf(e.targetId), t.radius);
         break;
       }
-      case 'selfDamage':
-        hud.selfDamage(e.damage);
+      case 'playerDamage':
+        hud.hurt(e.damage);
+        if (e.attacker !== PLAYER) hud.hurtFrom(e.from);
         sfx.pain();
         this.kickRoll += Math.min(0.05, e.damage * 0.0012) * (Math.random() < 0.5 ? -1 : 1);
+        break;
+      case 'playerDeath':
+        // The respawn that follows is what moves the view; this says why.
+        if (this.state === 'playing') {
+          hud.toast(e.attacker === PLAYER ? 'Caught in your own blast — back at a spawn point' : 'Shot down by a bot — back at a spawn point', 3.5);
+        }
         break;
       case 'respawn':
         this.input.setView(e.yaw, 0);

@@ -35,6 +35,9 @@ export interface TargetCtx {
   /** Multiplier on how fast targets travel. */
   speedScale: number;
   glide: GlideEnv;
+  /** Where the player is, for the bots that are hunting them. */
+  preyX: number;
+  preyZ: number;
 }
 
 export interface Target {
@@ -70,6 +73,18 @@ export interface Target {
   body: GlideBody | null;
   input: GlideInput;
   retargetAt: number;
+
+  // --- skier: fighting (the world decides when; see World.updateBotFire) ---
+  /** Closing in on the player rather than wandering. */
+  hunting: boolean;
+  /** Had a clear line to the player the last time it looked, and when it will look again. */
+  sees: boolean;
+  nextLook: number;
+  /** Seconds it has had the player in sight without a break. */
+  sight: number;
+  nextShot: number;
+  /** Shots left in the current pulse burst. */
+  burst: number;
 }
 
 export const TARGET_RESPAWN_DELAY = 1.6;
@@ -157,6 +172,12 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
     body: null,
     input: { forward: 1, right: 0, yaw: 0, ski: true, boost: false },
     retargetAt: 0,
+    hunting: false,
+    sees: false,
+    nextLook: 0,
+    sight: 0,
+    nextShot: 0,
+    burst: 0,
   };
   if (def.kind === 'floater') {
     const p = samplePath(def.path!);
@@ -181,12 +202,33 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
   return t;
 }
 
-/** Pick somewhere new for a skier to head for. */
-function pickGoal(t: Target, rng: Rng, glide: GlideEnv): void {
+/**
+ * Pick somewhere new for a skier to head for, and when to think again: a
+ * point near the player if it is hunting them, otherwise anywhere at all.
+ */
+function pickGoal(t: Target, ctx: Pick<TargetCtx, 'rng' | 'glide' | 'preyX' | 'preyZ' | 'time'>): void {
+  const { rng, glide } = ctx;
   const a = rng.range(0, Math.PI * 2);
-  const r = Math.sqrt(rng.next()) * glide.playRadius * 0.72;
-  t.wander.x = Math.cos(a) * r;
-  t.wander.z = Math.sin(a) * r;
+  if (t.hunting) {
+    // Not straight at them: somewhere on a ring around them, to pass by and come round again.
+    const r = rng.range(45, 120);
+    let x = ctx.preyX + Math.cos(a) * r;
+    let z = ctx.preyZ + Math.sin(a) * r;
+    const d = Math.hypot(x, z);
+    const limit = glide.playRadius * 0.9;
+    if (d > limit) {
+      x *= limit / d;
+      z *= limit / d;
+    }
+    t.wander.x = x;
+    t.wander.z = z;
+    t.retargetAt = ctx.time + rng.range(3, 6);
+  } else {
+    const r = Math.sqrt(rng.next()) * glide.playRadius * 0.72;
+    t.wander.x = Math.cos(a) * r;
+    t.wander.z = Math.sin(a) * r;
+    t.retargetAt = ctx.time + rng.range(8, 18);
+  }
 }
 
 /** Put a target at a fresh starting state (initial spawn and respawn). */
@@ -219,8 +261,15 @@ export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv):
       placeOnTerrain(b, glide.terrain, x, z);
       b.energy = ENERGY_MAX;
       b.energyDelay = 0;
-      pickGoal(t, rng, glide);
-      t.retargetAt = time + rng.range(8, 18);
+      // It decides where to go on its first tick.
+      vset(t.wander, x, 0, z);
+      t.retargetAt = time;
+      t.hunting = false;
+      t.sees = false;
+      t.sight = 0;
+      t.burst = 0;
+      t.nextLook = time;
+      t.nextShot = time;
       t.input.boost = false;
       vset(t.pos, b.origin.x, b.origin.y + GLIDE_HOVER, b.origin.z);
       break;
@@ -278,9 +327,8 @@ function updateSkier(t: Target, ctx: TargetCtx): void {
   let gx = t.wander.x - o.x;
   let gz = t.wander.z - o.z;
   let gd = Math.hypot(gx, gz);
-  if (gd < 50 || ctx.time >= t.retargetAt) {
-    pickGoal(t, ctx.rng, glide);
-    t.retargetAt = ctx.time + ctx.rng.range(8, 18);
+  if (gd < (t.hunting ? 25 : 50) || ctx.time >= t.retargetAt) {
+    pickGoal(t, ctx);
     gx = t.wander.x - o.x;
     gz = t.wander.z - o.z;
     gd = Math.hypot(gx, gz) || 1;

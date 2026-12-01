@@ -1,7 +1,8 @@
-// The simulation: one player, their projectiles and the training targets,
-// advanced in fixed ticks from UserCmds. Nothing in here touches the DOM,
-// three.js or wall-clock time.
+// The simulation: one player, the targets (some of which shoot back), and
+// everyone's projectiles, advanced in fixed ticks from UserCmds. Nothing in
+// here touches the DOM, three.js or wall-clock time.
 
+import { leadTarget } from './aim';
 import { Trace, segmentSphere } from './collision';
 import {
   ENERGY_MAX,
@@ -26,12 +27,15 @@ import { TARGET_RESPAWN_DELAY, type Target, type TargetCtx, createTarget, knockT
 import type { Heightfield } from './terrain';
 import {
   type GameEvent,
+  PLAYER,
   type PlayerState,
   type UserCmd,
   WEAPON_COUNT,
   WS_DROPPING,
   WS_RAISING,
   WS_READY,
+  W_LASER,
+  W_ORB,
   W_ROCKET,
   type WeaponId,
 } from './types';
@@ -41,7 +45,11 @@ import { WEAPONS, type WeaponDef } from './weapons';
 export interface Projectile {
   id: number;
   weapon: WeaponId;
+  /** Who fired it: PLAYER, or the id of a target. */
+  owner: number;
   active: boolean;
+  /** Where it was fired from. */
+  from: Vec3;
   pos: Vec3;
   /** Position at the previous tick, for render interpolation. */
   prev: Vec3;
@@ -65,6 +73,28 @@ const end = vec3();
 const hitPos = vec3();
 const hitNormal = vec3();
 const dir = vec3();
+const aimAt = vec3();
+const relVel = vec3();
+const botFwd = vec3();
+
+/** How many bots close in on the player at once, and from how far away. */
+const BOT_HUNTERS = 3;
+const BOT_HUNT_RANGE = 700;
+/** Bots open fire inside this distance, given a clear line of sight... */
+const BOT_RANGE = 280;
+/** ...which they check this often... */
+const BOT_LOOK_INTERVAL = 0.12;
+/** ...and only after having had the player in view for this long. */
+const BOT_REACTION = 0.6;
+/** Nobody is shot at for this long after appearing. */
+const SPAWN_GRACE = 2.5;
+/** Aim error (standard deviation, radians) of a perfect shot and of a hopeless one. */
+const BOT_ERROR_BEST = (0.35 * Math.PI) / 180;
+const BOT_ERROR_WORST = (4.2 * Math.PI) / 180;
+/** The lance's aim error as a fraction of the other weapons'. */
+const BOT_LANCE_CARE = 0.22;
+const BOT_BURST = 5;
+const BOT_BURST_SPACING = 0.13;
 
 export class World {
   readonly map: MapData;
@@ -91,11 +121,19 @@ export class World {
   knockbackScale = 1;
   /** Multiplier on how fast the training targets travel. */
   targetSpeed = 1;
+  /** Skier bots hunt the player and fire at them on sight. */
+  botsShoot = true;
+  /** 0..1: how well they aim. */
+  botAccuracy = 0.5;
+  /** Multiplier on the damage (and knockback) of their shots. */
+  botDamage = 0.4;
 
   private readonly rng: Rng;
   private readonly glideEnv: GlideEnv;
   private readonly targetCtx: TargetCtx;
   private nextProjectileId = 1;
+  /** When the player last appeared at a spawn point. */
+  private playerSpawnTime = 0;
 
   constructor(map: MapData, seed = 1337) {
     this.map = map;
@@ -131,7 +169,7 @@ export class World {
     };
     // Bots share the terrain and tuning but nobody needs to hear them land.
     const botEnv: GlideEnv = { ...this.glideEnv, emit: undefined };
-    this.targetCtx = { dt: TICK_DT, time: 0, rng: this.rng, speedScale: 1, glide: botEnv };
+    this.targetCtx = { dt: TICK_DT, time: 0, rng: this.rng, speedScale: 1, glide: botEnv, preyX: 0, preyZ: 0 };
     for (let i = 0; i < WEAPON_COUNT; i++) this.stats.push({ shots: 0, hits: 0, damage: 0, kills: 0 });
     map.targets.forEach((def, i) => this.targets.push(createTarget(i, def, this.rng, botEnv)));
     this.respawnPlayer(0);
@@ -178,6 +216,7 @@ export class World {
     p.pitch = 0;
     p.health = PLAYER_MAX_HEALTH;
     p.lastDamageTime = -100;
+    this.playerSpawnTime = this.time;
     this.events.push({ type: 'respawn', yaw: sp.yaw });
   }
 
@@ -209,8 +248,12 @@ export class World {
     const ctx = this.targetCtx;
     ctx.time = this.time;
     ctx.speedScale = this.targetSpeed;
+    ctx.preyX = p.origin.x;
+    ctx.preyZ = p.origin.z;
+    if (this.tick % 60 === 0) this.assignHunters();
     for (const t of this.targets) {
       if (updateTarget(t, ctx) === 'spawned') this.events.push({ type: 'targetSpawn', targetId: t.id });
+      else if (t.body && t.alive) this.updateBotFire(t, dt);
     }
 
     if (p.health < PLAYER_MAX_HEALTH && this.time - p.lastDamageTime > HEALTH_REGEN_DELAY) {
@@ -283,35 +326,152 @@ export class World {
     this.terrain.traceRay(tr, eye, start);
     if (tr.fraction < 1) vcopy(start, tr.endpos);
 
+    this.launch(def, PLAYER, start, fwd, p.velocity);
+    this.stats[def.id].shots++;
+  }
+
+  /** Put a projectile into the world. `velocity` is the shooter's own, part of which the shot may carry. */
+  private launch(def: WeaponDef, owner: number, from: Vec3, direction: Vec3, velocity: Vec3): void {
     let pr = this.projectiles.find((x) => !x.active);
     if (!pr) {
-      pr = { id: 0, weapon: def.id, active: false, pos: vec3(), prev: vec3(), vel: vec3(), age: 0 };
+      pr = { id: 0, weapon: def.id, owner, active: false, from: vec3(), pos: vec3(), prev: vec3(), vel: vec3(), age: 0 };
       this.projectiles.push(pr);
     }
     pr.id = this.nextProjectileId++;
     pr.weapon = def.id;
+    pr.owner = owner;
     pr.active = true;
     pr.age = 0;
-    vcopy(pr.pos, start);
-    vcopy(pr.prev, start);
+    vcopy(pr.from, from);
+    vcopy(pr.pos, from);
+    vcopy(pr.prev, from);
     // Optionally carry some of the shooter's own velocity (see WeaponDef.inherit).
     const k = def.inherit;
     vset(
       pr.vel,
-      fwd.x * def.speed + p.velocity.x * k,
-      fwd.y * def.speed + p.velocity.y * k,
-      fwd.z * def.speed + p.velocity.z * k,
+      direction.x * def.speed + velocity.x * k,
+      direction.y * def.speed + velocity.y * k,
+      direction.z * def.speed + velocity.z * k,
     );
+    this.events.push({ type: 'fire', weapon: def.id, projId: pr.id, owner, pos: vclone(from), dir: vclone(direction) });
+  }
 
-    this.stats[def.id].shots++;
-    this.events.push({ type: 'fire', weapon: def.id, projId: pr.id, pos: vclone(start), dir: vclone(fwd) });
+  // --- bots ----------------------------------------------------------------
+
+  /** The nearest few skier bots close in on the player; the rest go about their business. */
+  private assignHunters(): void {
+    const o = this.player.origin;
+    const near: { t: Target; d: number }[] = [];
+    for (const t of this.targets) {
+      if (!t.body) continue;
+      const d = t.alive && this.botsShoot ? Math.hypot(t.pos.x - o.x, t.pos.z - o.z) : Infinity;
+      if (d < BOT_HUNT_RANGE) near.push({ t, d });
+      else if (t.hunting) {
+        t.hunting = false;
+        t.retargetAt = this.time;
+      }
+    }
+    near.sort((a, b) => a.d - b.d || a.t.id - b.t.id);
+    near.forEach(({ t }, i) => {
+      const hunt = i < BOT_HUNTERS;
+      if (hunt !== t.hunting) {
+        t.hunting = hunt;
+        t.retargetAt = this.time; // change of plan: pick a new goal now
+      }
+    });
+  }
+
+  /**
+   * A skier bot's trigger finger. It fires when it has had a clear view of the
+   * player for a moment, choosing a weapon for the range, aiming where the
+   * player will be if they carry on as they are, and missing by an amount
+   * that depends on how good it is.
+   */
+  private updateBotFire(t: Target, dt: number): void {
+    const p = this.player;
+    const time = this.time;
+    if (!this.botsShoot || time - this.playerSpawnTime < SPAWN_GRACE || time - t.spawnTime < SPAWN_GRACE) {
+      t.sees = false;
+      t.sight = 0;
+      t.burst = 0;
+      return;
+    }
+    const px = p.origin.x;
+    const py = p.origin.y + GLIDE_HOVER;
+    const pz = p.origin.z;
+    if (time >= t.nextLook) {
+      t.nextLook = time + BOT_LOOK_INTERVAL;
+      const d = Math.hypot(px - t.pos.x, py - t.pos.y, pz - t.pos.z);
+      t.sees = d < BOT_RANGE && !this.terrain.rayBlocked(t.pos.x, t.pos.y, t.pos.z, px, py, pz);
+    }
+    if (!t.sees) {
+      t.sight = 0;
+      t.burst = 0;
+      return;
+    }
+    t.sight += dt;
+    if (t.sight < BOT_REACTION || time < t.nextShot) return;
+
+    const rng = this.rng;
+    const dist = Math.hypot(px - t.pos.x, py - t.pos.y, pz - t.pos.z);
+    const altitude = p.origin.y - this.terrain.height(px, pz);
+    // Blast up close at someone near the ground, where a miss still splashes;
+    // the lance at range; the repeater in between, and as a change of pace.
+    let weapon: WeaponId;
+    if (t.burst > 0) weapon = W_ORB;
+    else if (dist < 100 && altitude < 5) weapon = rng.next() < 0.65 ? W_ROCKET : W_ORB;
+    else if (dist < 170) weapon = rng.next() < 0.3 && altitude < 5 ? W_ROCKET : W_ORB;
+    else weapon = rng.next() < 0.55 ? W_LASER : W_ORB;
+    const def = this.weapons[weapon];
+
+    // Where the player will be when the shot arrives, if they carry on as they are.
+    const body = t.body!;
+    vset(relVel, p.velocity.x - body.velocity.x * def.inherit, p.velocity.y - body.velocity.y * def.inherit, p.velocity.z - body.velocity.z * def.inherit);
+    vset(end, px, py, pz);
+    const flight = leadTarget(t.pos, end, relVel, def.speed, p.onGround ? 0 : this.glide.gravity, aimAt);
+    // Nobody ends up under the sand.
+    const ground = this.terrain.height(aimAt.x, aimAt.z);
+    if (aimAt.y < ground + GLIDE_HOVER) aimAt.y = ground + GLIDE_HOVER;
+    // The blast is aimed at the ground under them rather than at them.
+    if (weapon === W_ROCKET && aimAt.y - ground < 5) aimAt.y = ground + 0.3;
+
+    let dx = aimAt.x - t.pos.x;
+    let dy = aimAt.y - t.pos.y;
+    let dz = aimAt.z - t.pos.z;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    dx /= dl;
+    dy /= dl;
+    dz /= dl;
+    // Miss by a little or a lot. The longer the shot takes to arrive, the
+    // more the guess about where they will be is worth doubting. The lance
+    // is the careful shot: it is aimed several times as well as the rest.
+    const sigma =
+      (BOT_ERROR_BEST + (BOT_ERROR_WORST - BOT_ERROR_BEST) * (1 - this.botAccuracy)) *
+      (1 + flight * 0.5) *
+      (weapon === W_LASER ? BOT_LANCE_CARE : 1);
+    const yaw = Math.atan2(-dx, -dz) + (rng.next() + rng.next() - 1) * sigma;
+    const pitch = Math.asin(dy < -1 ? -1 : dy > 1 ? 1 : dy) + (rng.next() + rng.next() - 1) * sigma;
+    angleVectors(yaw, pitch, botFwd);
+
+    vma(start, t.pos, botFwd, t.radius + 0.4);
+    this.launch(def, t.id, start, botFwd, body.velocity);
+
+    if (weapon === W_ORB) {
+      if (t.burst <= 0) t.burst = BOT_BURST;
+      t.burst--;
+      t.nextShot = time + (t.burst > 0 ? BOT_BURST_SPACING : rng.range(1.3, 2.2));
+    } else {
+      t.nextShot = time + (weapon === W_ROCKET ? rng.range(1.6, 2.6) : rng.range(2.2, 3.4));
+    }
   }
 
   private updateProjectiles(dt: number): void {
     const { boundsMin: bmin, boundsMax: bmax } = this.map;
+    const p = this.player;
     for (const pr of this.projectiles) {
       if (!pr.active) continue;
       const def = this.weapons[pr.weapon];
+      const mine = pr.owner === PLAYER;
       pr.age += dt;
       const pos = pr.pos;
       if (
@@ -332,61 +492,102 @@ export class World {
       this.terrain.traceRay(tr, pos, end);
       let best = tr.fraction;
       let hitTarget: Target | null = null;
+      let hitPlayer = false;
 
-      for (const t of this.targets) {
-        if (!t.alive) continue;
-        // Test in the target's frame of reference so that a target moving
-        // into a slow projectile registers too.
+      // Orbs are tested in their own frame of reference, so that one moving
+      // into a slow projectile registers too.
+      if (mine) {
+        for (const t of this.targets) {
+          if (!t.alive) continue;
+          const f = segmentSphere(
+            pos.x,
+            pos.y,
+            pos.z,
+            end.x - t.vel.x * dt,
+            end.y - t.vel.y * dt,
+            end.z - t.vel.z * dt,
+            t.pos.x,
+            t.pos.y,
+            t.pos.z,
+            t.radius + def.hitRadius,
+          );
+          if (f >= 0 && f < best) {
+            best = f;
+            hitTarget = t;
+          }
+        }
+      } else {
+        // A bot's shot passes through other targets: the player is all it can hit.
         const f = segmentSphere(
           pos.x,
           pos.y,
           pos.z,
-          end.x - t.vel.x * dt,
-          end.y - t.vel.y * dt,
-          end.z - t.vel.z * dt,
-          t.pos.x,
-          t.pos.y,
-          t.pos.z,
-          t.radius + def.hitRadius,
+          end.x - p.velocity.x * dt,
+          end.y - p.velocity.y * dt,
+          end.z - p.velocity.z * dt,
+          p.origin.x,
+          p.origin.y + GLIDE_HOVER,
+          p.origin.z,
+          GLIDE_RADIUS + def.hitRadius,
         );
         if (f >= 0 && f < best) {
           best = f;
-          hitTarget = t;
+          hitPlayer = true;
         }
       }
 
-      if (hitTarget) {
+      if (hitTarget || hitPlayer) {
         vset(hitPos, pos.x + (end.x - pos.x) * best, pos.y + (end.y - pos.y) * best, pos.z + (end.z - pos.z) * best);
-        vset(hitNormal, hitPos.x - hitTarget.pos.x, hitPos.y - hitTarget.pos.y, hitPos.z - hitTarget.pos.z);
+        if (hitTarget) vset(hitNormal, hitPos.x - hitTarget.pos.x, hitPos.y - hitTarget.pos.y, hitPos.z - hitTarget.pos.z);
+        else vset(hitNormal, hitPos.x - p.origin.x, hitPos.y - p.origin.y - GLIDE_HOVER, hitPos.z - p.origin.z);
         if (vnormalize(hitNormal, hitNormal) === 0) vnormalize(hitNormal, vset(hitNormal, -pr.vel.x, -pr.vel.y, -pr.vel.z));
         vnormalize(dir, pr.vel);
-        let damaged = this.damageTarget(hitTarget, def.damage, def.id, hitPos, false, dir);
-        if (def.splashRadius > 0) damaged = this.radiusDamage(hitPos, def, hitTarget) || damaged;
-        if (damaged) this.stats[def.id].hits++;
         pr.active = false;
         vcopy(pos, hitPos);
+        // Announce the impact first: what follows may kill and move the player.
         this.events.push({
           type: 'impact',
           weapon: def.id,
           projId: pr.id,
+          owner: pr.owner,
           pos: vclone(hitPos),
           normal: vclone(hitNormal),
           direct: true,
         });
+        if (hitTarget) {
+          let damaged = this.damageTarget(hitTarget, def.damage, def.id, hitPos, false, dir);
+          if (def.splashRadius > 0) {
+            damaged = this.splashTargets(hitPos, def, hitTarget) || damaged;
+            this.splashPlayer(hitPos, def, PLAYER, hitPos);
+          }
+          if (damaged) this.stats[def.id].hits++;
+        } else {
+          const points = def.damage * this.botDamage;
+          this.knockPlayer(dir, points);
+          this.damagePlayer(points, pr.owner, def.id, pr.from);
+        }
       } else if (tr.fraction < 1) {
         vcopy(hitPos, tr.endpos);
         vcopy(hitNormal, tr.normal);
-        if (def.splashRadius > 0 && this.radiusDamage(hitPos, def, null)) this.stats[def.id].hits++;
         pr.active = false;
         vcopy(pos, hitPos);
         this.events.push({
           type: 'impact',
           weapon: def.id,
           projId: pr.id,
+          owner: pr.owner,
           pos: vclone(hitPos),
           normal: vclone(hitNormal),
           direct: false,
         });
+        if (def.splashRadius > 0) {
+          if (mine) {
+            if (this.splashTargets(hitPos, def, null)) this.stats[def.id].hits++;
+            this.splashPlayer(hitPos, def, PLAYER, hitPos);
+          } else {
+            this.splashPlayer(hitPos, def, pr.owner, pr.from);
+          }
+        }
       } else {
         vcopy(pos, end);
       }
@@ -416,13 +617,13 @@ export class World {
   }
 
   /**
-   * Splash damage and knockback around an explosion. Returns true if any
-   * target was damaged. `ignore` is the target that took the direct hit.
+   * Splash damage and knockback to the targets around one of the player's
+   * explosions. Returns true if any was damaged. `ignore` is the target that
+   * took the direct hit.
    */
-  private radiusDamage(origin: Vec3, def: WeaponDef, ignore: Target | null): boolean {
+  private splashTargets(origin: Vec3, def: WeaponDef, ignore: Target | null): boolean {
     const radius = def.splashRadius;
     let hitAny = false;
-
     for (const t of this.targets) {
       if (!t.alive || t === ignore) continue;
       const dx = t.pos.x - origin.x;
@@ -437,23 +638,34 @@ export class World {
       else vset(dir, 0, 1, 0);
       if (this.damageTarget(t, points, def.id, t.pos, true, dir)) hitAny = true;
     }
+    return hitAny;
+  }
 
-    // The player catches their own splash: this is what blast jumps are made
-    // of. They are an orb floating above their contact point.
+  /**
+   * Splash damage and knockback to the player from an explosion: their own
+   * (which is what blast jumps are made of) or a bot's. The player is an orb
+   * floating above their contact point.
+   */
+  private splashPlayer(origin: Vec3, def: WeaponDef, attacker: number, from: Vec3): void {
+    const radius = def.splashRadius;
     const o = this.player.origin;
     const cx = o.x - origin.x;
     const cy = o.y + GLIDE_HOVER - origin.y;
     const cz = o.z - origin.z;
     const centre = Math.hypot(cx, cy, cz);
     const dist = Math.max(0, centre - GLIDE_RADIUS);
-    if (dist < radius && !this.terrain.rayBlocked(origin.x, origin.y, origin.z, o.x, o.y + GLIDE_HOVER, o.z)) {
-      const points = def.splashDamage * (1 - dist / radius);
-      if (centre > 1e-6) vset(dir, cx / centre, cy / centre, cz / centre);
-      else vset(dir, 0, 1, 0);
+    if (dist >= radius || this.terrain.rayBlocked(origin.x, origin.y, origin.z, o.x, o.y + GLIDE_HOVER, o.z)) return;
+    const points = def.splashDamage * (1 - dist / radius);
+    if (centre > 1e-6) vset(dir, cx / centre, cy / centre, cz / centre);
+    else vset(dir, 0, 1, 0);
+    if (attacker === PLAYER) {
+      // Your own blast throws you at full strength and hurts at half.
       this.knockPlayer(dir, points);
-      this.damagePlayer(points * SELF_DAMAGE_SCALE, dir);
+      this.damagePlayer(points * SELF_DAMAGE_SCALE, attacker, def.id, from);
+    } else {
+      this.knockPlayer(dir, points * this.botDamage);
+      this.damagePlayer(points * this.botDamage, attacker, def.id, from);
     }
-    return hitAny;
   }
 
   private knockPlayer(pushDir: Vec3, points: number): void {
@@ -463,15 +675,16 @@ export class World {
     p.jolted = true;
   }
 
-  private damagePlayer(amount: number, fromDir: Vec3): void {
+  private damagePlayer(amount: number, attacker: number, weapon: WeaponId, from: Vec3): void {
     const p = this.player;
     const dmg = Math.round(amount);
     if (dmg <= 0) return;
     p.health -= dmg;
     p.lastDamageTime = this.time;
-    this.events.push({ type: 'selfDamage', damage: dmg, dir: vclone(fromDir) });
+    this.events.push({ type: 'playerDamage', damage: dmg, attacker, weapon, from: vclone(from) });
     if (p.health <= 0) {
       this.deaths++;
+      this.events.push({ type: 'playerDeath', attacker });
       this.respawnPlayer();
     }
   }

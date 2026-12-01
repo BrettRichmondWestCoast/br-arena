@@ -31,6 +31,10 @@ export interface Tuning {
   inherit: number;
   /** Multiplier on how fast the training targets move. */
   targetSpeed: number;
+  /** 0..1: how well the bots aim. */
+  botAim: number;
+  /** Multiplier on the damage their shots do. */
+  botDamage: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -50,6 +54,8 @@ export const DEFAULT_TUNING: Tuning = {
   lanceRefire: 1.5,
   inherit: 0.5,
   targetSpeed: 1,
+  botAim: 0.5,
+  botDamage: 0.4,
 };
 
 type Range = readonly [min: number, max: number, step: number];
@@ -72,6 +78,8 @@ export const TUNING_RANGE: Record<keyof Tuning, Range> = {
   lanceRefire: [0.4, 3, 0.1],
   inherit: [0, 1, 0.05],
   targetSpeed: [0.25, 2.5, 0.05],
+  botAim: [0, 1, 0.05],
+  botDamage: [0.1, 1.5, 0.05],
 };
 
 /** Allowed range and slider step for the numeric settings. */
@@ -95,6 +103,8 @@ export interface Settings {
   volume: number;
   showFps: boolean;
   viewBob: boolean;
+  /** The skier bots hunt you and fire at you. */
+  botsShoot: boolean;
   crosshairStyle: CrosshairStyle;
   crosshairColor: string;
   crosshairSize: number;
@@ -111,6 +121,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   showFps: false,
   viewBob: true,
+  botsShoot: true,
   crosshairStyle: 'cross',
   crosshairColor: '#7dff8a',
   crosshairSize: 1,

@@ -625,7 +625,7 @@ describe('dune sea', () => {
       expect(impact.normal.y).toBeGreaterThan(0.5);
       expect(Math.abs(impact.pos.y - map.terrain.height(impact.pos.x, impact.pos.z))).toBeLessThan(0.1);
     }
-    expect(w.events.some((e) => e.type === 'selfDamage')).toBe(true);
+    expect(w.events.some((e) => e.type === 'playerDamage')).toBe(true);
     expect(peak - ground).toBeGreaterThan(3);
   });
 

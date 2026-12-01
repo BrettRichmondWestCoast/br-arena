@@ -7,6 +7,9 @@ export const W_LASER = 2;
 export const WEAPON_COUNT = 3;
 export type WeaponId = 0 | 1 | 2;
 
+/** In place of a target id: the player fired this shot, or did this damage. */
+export const PLAYER = -1;
+
 export const WS_READY = 0;
 export const WS_DROPPING = 1;
 export const WS_RAISING = 2;
@@ -90,14 +93,23 @@ export interface SpawnPoint {
 export type GameEvent =
   | { type: 'land'; speed: number }
   | { type: 'weaponSwitch'; weapon: WeaponId }
-  | { type: 'fire'; weapon: WeaponId; projId: number; pos: Vec3; dir: Vec3 }
+  | {
+      type: 'fire';
+      weapon: WeaponId;
+      projId: number;
+      /** Who fired: PLAYER, or the id of a target. */
+      owner: number;
+      pos: Vec3;
+      dir: Vec3;
+    }
   | {
       type: 'impact';
       weapon: WeaponId;
       projId: number;
+      owner: number;
       pos: Vec3;
       normal: Vec3;
-      /** Hit a target directly rather than the ground. */
+      /** Hit an orb (a target, or the player) rather than the ground. */
       direct: boolean;
     }
   | { type: 'projectileExpired'; projId: number }
@@ -111,5 +123,14 @@ export type GameEvent =
       splash: boolean;
     }
   | { type: 'targetSpawn'; targetId: number }
-  | { type: 'selfDamage'; damage: number; dir: Vec3 }
+  | {
+      type: 'playerDamage';
+      damage: number;
+      /** Who did it: PLAYER for your own splash, otherwise the id of a target. */
+      attacker: number;
+      weapon: WeaponId;
+      /** Where the shot was fired from. */
+      from: Vec3;
+    }
+  | { type: 'playerDeath'; attacker: number }
   | { type: 'respawn'; yaw: number };
