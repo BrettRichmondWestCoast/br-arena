@@ -15,11 +15,11 @@ import { ROYALE_BOTS, buildDuneSea } from '../src/sim/maps/duneSea';
 import type { MapData } from '../src/sim/mapdef';
 import type { Target, TargetDef } from '../src/sim/targets';
 import { Heightfield } from '../src/sim/terrain';
-import { type GameEvent, NOBODY, PLAYER, type UserCmd, W_LASER, W_ORB, W_ROCKET, type WeaponId, emptyCmd } from '../src/sim/types';
+import { type GameEvent, NOBODY, PLAYER, type UserCmd, W_ORB, W_ROCKET, type WeaponId, emptyCmd } from '../src/sim/types';
 import { vec3 } from '../src/sim/vec';
 import { FALLOFF_SPAN, WEAPONS, damageAt } from '../src/sim/weapons';
 import { World } from '../src/sim/world';
-import { ZONE_PHASES, ZONE_START, advanceZone, createZone } from '../src/sim/zone';
+import { ZONE_CLOSE, ZONE_GRACE, ZONE_RIM, ZONE_START, ZONE_SWEEP, ZONE_TOTAL, advanceZone, createZone } from '../src/sim/zone';
 
 /** A flat test world of the given half-width, optionally a battle royale with everyone on a ring. */
 function testMap(targets: TargetDef[], half = 400, ring = 0): MapData {
@@ -59,26 +59,30 @@ function run(w: World, cmd: UserCmd, seconds: number, each?: () => void): GameEv
   return all;
 }
 
+/** Hold or release the button a weapon is on. */
+function press(cmd: UserCmd, weapon: WeaponId, down: boolean): void {
+  if (weapon === W_ROCKET) cmd.attack = down;
+  else cmd.pulse = down;
+}
+
 /** One shot of a weapon straight down -z, and whatever it did in the next few seconds. */
 function shoot(w: World, weapon: WeaponId, seconds = 3): GameEvent[] {
   const cmd = emptyCmd();
-  cmd.weapon = weapon;
-  const events = run(w, cmd, 0.3);
-  cmd.attack = true;
-  events.push(...run(w, cmd, 1 / TICK_RATE));
-  cmd.attack = false;
+  press(cmd, weapon, true);
+  const events = run(w, cmd, 1 / TICK_RATE);
+  press(cmd, weapon, false);
   events.push(...run(w, cmd, seconds));
   return events;
 }
 
 const hits = (events: GameEvent[]): Extract<GameEvent, { type: 'hit' }>[] => events.filter((e) => e.type === 'hit');
 
-/** Point a command at where a target will be when a shot from the weapon in hand gets there. */
+/** Point a command at where a target will be when a shot from the repeater gets there. */
 function aim(w: World, cmd: UserCmd, t: Target): void {
   const o = w.player.origin;
   const eye = vec3(o.x, o.y + GLIDE_HOVER, o.z);
   const at = vec3();
-  leadTarget(eye, t.pos, t.vel, w.weapons[cmd.weapon].speed, 0, at);
+  leadTarget(eye, t.pos, t.vel, w.weapons[W_ORB].speed, 0, at);
   const dx = at.x - eye.x;
   const dy = at.y - eye.y;
   const dz = at.z - eye.z;
@@ -87,20 +91,17 @@ function aim(w: World, cmd: UserCmd, t: Target): void {
 }
 
 /**
- * Shoot a target down with the lance, however many tries that takes: it is
- * left with a single point of health before each. Returns what happened.
+ * Shoot a target down with the repeater, however many tries that takes: it
+ * is left with a single point of health before each. Returns what happened.
  */
 function shootDown(w: World, t: Target): GameEvent[] {
   const cmd = emptyCmd();
-  cmd.weapon = W_LASER;
-  const all = run(w, cmd, 0.3);
-  for (let attempt = 0; attempt < 15 && t.alive; attempt++) {
+  const all: GameEvent[] = [];
+  for (let attempt = 0; attempt < 40 && t.alive; attempt++) {
     t.health = 1;
-    aim(w, cmd, t);
-    cmd.attack = true;
-    all.push(...run(w, cmd, 2 / TICK_RATE));
-    cmd.attack = false;
-    all.push(...run(w, cmd, 1.55));
+    cmd.pulse = true;
+    all.push(...run(w, cmd, 0.5, () => t.alive && aim(w, cmd, t)));
+    cmd.pulse = false;
   }
   return all;
 }
@@ -132,25 +133,23 @@ describe('damage over distance', () => {
     }
   });
 
-  it('lets the lance reach furthest, then the blast, then the repeater', () => {
-    expect(WEAPONS[W_LASER].range).toBeGreaterThan(WEAPONS[W_ROCKET].range);
+  it('lets the blast reach further than the repeater', () => {
     expect(WEAPONS[W_ROCKET].range).toBeGreaterThan(WEAPONS[W_ORB].range);
   });
 
   it('applies to what a shot does when it lands', () => {
-    const near = WEAPONS[W_LASER].range * 0.5;
-    const far = WEAPONS[W_LASER].range * FALLOFF_SPAN + 40;
-    const closeUp = new World(testMap([sentry(-near, 2)], 800));
-    expect(hits(shoot(closeUp, W_LASER)).map((e) => e.damage)).toEqual([WEAPONS[W_LASER].damage]);
-    const longShot = new World(testMap([sentry(-far, 2)], 1200));
-    expect(hits(shoot(longShot, W_LASER)).map((e) => e.damage)).toEqual([Math.round(WEAPONS[W_LASER].damage * WEAPONS[W_LASER].minDamage)]);
-
-    // The repeater has lost a good part of its sting at a hundred metres.
     const pulse = WEAPONS[W_ORB];
+    const closeUp = new World(testMap([sentry(-pulse.range * 0.5, 2)], 800));
+    expect(hits(shoot(closeUp, W_ORB)).map((e) => e.damage)).toEqual([pulse.damage]);
+    const longShot = new World(testMap([sentry(-pulse.range * FALLOFF_SPAN - 20, 2)], 800));
+    expect(hits(shoot(longShot, W_ORB)).map((e) => e.damage)).toEqual([Math.round(pulse.damage * pulse.minDamage)]);
+
+    // Part of the way out, part of the sting.
     const w = new World(testMap([sentry(-100, 2)], 800));
     const [hit] = hits(shoot(w, W_ORB));
     expect(hit.damage).toBe(Math.round(pulse.damage * damageAt(pulse, 100 - 2 - pulse.hitRadius)));
     expect(hit.damage).toBeLessThan(pulse.damage);
+    expect(hit.damage).toBeGreaterThan(pulse.damage * pulse.minDamage);
   });
 
   it('weakens a distant blast\'s splash too', () => {
@@ -159,6 +158,8 @@ describe('damage over distance', () => {
       // The orb lands on a rise just behind the target, which catches the splash.
       const map = testMap([{ kind: 'sentry', radius: 1, health: 1000, pos: vec3(0, 3, z + 3), bob: 0 }], 800);
       const w = new World(map);
+      // (Flying straight, for this: the arc is tested elsewhere.)
+      w.weapons[W_ROCKET].drop = 0;
       const cmd = emptyCmd();
       // Aim at the ground beside it.
       cmd.pitch = Math.atan2(-GLIDE_HOVER, -z);
@@ -198,17 +199,14 @@ describe('health', () => {
     w.botsShoot = false;
     const p = w.player;
     const cmd = emptyCmd();
-    cmd.weapon = W_LASER;
-    run(w, cmd, 0.3);
-    aim(w, cmd, w.targets[0]);
-    cmd.attack = true;
-    const events = run(w, cmd, 0.2);
-    cmd.attack = false;
+    cmd.pulse = true;
+    const events = run(w, cmd, 0.5, () => aim(w, cmd, w.targets[0]));
+    cmd.pulse = false;
     const dealt = hits(events).reduce((sum, e) => sum + e.damage, 0);
-    expect(dealt).toBe(100);
+    expect(dealt).toBeGreaterThanOrEqual(40);
     expect(p.maxHealth).toBeCloseTo(PLAYER_MAX_HEALTH + dealt * MAX_HEALTH_GAIN, 9);
     // The health itself has to grow into the room.
-    expect(p.health).toBeLessThan(PLAYER_MAX_HEALTH + 0.5);
+    expect(p.health).toBeLessThan(PLAYER_MAX_HEALTH + 0.6);
     run(w, cmd, 3);
     expect(p.health).toBeGreaterThan(PLAYER_MAX_HEALTH + 2);
     expect(p.health).toBeLessThanOrEqual(p.maxHealth);
@@ -216,7 +214,7 @@ describe('health', () => {
 
   it('gives nothing for shooting practice targets', () => {
     const w = new World(testMap([sentry(-40, 2)]));
-    expect(hits(shoot(w, W_LASER)).length).toBe(1);
+    expect(hits(shoot(w, W_ORB)).length).toBe(1);
     expect(w.player.maxHealth).toBe(PLAYER_MAX_HEALTH);
   });
 
@@ -225,8 +223,7 @@ describe('health', () => {
     w.botsShoot = false;
     w.healthGain = 1;
     const cmd = emptyCmd();
-    cmd.weapon = W_ORB;
-    cmd.attack = true;
+    cmd.pulse = true;
     run(w, cmd, 6, () => aim(w, cmd, w.targets[0]));
     expect(w.player.maxHealth).toBe(PLAYER_MAX_HEALTH + MAX_HEALTH_BONUS);
   });
@@ -270,29 +267,72 @@ describe('health', () => {
 });
 
 describe('the edge of the world', () => {
-  it('holds, closes in and holds again, down to nothing', () => {
+  it('waits a moment, takes the desert in a rush, then closes steadily and never stops until nothing is left', () => {
     const z = createZone();
     expect(z.radius).toBe(ZONE_START);
-    let time = 0;
-    const changes: string[] = [];
+    const dt = 1 / 60;
+    let began = 0;
     let last = z.radius;
-    while (!z.done && time < 2000) {
-      const c = advanceZone(z, 1 / 60);
-      if (c) changes.push(c);
+    const speeds: number[] = [];
+    for (let time = 0; !z.done && time < 2000; time += dt) {
+      if (advanceZone(z, dt)) began++;
       // It only ever closes in.
       expect(z.radius).toBeLessThanOrEqual(last);
+      if (z.elapsed < ZONE_GRACE) expect(z.radius).toBe(ZONE_START);
+      else if (z.elapsed > ZONE_GRACE + ZONE_SWEEP + 1 && !z.done) speeds.push((last - z.radius) / dt);
       last = z.radius;
-      time += 1 / 60;
     }
+    expect(began).toBe(1);
     expect(z.done).toBe(true);
     expect(z.radius).toBe(0);
-    expect(changes.length).toBe(ZONE_PHASES.length * 2);
-    expect(changes.filter((c) => c === 'shrink').length).toBe(ZONE_PHASES.length);
-    const total = ZONE_PHASES.reduce((sum, p) => sum + p.hold + p.shrink, 0);
-    expect(time).toBeGreaterThan(total - 1);
-    expect(time).toBeLessThan(total + 1);
-    // Each ring is smaller than the one before.
-    for (let i = 1; i < ZONE_PHASES.length; i++) expect(ZONE_PHASES[i].to).toBeLessThan(ZONE_PHASES[i - 1].to);
+    expect(z.progress).toBe(1);
+    expect(z.elapsed).toBeGreaterThan(ZONE_TOTAL - 0.1);
+    expect(z.elapsed).toBeLessThan(ZONE_TOTAL + 0.1);
+    // No waves: once it is inside the rim the edge moves at one unhurried pace, without a pause.
+    const pace = ZONE_RIM / ZONE_CLOSE;
+    for (const v of speeds) expect(v).toBeCloseTo(pace, 6);
+    expect(pace).toBeLessThan(4);
+  });
+
+  it('lets fewer lives be held as the ground goes: three, then two, then one', () => {
+    const w = new World(testMap([bot(), bot()], 600, 200), 3);
+    w.botsShoot = false;
+    w.zonePace = 30;
+    const p = w.player;
+    const caps: number[] = [w.lifeCap];
+    const events: GameEvent[] = [];
+    const cmd = emptyCmd();
+    while (w.zone.progress < 0.9) {
+      // (Held in the air over the middle, with a full bank, to watch what becomes of it.)
+      p.origin.x = 0;
+      p.origin.z = 0;
+      p.origin.y = 50;
+      p.velocity.y = 0;
+      if (w.zone.progress === 0) p.lives = 3;
+      for (const t of w.targets) if (w.zone.progress === 0) t.lives = 3;
+      events.push(...run(w, cmd, 1 / TICK_RATE));
+      if (w.lifeCap !== caps[caps.length - 1]) {
+        caps.push(w.lifeCap);
+        expect(p.lives).toBeLessThanOrEqual(w.lifeCap);
+        for (const t of w.targets) expect(t.lives).toBeLessThanOrEqual(w.lifeCap);
+      }
+    }
+    expect(caps).toEqual([3, 2, 1]);
+    expect(p.lives).toBe(1);
+    expect(events.filter((e) => e.type === 'lifeCap')).toEqual([
+      { type: 'lifeCap', cap: 2 },
+      { type: 'lifeCap', cap: 1 },
+    ]);
+    // A kill now banks nothing beyond the one.
+    const [a] = w.targets;
+    w.zonePace = 0;
+    if (a.alive) {
+      a.lastHitBy = PLAYER;
+      a.lastHitTime = w.time;
+      drop(w, a.body!.origin);
+      run(w, cmd, 1 / TICK_RATE);
+    }
+    expect(p.lives).toBe(1);
   });
 
   it('takes the ground with it', () => {
@@ -481,6 +521,7 @@ describe('battle royale', () => {
   it('gives a life for a kill, up to three in the bank', () => {
     const w = new World(testMap([bot(), bot(), bot()], 400, 60), 5);
     w.botsShoot = false;
+    w.zonePace = 0;
     const p = w.player;
     const lives: number[] = [];
     for (let i = 0; i < 12 && lives.length < 5; i++) {
@@ -493,12 +534,13 @@ describe('battle royale', () => {
     }
     expect(lives).toEqual([2, 3, 3, 3, 3]);
     expect(ROYALE_MAX_LIVES).toBe(3);
-    expect(w.stats[W_LASER].kills).toBe(5);
+    expect(w.stats[W_ORB].kills).toBe(5);
   });
 
   it('brings a bot back once, then counts it out', () => {
     const w = new World(testMap([bot(), bot()], 400, 60), 5);
     w.botsShoot = false;
+    w.zonePace = 0;
     const t = w.targets[0];
     let events = shootDown(w, t);
     expect(events.find((e) => e.type === 'kill')).toMatchObject({ killer: PLAYER, victim: t.id, eliminated: false, fell: false });
@@ -575,7 +617,7 @@ describe('battle royale', () => {
       w.zonePace = 3;
       const log: string[] = [];
       const cmd = emptyCmd();
-      const total = ZONE_PHASES.reduce((sum, p) => sum + p.hold + p.shrink, 0) / w.zonePace;
+      const total = ZONE_TOTAL / w.zonePace;
       for (let i = 0; i < (total + 30) * TICK_RATE && !w.over; i++) {
         w.step(cmd);
         for (const e of w.events) {

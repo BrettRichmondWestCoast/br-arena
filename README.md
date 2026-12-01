@@ -5,7 +5,7 @@ skiing and boosting across a vast pit of sand mountains at dusk, firing balls of
 There are two ways to play it: an open **deathmatch** arena to practise in, and a **battle royale** against bots
 in which the ground itself falls away until one player is left.
 
-![Cresting a dune at 189 km/h as a lance bolt reaches a bot](docs/dune-sea.jpg)
+![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
 
 Built with [three.js](https://threejs.org/), TypeScript and Vite. No art or audio assets: everything you see is
 generated at load time and every sound is synthesised.
@@ -44,10 +44,8 @@ each frame, and the resolution in use.
 | Mouse | Look |
 | `Space` | Ski: hold to slide with no friction |
 | `Shift` (or `E`) | Boost: burns energy to climb and fly |
-| Left click | Fire |
-| Right click (or `Z`) | Zoom |
-| `1` `2` `3` | Blast Orb / Pulse Repeater / Light Lance |
-| Mouse wheel, `Q` | Cycle weapons, last weapon |
+| Left click | Blast Orb |
+| Right click (hold) | Pulse Repeater |
 | `K` | Respawn (deathmatch) |
 | `Enter` | New match, once a battle royale is over for you |
 | `Esc`, `P` | Menu, mode, settings and tuning |
@@ -81,22 +79,24 @@ so coming down on a slope that falls away under you keeps everything and landing
 
 ## Weapons
 
-All three are balls of light, fired from the eye so they start exactly on the crosshair.
+There are two, both balls of light, and both are always to hand: the blast on the left mouse button and the
+repeater on the right. Each has its own cooldown, so they can be fired together. There is nothing to switch
+and nothing to zoom.
 
-| Weapon | Speed | Damage | Refire | Full damage to | Notes |
-| --- | --- | --- | --- | --- | --- |
-| Blast Orb | 150 m/s | 100 direct, up to 100 splash | 1.0 s | 140 m | 10 m splash, and knockback you can jump with |
-| Pulse Repeater | 200 m/s | 20 (+15 splash) | 0.1 s | 60 m | Rapid stream for tracking |
-| Light Lance | 700 m/s | 100 | 1.5 s | 350 m | One very fast bolt; no splash |
+| Weapon | Button | Speed | Damage | Refire | Full damage to | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Blast Orb | Left | 150 m/s | 100 direct, up to 100 splash | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
+| Pulse Repeater | Right | 200 m/s | 20 (+15 splash) | 0.1 s | 60 m | Dead straight; a rapid stream for tracking |
 
-The two orb weapons carry half of your own velocity, so you do not outrun your shots but must allow for your
-own motion; the lance carries none and goes exactly where the crosshair is. The refire cooldown is shared across
-weapons, and switching (0.15 s) runs alongside it.
+Both carry half of your own velocity, so you do not outrun your shots but must allow for your own motion.
+
+**The blast orb is lobbed.** It falls at 18 m/s² (the same as you do), so it leaves along the crosshair and
+then drops away from it: about eight metres low at 140 m, and far more beyond. At range you have to aim over
+the target.
 
 **Damage falls off with distance.** A shot does its full damage out to the range in the table, measured from
 where it was fired. Beyond that it loses damage steadily with every metre, down to a floor at three times that
-range (40% for the blast and the lance, 30% for the repeater), where it stays. Splash is scaled the same way.
-The lance is the long-range weapon, the blast the mid-range one, and the repeater is for close work.
+range (40% for the blast, 30% for the repeater), where it stays. Splash is scaled the same way.
 
 ## Health
 
@@ -106,28 +106,29 @@ Everyone, you and the bots alike, has 200 health.
   health and you will be a while getting it back.
 - Hurting another player raises your **maximum** health: by 5% of the damage you do, up to 100 over the usual
   200. Your health does not jump with it; it has to grow into the room at the usual trickle. The HUD shows the
-  current maximum under the health figure.
+  current maximum beside the health figure while it is raised.
 - Being hurt takes that extra back, a quarter of a point for every point of damage taken, down to the usual 200
   and no further.
 
 Shooting the practice targets earns nothing: only the bots count as players.
+
+**An orb's brightness is its health.** Nothing has a health bar. A player at full health is a bright, solid
+ball; one that is nearly gone is dim. One whose maximum has been raised glows further out than the rest.
 
 ## Deathmatch: targets, and bots that shoot back
 
 Everything to shoot at is an orb of light, coloured by how it moves, with a pool of its light on the sand
 beneath it (which is how you judge its height): drifters circling low over the dunes, soarers arcing high
 overhead, still sentries from close to very far, one big slow orb for sustained fire. They respawn shortly after
-being destroyed, and the HUD tracks accuracy per weapon.
-
-![Under fire: a red arc shows where the last hit came from](docs/under-fire.jpg)
+being destroyed.
 
 The six big pink ones are the other players: bots the same size as you, which ski and boost by exactly the
 rules you do, and fight:
 
 - The nearest three come after you, circling in; the rest wander.
 - A bot fires only with a clear line of sight inside 280 m, and only after having had you in view for a moment.
-- It picks a weapon for the range: blast at the ground under you up close, pulse orbs in bursts, the lance from
-  far off.
+- It blasts the ground under you, the more readily the closer you are, and otherwise fires pulse orbs in
+  bursts. It allows for the blast orb's fall.
 - It aims at where you will be if you carry on as you are, and then misses by an amount that depends on its aim
   setting. Changing course is the defence.
 - Its shots do 40% of normal damage to you by default.
@@ -141,26 +142,33 @@ to turn the shooting off, and sliders for the bots' aim and damage.
 Pick **Battle Royale** at the top of the menu. There are no drifters or sentries here: only you and nine bots
 (the number is a tuning slider), all of whom start evenly spaced round the rim of the bowl, facing in.
 
-![Mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
-
-- **The ground falls away from the outside in.** After twenty seconds the open desert beyond the rim goes, in a
-  rush. Then the bowl itself goes a ring at a time: the edge holds for a while, closes in to a smaller circle,
-  holds, and closes again, until about six and a half minutes in there is no ground left at all.
+- **The ground falls away from the outside in, and never stops.** After a few seconds the open desert beyond
+  the rim goes, in a rush. From then on the edge creeps in at a steady 2.5 m/s, without a pause, until six
+  minutes later there is no ground left at all.
 - **The edge is a drop, not a wall.** Past it the sand has sunk three hundred metres. You can fly out over the
   hole for as long as your booster lasts, and if the ground goes from under you there is a moment in which to
   boost back. Anyone who gets fifty metres below where the sand used to be is gone.
 - **Lives.** Everyone starts with one spare life. Being shot down or going over the edge spends one, and puts
   you back somewhere on ground that is going to last, with full health. With none left you are out, and watch
-  the rest from above. Shooting someone down banks you another life, up to three; so does knocking them over
-  the edge, if you hurt them in the eight seconds before they fell.
+  the rest from above. Shooting someone down banks you another life; so does knocking them over the edge, if
+  you hurt them in the eight seconds before they fell.
+- **Fewer lives can be held as the match goes on.** The most spare lives anyone may bank is three while the
+  first third of the bowl goes, two for the second, and one for the last. Lives held over the limit are lost
+  when it drops.
 - **It is every bot for itself.** Each goes after whoever is nearest, you or another bot, and their shots hurt
   each other at full strength (and you at the bots' damage setting). They keep off ground that is about to go.
 - **Last one standing wins.** `Enter` starts the next match once yours is decided.
 
 The break is drawn as a hot orange line along the lip, with a veil of lit dust rising from it so that it can be
-seen from below and from across the arena, and a thin pale-blue line on the sand marks where the edge will stop
-next. The HUD shows how many are left, your spare lives, what the edge is doing and how far away it is, a map
-(orange: the edge; dashed: where it stops next; pink: bots), and a running list of who got whom.
+seen from below and from across the arena. The HUD shows how many are left, your spare lives, how far away the
+edge is, and a running list of who got whom.
+
+## The HUD
+
+Deliberately little. Health and energy are two stacked bars along the bottom, half the width of the screen,
+with their figures small at the right-hand end. Speed is a column up the right-hand side with no figure. There
+is a crosshair, a bar under it while the blast orb recharges, a hit marker, damage numbers, and a red arc
+pointing at whoever just hit you. No weapon is drawn and there is nothing to pick.
 
 ## How the code is organised
 
@@ -170,12 +178,12 @@ src/
     terrain.ts     Heightfield: smooth sampling, normals, ray casts, the noise the dunes are made from
     glide.ts       Movement: skiing, boosting, the arena's edge and roof
     world.ts       Weapons, projectiles, damage, health, lives, bot fire control; advances everything one tick
-    zone.ts        Battle royale: the timetable by which the ground falls away
+    zone.ts        Battle royale: how fast the ground falls away
     targets.ts     Target behaviours, including how the skier bots ski, hunt and keep off doomed ground
     aim.ts         Leading a moving target
     maps/          duneSea.ts: the shape of the dunes and what is in them, for either mode
-  render/     three.js presentation: the ground mesh and its baked lighting, sky, shots, effects, weapon
-              motes, and the controller that picks the resolution
+  render/     three.js presentation: the ground mesh and its baked lighting, sky, shots, effects, and the
+              controller that picks the resolution
   audio/      Synthesised sound effects and the wind / ski / booster layers
   input/      Keyboard and mouse -> per-tick commands
   ui/         HUD, menu, settings
@@ -212,7 +220,7 @@ A few decisions that matter for where this is going:
   baked at load into one texture laid over the whole map, so the shader does a single plain texture lookup per
   pixel; haze is worked out per vertex, and only the dynamic lights actually in use are evaluated. Everything
   else is additive light batched into instanced draw calls: every glow in one, every comet tail in one, every
-  pool of light under a target in one, every health bar in one. A frame is about a dozen draw calls and
+  pool of light under a target in one. A frame is about ten draw calls and
   typically around 160 thousand triangles, and the game's own script work per frame is about a quarter of a
   millisecond (measured headless; the GPU's share depends on the machine).
 
@@ -220,7 +228,7 @@ A few decisions that matter for where this is going:
 
 The menu has a **Tuning** tab with live sliders for the numbers that most affect feel: gravity, boost power,
 how long a tank lasts and how long it takes to refill, carving, hover-walk speed and knockback; each weapon's
-speed, fire rate and full-damage range; how much of your velocity shots inherit; how fast health comes back and
+speed, fire rate and full-damage range, and how fast the blast orb falls; how much of your velocity shots inherit; how fast health comes back and
 how much damage dealt adds to your maximum; how fast the targets move; whether the bots shoot in a deathmatch,
 how well, and how hard; and for a battle royale, how many opponents there are and how fast the ground goes.
 Changes apply immediately (the number of opponents, from the next match) and are remembered by the browser;
@@ -229,5 +237,5 @@ to become the default.
 
 The defaults themselves live in `src/sim/constants.ts` (`TUNING_GLIDE`, and the health and lives rules),
 `src/sim/weapons.ts` and `src/ui/settings.ts` (`DEFAULT_TUNING`). The shape of the dunes and where things start
-are in `src/sim/maps/duneSea.ts`; the collapse's timetable is in `src/sim/zone.ts`; how the bots fight is at the
+are in `src/sim/maps/duneSea.ts`; the pace of the collapse is in `src/sim/zone.ts`; how the bots fight is at the
 top of `src/sim/world.ts`.

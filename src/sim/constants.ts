@@ -94,12 +94,13 @@ export const MAX_HEALTH_BONUS = 100;
 export const MAX_HEALTH_LOSS = 0.25;
 
 // --- Battle royale -------------------------------------------------------------
-/** Extra lives everyone starts a match with, and the most that can be banked. */
+/**
+ * Extra lives everyone starts a match with, and the most that can be banked:
+ * three to begin with, one fewer as each third of the ground goes.
+ */
 export const ROYALE_START_LIVES = 1;
 export const ROYALE_MAX_LIVES = 3;
 
 // --- Weapons ---------------------------------------------------------------
-export const WEAPON_DROP_TIME = 0.06;
-export const WEAPON_RAISE_TIME = 0.09;
 /** Projectiles start this far in front of the eye. */
 export const MUZZLE_FORWARD = 0.4375;

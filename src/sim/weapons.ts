@@ -1,4 +1,4 @@
-import { W_LASER, W_ORB, W_ROCKET, type WeaponId } from './types';
+import { W_ORB, W_ROCKET, type WeaponId } from './types';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -32,6 +32,11 @@ export interface WeaponDef {
   range: number;
   /** ...down to this fraction of it at FALLOFF_SPAN times that distance, and beyond. */
   minDamage: number;
+  /**
+   * How fast a shot falls (m/s^2): zero flies dead straight, anything more
+   * makes an arc, which has to be allowed for at range.
+   */
+  drop: number;
   /** Signature colour for effects and UI. */
   color: number;
 }
@@ -52,12 +57,12 @@ export function damageAt(def: Pick<WeaponDef, 'range' | 'minDamage'>, distance: 
  *
  * Everything here happens fast and far apart, so shots are quick, and the
  * orbs carry half of the shooter's own velocity. Each weapon has a distance
- * it is good out to: the lance furthest, then the blast, then the repeater.
+ * it is good out to: the blast further than the repeater.
  */
 export const WEAPONS: readonly Readonly<WeaponDef>[] = [
   {
-    // A slow, heavy ball of light that bursts with a big splash. Aim at the
-    // ground where targets are going to be.
+    // A heavy ball of light that falls as it flies and bursts with a big
+    // splash. Aim at the ground where targets are going to be, and aim high at range.
     id: W_ROCKET,
     name: 'Blast Orb',
     refire: 1.0,
@@ -70,6 +75,7 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     inherit: 0.5,
     range: 140,
     minDamage: 0.4,
+    drop: 18,
     color: 0xff7a2a,
   },
   {
@@ -86,23 +92,7 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     inherit: 0.5,
     range: 60,
     minDamage: 0.3,
+    drop: 0,
     color: 0x3fe8ff,
-  },
-  {
-    // One very fast bolt with a long cooldown: the precision weapon. It goes
-    // exactly where the crosshair is, with none of the shooter's velocity.
-    id: W_LASER,
-    name: 'Light Lance',
-    refire: 1.5,
-    speed: 700,
-    damage: 100,
-    splashDamage: 0,
-    splashRadius: 0,
-    hitRadius: 0.2,
-    lifetime: 2.4,
-    inherit: 0,
-    range: 350,
-    minDamage: 0.4,
-    color: 0xff3df2,
   },
 ];

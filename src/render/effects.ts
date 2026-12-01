@@ -376,34 +376,6 @@ export class Effects {
     if (onSurface) this.groundRing(pos, 0.12, Math.max(splashRadius, 0.7), 0.18, hostile ? HOSTILE_HEX : 0x58e8ff, 0.8);
   }
 
-  lanceImpact(pos: Vec3, normal: Vec3, onSurface: boolean, hostile = false): void {
-    const tint = hostile ? hostileTint : asIs;
-    const { x, y, z } = pos;
-    const glow = tint([1.6, 0.4, 1.5, 1]);
-    this.addLight(x + normal.x * 0.2, y + normal.y * 0.2, z + normal.z * 0.2, glow[0], glow[1], glow[2], 9, 0.3);
-    this.additive.spawn({ x, y, z, life: 0.14, size0: 1.6, size1: 3.6, color0: [1, 0.85, 1, 1] });
-    for (let i = 0; i < 18; i++) {
-      hemi(normal.x, normal.y, normal.z, 0.9);
-      const s = rand(5, 18);
-      this.additive.spawn({
-        x,
-        y,
-        z,
-        vx: dirOut.x * s,
-        vy: dirOut.y * s,
-        vz: dirOut.z * s,
-        life: rand(0.2, 0.55),
-        size0: rand(0.08, 0.16),
-        size1: 0.02,
-        color0: tint([1, 0.7, 1, 1]),
-        color1: tint([0.9, 0.1, 0.8, 0]),
-        gravity: 8,
-        drag: 2,
-      });
-    }
-    if (onSurface) this.groundRing(pos, 0.1, 2.2, 0.26, hostile ? HOSTILE_HEX : 0xff60f0, 0.9);
-  }
-
   /** A target going out: a burst of its own light. */
   targetBurst(pos: Vec3, color: THREE.Color, radius: number): void {
     const { x, y, z } = pos;
@@ -462,21 +434,6 @@ export class Effects {
       size1: 0.08,
       color0: tint([0.25, 0.85, 1, 0.5]),
       color1: tint([0.05, 0.3, 1, 0]),
-    });
-  }
-
-  /** What a lance bolt leaves hanging in the air for a moment: the line it took. */
-  lanceTrail(x: number, y: number, z: number, hostile = false): void {
-    const tint = hostile ? hostileTint : asIs;
-    this.additive.spawn({
-      x,
-      y,
-      z,
-      life: rand(0.28, 0.42),
-      size0: 0.42,
-      size1: 0.1,
-      color0: tint([1, 0.4, 0.95, 0.5]),
-      color1: tint([0.8, 0.05, 0.7, 0]),
     });
   }
 

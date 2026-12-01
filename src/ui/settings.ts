@@ -25,10 +25,10 @@ export interface Tuning {
   blastSpeed: number;
   blastRefire: number;
   blastSplash: number;
+  /** How fast the blast orb falls as it flies (m/s^2). */
+  blastDrop: number;
   pulseSpeed: number;
   pulseRefire: number;
-  lanceSpeed: number;
-  lanceRefire: number;
   /** Fraction of your own velocity that blast and pulse shots carry. */
   inherit: number;
   /** Multiplier on how fast the training targets move. */
@@ -40,7 +40,6 @@ export interface Tuning {
   /** Each weapon does its full damage out to this distance, and less beyond it. */
   blastRange: number;
   pulseRange: number;
-  lanceRange: number;
   /** Health everyone regains, points per second. */
   healthRegen: number;
   /** Fraction of the damage you do to other players that is added to your maximum health. */
@@ -61,17 +60,15 @@ export const DEFAULT_TUNING: Tuning = {
   blastSpeed: 150,
   blastRefire: 1,
   blastSplash: 10,
+  blastDrop: 18,
   pulseSpeed: 200,
   pulseRefire: 0.1,
-  lanceSpeed: 700,
-  lanceRefire: 1.5,
   inherit: 0.5,
   targetSpeed: 1,
   botAim: 0.5,
   botDamage: 0.4,
   blastRange: 140,
   pulseRange: 60,
-  lanceRange: 350,
   healthRegen: 1,
   healthGain: 0.05,
   royaleBots: 9,
@@ -92,17 +89,15 @@ export const TUNING_RANGE: Record<keyof Tuning, Range> = {
   blastSpeed: [30, 200, 5],
   blastRefire: [0.3, 2, 0.05],
   blastSplash: [2, 16, 0.5],
+  blastDrop: [0, 40, 1],
   pulseSpeed: [60, 400, 10],
   pulseRefire: [0.04, 0.3, 0.01],
-  lanceSpeed: [150, 1500, 25],
-  lanceRefire: [0.4, 3, 0.1],
   inherit: [0, 1, 0.05],
   targetSpeed: [0.25, 2.5, 0.05],
   botAim: [0, 1, 0.05],
   botDamage: [0.1, 1.5, 0.05],
   blastRange: [20, 600, 10],
   pulseRange: [10, 400, 5],
-  lanceRange: [50, 1500, 25],
   healthRegen: [0, 10, 0.25],
   healthGain: [0, 0.5, 0.01],
   royaleBots: [1, 15, 1],
@@ -113,7 +108,6 @@ export const TUNING_RANGE: Record<keyof Tuning, Range> = {
 export const SETTING_RANGE = {
   sensitivity: [0.2, 8, 0.05],
   fov: [70, 130, 1],
-  zoomFov: [15, 70, 1],
   volume: [0, 1, 0.01],
   renderScale: [0.5, 1, 0.05],
   crosshairSize: [0.5, 2.5, 0.1],
@@ -127,11 +121,9 @@ export interface Settings {
   invertY: boolean;
   /** Quake-style field of view: horizontal degrees on a 4:3 screen. Wider screens see more. */
   fov: number;
-  zoomFov: number;
   /** 0..1 */
   volume: number;
   showFps: boolean;
-  viewBob: boolean;
   /** The skier bots hunt you and fire at you. */
   botsShoot: boolean;
   crosshairStyle: CrosshairStyle;
@@ -151,10 +143,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sensitivity: 2.2,
   invertY: false,
   fov: 100,
-  zoomFov: 40,
   volume: 0.7,
   showFps: false,
-  viewBob: true,
   botsShoot: true,
   crosshairStyle: 'cross',
   crosshairColor: '#7dff8a',

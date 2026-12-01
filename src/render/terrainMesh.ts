@@ -42,10 +42,9 @@ export const DUSK = {
 
 const SAND_LIGHT: RGB = [0.9, 0.77, 0.6];
 const SAND_DARK: RGB = [0.8, 0.64, 0.5];
-/** Fallen ground, the glow along the break, and the line where the break will stop next. */
+/** Fallen ground, and the glow along the break. */
 const ABYSS: RGB = [0.05, 0.03, 0.1];
 const EDGE_GLOW: RGB = [1.0, 0.4, 0.1];
-const NEXT_RING: RGB = [0.4, 0.82, 1.0];
 /** In place of a radius: nothing has collapsed. */
 export const NO_COLLAPSE = 1e9;
 /** A veil of lit dust hangs over the break, this high, so the edge can be seen from below and from afar. */
@@ -77,8 +76,8 @@ export interface TerrainUniforms {
   clipCentre: { value: THREE.Vector2 };
   /**
    * Battle royale: how far from the centre the ground now ends, one over the
-   * width of the drop beyond that, its depth, and where the edge will stop
-   * next. The radius is NO_COLLAPSE when nothing has fallen.
+   * width of the drop beyond that, and its depth (the last component is
+   * unused). The radius is NO_COLLAPSE when nothing has fallen.
    */
   collapse: { value: THREE.Vector4 };
   /** Seconds of play, for the few things here that move by themselves. */
@@ -264,8 +263,7 @@ void main() {
     c *= 1.0 + r * 0.04 * vNear * vNear;
   }
 
-  // The break itself, and the line where it will stop next. Nearly every
-  // pixel is nowhere near either and leaves by the first test of each.
+  // The break itself. Nearly every pixel is nowhere near it and leaves by the first test.
   vec3 l = vec3(0.0);
   if (collapse.x < ${(NO_COLLAPSE / 10).toExponential(1)}) {
     // Lines keep some width on screen however far off they are.
@@ -281,8 +279,6 @@ void main() {
         l += vec3(${EDGE_GLOW.join(', ')}) * (1.7 * exp(-e * e));
       }
     }
-    float n = (vOut - collapse.w) / (w * 0.55);
-    if (abs(n) < 3.0) l += vec3(${NEXT_RING.join(', ')}) * (0.42 * exp(-n * n));
   }
 
   // Dynamic lights: shots and orbs light the sand as they pass. Only the ones

@@ -2,10 +2,11 @@
 
 import * as THREE from 'three';
 import { ENERGY_MAX, PLAYER_MAX_HEALTH, ROYALE_MAX_LIVES } from '../sim/constants';
-import { WEAPON_COUNT, WS_READY, W_ORB, type WeaponId } from '../sim/types';
+import { W_ROCKET, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
 import type { World } from '../sim/world';
+import { ZONE_GRACE } from '../sim/zone';
 import type { Settings } from './settings';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -19,16 +20,6 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
-const WEAPON_ICONS: string[] = [
-  // blast: a heavy orb with a burst around it
-  '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="7.5" fill="currentColor"/><path d="M16 2v5M16 25v5M2 16h5M25 16h5M6 6l3.5 3.5M22.5 22.5L26 26M26 6l-3.5 3.5M9.5 22.5L6 26" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
-  // orb
-  '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="6" fill="currentColor"/><circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="5 4"/></svg>',
-  // laser
-  '<svg viewBox="0 0 32 32"><path d="M3 16h26" stroke="currentColor" stroke-width="3.2"/><path d="M22 9l7 7-7 7" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M6 11v10" stroke="currentColor" stroke-width="2.4"/></svg>',
-];
-
-const WEAPON_SHORT = ['BLAST', 'PULSE', 'LANCE'];
 
 function cssColor(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
@@ -55,15 +46,11 @@ interface DamageNumber {
 
 const DAMAGE_LIFE = 0.9;
 const HURT_ARC_LIFE = 1.4;
-/** Speed at which the HUD's speed bar is full. */
-const SPEED_BAR_KMH = 360;
+/** Speed (m/s) at which the HUD's speed column is full. */
+const SPEED_FULL = 100;
 const POP_TIME = 0.16;
-/** Battle royale: the map in the corner shows this far from the centre at most, and is this many CSS pixels across. */
-const MAP_REACH = 950;
-const MAP_SIZE = 150;
 /** How long a line stays in the list of who got whom. */
 const FEED_LIFE_MS = 7000;
-const TAU = Math.PI * 2;
 const tmp = new THREE.Vector3();
 
 /** Seconds as m:ss. */
@@ -81,46 +68,34 @@ export class Hud {
   private readonly cooldownFill: HTMLDivElement;
   private readonly healthValue: HTMLSpanElement;
   private readonly healthFill: HTMLDivElement;
-  private readonly healthMax: HTMLSpanElement;
-  private readonly speedValue: HTMLSpanElement;
   private readonly speedFill: HTMLDivElement;
-  private readonly speedTop: HTMLSpanElement;
   private readonly energyValue: HTMLSpanElement;
   private readonly energyFill: HTMLDivElement;
   private lastEnergy = -1;
-  private readonly weaponRows: HTMLDivElement[] = [];
-  private readonly statCells: HTMLSpanElement[][] = [];
-  private readonly statTotals: HTMLDivElement;
   private readonly fps: HTMLDivElement;
   private readonly vignette: HTMLDivElement;
   private readonly toastNode: HTMLDivElement;
   private readonly damageLayer: HTMLDivElement;
   private readonly numbers: DamageNumber[] = [];
   private readonly hurtArcs: HurtArc[] = [];
-  // Battle royale: who is left, lives in hand, what the edge is doing; a map; who got whom; how it ended.
+  // Battle royale: who is left, lives in hand, what the edge is doing; who got whom; how it ended.
   private readonly royale: HTMLDivElement;
   private readonly aliveValue: HTMLSpanElement;
   private readonly lifePips: HTMLElement[] = [];
   private readonly zoneLine: HTMLDivElement;
-  private readonly map: HTMLCanvasElement;
-  private readonly mapCtx: CanvasRenderingContext2D | null;
   private readonly feed: HTMLDivElement;
   private readonly banner: HTMLDivElement;
   private readonly bannerTitle: HTMLDivElement;
   private readonly bannerSub: HTMLDivElement;
   private lastAlive = -1;
   private lastLives = -1;
+  private lastCap = -1;
   private lastZone = '';
   private zoneTimer = 0;
-  private mapTimer = 0;
-  private mapReach = MAP_REACH;
 
-  private statTimer = 0;
   private lastHealth = -1;
   private lastMax = -1;
   private lastSpeed = -1;
-  private lastTop = -1;
-  private lastWeapon = -1;
   private toastTimer = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
@@ -139,75 +114,28 @@ export class Hud {
     this.cooldownFill = el('div', 'cooldown-fill');
     this.cooldown.append(this.cooldownFill);
 
-    // Bottom left: health and speed.
-    const vitals = el('div', 'panel vitals');
-    const health = el('div', 'vital');
-    health.append(el('span', 'label', 'HEALTH'));
-    this.healthValue = el('span', 'value', String(PLAYER_MAX_HEALTH));
-    health.append(this.healthValue);
-    const healthBar = el('div', 'bar');
-    this.healthFill = el('div', 'bar-fill health-fill');
-    healthBar.append(this.healthFill);
-    this.healthMax = el('span', 'sub', `of ${PLAYER_MAX_HEALTH}`);
-    health.append(healthBar, this.healthMax);
+    // Along the bottom: health over energy, each a bar half the width of the
+    // screen with its figure, small, at the right-hand end.
+    const vitals = el('div', 'vitals');
+    const meter = (fill: string, label: string): [HTMLDivElement, HTMLSpanElement] => {
+      const row = el('div', 'meter');
+      const bar = el('div', 'bar');
+      const inner = el('div', `bar-fill ${fill}`);
+      bar.append(inner);
+      const text = el('span', 'meter-text');
+      const value = el('span', 'meter-value');
+      text.append(value, el('span', 'meter-label', label));
+      row.append(bar, text);
+      vitals.append(row);
+      return [inner, value];
+    };
+    [this.healthFill, this.healthValue] = meter('health-fill', 'HEALTH');
+    [this.energyFill, this.energyValue] = meter('energy-fill', 'ENERGY');
 
-    const speed = el('div', 'vital');
-    speed.append(el('span', 'label', 'KM/H'));
-    this.speedValue = el('span', 'value', '0');
-    speed.append(this.speedValue);
-    const speedBar = el('div', 'bar');
-    this.speedFill = el('div', 'bar-fill speed-fill');
-    speedBar.append(this.speedFill);
-    speed.append(speedBar);
-    this.speedTop = el('span', 'sub', 'top 0');
-    speed.append(this.speedTop);
-
-    const energy = el('div', 'vital');
-    energy.append(el('span', 'label', 'ENERGY'));
-    this.energyValue = el('span', 'value', '100');
-    energy.append(this.energyValue);
-    const energyBar = el('div', 'bar');
-    this.energyFill = el('div', 'bar-fill energy-fill');
-    energyBar.append(this.energyFill);
-    energy.append(energyBar, el('span', 'sub', 'shift to boost'));
-
-    vitals.append(health, speed, energy);
-
-    // Bottom right: weapons.
-    const weapons = el('div', 'weapons');
-    for (let i = 0; i < WEAPON_COUNT; i++) {
-      const row = el('div', 'weapon');
-      row.style.setProperty('--wcolor', cssColor(WEAPONS[i].color));
-      const key = el('span', 'weapon-key', String(i + 1));
-      const icon = el('span', 'weapon-icon');
-      icon.innerHTML = WEAPON_ICONS[i];
-      const name = el('span', 'weapon-name', WEAPONS[i].name);
-      row.append(key, icon, name);
-      weapons.append(row);
-      this.weaponRows.push(row);
-    }
-
-    // Top left: accuracy table.
-    const stats = el('div', 'panel stats');
-    const head = el('div', 'stat-row stat-head');
-    for (const h of ['', 'HIT', 'SHOTS', 'ACC', 'KILLS']) head.append(el('span', '', h));
-    stats.append(head);
-    for (let i = 0; i < WEAPON_COUNT; i++) {
-      const row = el('div', 'stat-row');
-      const name = el('span', 'stat-name', WEAPON_SHORT[i]);
-      name.style.color = cssColor(WEAPONS[i].color);
-      row.append(name);
-      const cells: HTMLSpanElement[] = [];
-      for (let c = 0; c < 4; c++) {
-        const cell = el('span', '', '0');
-        cells.push(cell);
-        row.append(cell);
-      }
-      this.statCells.push(cells);
-      stats.append(row);
-    }
-    this.statTotals = el('div', 'stat-total', '');
-    stats.append(this.statTotals);
+    // Up the right-hand side: speed, as a column that fills from the bottom. No figure.
+    const speed = el('div', 'speed');
+    this.speedFill = el('div', 'speed-fill');
+    speed.append(this.speedFill);
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
@@ -236,12 +164,7 @@ export class Hud {
     this.zoneLine = el('div', 'royale-zone');
     this.royale.append(cells, this.zoneLine);
 
-    // Top right: the arena from above, and who got whom.
-    this.map = el('canvas', 'minimap hidden');
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.map.width = Math.round(MAP_SIZE * dpr);
-    this.map.height = Math.round(MAP_SIZE * dpr);
-    this.mapCtx = this.map.getContext('2d');
+    // Top right: who got whom.
     this.feed = el('div', 'feed');
 
     this.banner = el('div', 'banner hidden');
@@ -257,11 +180,9 @@ export class Hud {
       this.hitmarker,
       this.cooldown,
       vitals,
-      weapons,
-      stats,
+      speed,
       this.fps,
       this.royale,
-      this.map,
       this.feed,
       this.toastNode,
       this.banner,
@@ -357,7 +278,6 @@ export class Hud {
   newMatch(world: World): void {
     const royale = world.mode === 'royale';
     this.royale.classList.toggle('hidden', !royale);
-    this.map.classList.toggle('hidden', !royale);
     this.feed.replaceChildren();
     this.banner.classList.add('hidden');
     this.root.classList.remove('spectating');
@@ -371,11 +291,9 @@ export class Hud {
     }
     this.lastAlive = -1;
     this.lastLives = -1;
+    this.lastCap = -1;
     this.lastZone = '';
     this.zoneTimer = 0;
-    this.mapTimer = 0;
-    this.mapReach = MAP_REACH;
-    this.statTimer = 0;
   }
 
   /** Add a line to the list of who got whom. `tone` picks it out: 'you' did it, or it was done to 'me'. */
@@ -408,8 +326,7 @@ export class Hud {
     this.toastTimer = seconds;
   }
 
-  /** `yaw` is the way the player is looking, for the map. */
-  update(dt: number, world: World, camera: THREE.PerspectiveCamera, width: number, height: number, yaw: number): void {
+  update(dt: number, world: World, camera: THREE.PerspectiveCamera, width: number, height: number): void {
     const p = world.player;
 
     // --- vitals ---
@@ -419,24 +336,10 @@ export class Hud {
     if (hp !== this.lastHealth || max !== this.lastMax) {
       this.lastHealth = hp;
       this.lastMax = max;
-      this.healthValue.textContent = String(hp);
+      this.healthValue.textContent = max > PLAYER_MAX_HEALTH ? `${hp} / ${max}` : String(hp);
+      this.healthValue.classList.toggle('raised', max > PLAYER_MAX_HEALTH);
       this.healthFill.style.transform = `scaleX(${Math.min(1, hp / max)})`;
       this.healthFill.classList.toggle('low', hp <= PLAYER_MAX_HEALTH * 0.3);
-      this.healthMax.textContent = `of ${max}`;
-      this.healthMax.classList.toggle('raised', max > PLAYER_MAX_HEALTH);
-    }
-    // Total speed in km/h, the way ski-and-boost games have always shown it.
-    const kmh = Math.round(Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z) * 3.6);
-    if (kmh !== this.lastSpeed) {
-      this.lastSpeed = kmh;
-      this.speedValue.textContent = String(kmh);
-      this.speedFill.style.transform = `scaleX(${Math.min(1, kmh / SPEED_BAR_KMH)})`;
-      this.speedFill.classList.toggle('fast', kmh > 100);
-    }
-    const top = Math.round(world.topSpeed * 3.6);
-    if (top !== this.lastTop) {
-      this.lastTop = top;
-      this.speedTop.textContent = `top ${top}`;
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
@@ -445,43 +348,24 @@ export class Hud {
       this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
       this.energyFill.classList.toggle('low', energy < 15);
     }
-
-    // --- weapons ---
-    if (p.weapon !== this.lastWeapon) {
-      this.lastWeapon = p.weapon;
-      this.weaponRows.forEach((row, i) => row.classList.toggle('active', i === p.weapon));
+    // All of your speed, the way it has always counted here.
+    const speed = Math.round(Math.min(1, Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z) / SPEED_FULL) * 200);
+    if (speed !== this.lastSpeed) {
+      this.lastSpeed = speed;
+      this.speedFill.style.transform = `scaleY(${speed / 200})`;
+      this.speedFill.classList.toggle('fast', speed > 56);
     }
-    const def = world.weapons[p.weapon];
-    const showCooldown = p.weapon !== W_ORB && (p.refireTime > 0 || p.weaponState !== WS_READY);
-    this.cooldown.classList.toggle('show', showCooldown);
-    if (showCooldown) {
-      const k = 1 - Math.min(1, Math.max(0, p.refireTime) / def.refire);
-      this.cooldownFill.style.transform = `scaleX(${k})`;
+
+    // --- the blast orb's cooldown, under the crosshair ---
+    const wait = p.refire[W_ROCKET];
+    this.cooldown.classList.toggle('show', wait > 0);
+    if (wait > 0) {
+      const def = world.weapons[W_ROCKET];
+      this.cooldownFill.style.transform = `scaleX(${1 - Math.min(1, wait / def.refire)})`;
       this.cooldown.style.setProperty('--wcolor', cssColor(def.color));
     }
 
-    // --- stats (a few times a second is plenty) ---
-    this.statTimer -= dt;
-    if (this.statTimer <= 0) {
-      this.statTimer = 0.2;
-      let kills = 0;
-      let dmg = 0;
-      for (let i = 0; i < WEAPON_COUNT; i++) {
-        const s = world.stats[i];
-        const cells = this.statCells[i];
-        cells[0].textContent = String(s.hits);
-        cells[1].textContent = String(s.shots);
-        cells[2].textContent = s.shots > 0 ? `${Math.round((s.hits / s.shots) * 100)}%` : '-';
-        cells[3].textContent = String(s.kills);
-        kills += s.kills;
-        dmg += s.damage;
-      }
-      const deaths = world.deaths;
-      this.statTotals.textContent =
-        `${kills} ${kills === 1 ? 'kill' : 'kills'}  ·  ${dmg} damage` + (deaths > 0 ? `  ·  ${deaths} ${deaths === 1 ? 'death' : 'deaths'}` : '');
-    }
-
-    if (world.mode === 'royale') this.updateRoyale(dt, world, yaw);
+    if (world.mode === 'royale') this.updateRoyale(dt, world);
 
     // --- where the last few hits came from ---
     for (const a of this.hurtArcs) {
@@ -545,7 +429,7 @@ export class Hud {
 
   // --- battle royale -------------------------------------------------------------------
 
-  private updateRoyale(dt: number, world: World, yaw: number): void {
+  private updateRoyale(dt: number, world: World): void {
     const p = world.player;
     const alive = world.standing;
     if (alive !== this.lastAlive) {
@@ -556,6 +440,11 @@ export class Hud {
       this.lastLives = p.lives;
       this.lifePips.forEach((pip, i) => pip.classList.toggle('on', i < p.lives));
     }
+    // Fewer can be held as the match goes on: the places that are gone, go.
+    if (world.lifeCap !== this.lastCap) {
+      this.lastCap = world.lifeCap;
+      this.lifePips.forEach((pip, i) => pip.classList.toggle('gone', i >= world.lifeCap));
+    }
 
     // What the edge is doing, and where you are in relation to it. A few times a second is plenty.
     this.zoneTimer -= dt;
@@ -564,26 +453,20 @@ export class Hud {
       const z = world.zone;
       const r = Math.hypot(p.origin.x, p.origin.z);
       const edge = z.radius - r;
-      /** How far outside the ground that will be left after the edge's next move. */
-      const outside = r - z.to;
-      const left = z.timeLeft / Math.max(world.zonePace, 0.01);
+      const left = (ZONE_GRACE - z.elapsed) / Math.max(world.zonePace, 0.01);
       let text: string;
       let alarm = false;
       if (world.over) text = 'Match over';
       else if (!p.alive) text = 'Out — watching the rest';
       else if (z.done) text = 'No ground left';
-      else if (edge > 1500) text = z.shrinking ? 'The desert is falling away' : `The collapse begins in ${clock(left)}`;
+      else if (!z.moving) text = `The collapse begins in ${clock(left)}`;
+      else if (edge > 1500) text = 'The desert is falling away';
       else if (edge < 0) {
         text = 'Over the edge — get back in';
         alarm = true;
       } else {
-        text = z.shrinking ? `Collapsing  ${clock(left)}` : `Edge holds  ${clock(left)}`;
-        text += `   ·   edge ${Math.round(edge / 5) * 5} m`;
-        if (outside > 0) {
-          text += `   ·   safe ground ${Math.max(5, Math.round(outside / 5) * 5)} m in`;
-          alarm = z.shrinking || left < 10;
-        }
-        if (edge < 40) alarm = true;
+        text = `The edge is closing  ·  ${Math.round(edge / 5) * 5} m away`;
+        alarm = edge < 60;
       }
       if (text !== this.lastZone) {
         this.lastZone = text;
@@ -591,86 +474,5 @@ export class Hud {
       }
       this.zoneLine.classList.toggle('alarm', alarm);
     }
-
-    this.mapTimer -= dt;
-    if (this.mapTimer <= 0) {
-      this.mapTimer = 0.1;
-      this.drawMap(world, yaw);
-    }
-  }
-
-  /** The arena from above, north (-z) up: what ground is left, where the edge will stop next, the bots, and you. */
-  private drawMap(world: World, yaw: number): void {
-    const ctx = this.mapCtx;
-    if (!ctx) return;
-    const size = this.map.width;
-    const px = size / MAP_SIZE;
-    const p = world.player;
-    const z = world.zone;
-    const r = Math.hypot(p.origin.x, p.origin.z);
-    // Close in as the ground shrinks, but never so far that you are off the map.
-    const want = Math.min(MAP_REACH, Math.max(70, Math.max(z.radius, r) * 1.12));
-    this.mapReach += (want - this.mapReach) * 0.25;
-    const c = size / 2;
-    const k = (c - 3 * px) / this.mapReach;
-
-    ctx.clearRect(0, 0, size, size);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(c, c, c - px, 0, TAU);
-    ctx.clip();
-    // What has gone...
-    ctx.fillStyle = 'rgba(12, 9, 24, 0.78)';
-    ctx.fillRect(0, 0, size, size);
-    // ...and what is left.
-    ctx.beginPath();
-    ctx.arc(c, c, Math.min(z.radius, 3000) * k, 0, TAU);
-    ctx.fillStyle = 'rgba(214, 176, 130, 0.45)';
-    ctx.fill();
-    if (z.to < z.radius && z.to > 0) {
-      ctx.setLineDash([4 * px, 3 * px]);
-      ctx.strokeStyle = 'rgba(130, 215, 255, 0.95)';
-      ctx.lineWidth = 1.25 * px;
-      ctx.beginPath();
-      ctx.arc(c, c, z.to * k, 0, TAU);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    if (z.radius < 3000) {
-      ctx.strokeStyle = '#ff7a2a';
-      ctx.lineWidth = 2 * px;
-      ctx.beginPath();
-      ctx.arc(c, c, z.radius * k, 0, TAU);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#ff3d78';
-    for (const t of world.targets) {
-      if (!t.body || !t.alive) continue;
-      ctx.beginPath();
-      ctx.arc(c + t.pos.x * k, c + t.pos.z * k, 2.6 * px, 0, TAU);
-      ctx.fill();
-    }
-    if (p.alive) {
-      ctx.translate(c + p.origin.x * k, c + p.origin.z * k);
-      // Yaw 0 looks down -z, which is up the map, and turns anticlockwise seen from above.
-      ctx.rotate(-yaw);
-      ctx.beginPath();
-      ctx.moveTo(0, -6 * px);
-      ctx.lineTo(4.4 * px, 5 * px);
-      ctx.lineTo(0, 2.6 * px);
-      ctx.lineTo(-4.4 * px, 5 * px);
-      ctx.closePath();
-      ctx.fillStyle = '#fff';
-      ctx.fill();
-      ctx.lineWidth = px;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.lineWidth = px;
-    ctx.beginPath();
-    ctx.arc(c, c, c - px, 0, TAU);
-    ctx.stroke();
   }
 }

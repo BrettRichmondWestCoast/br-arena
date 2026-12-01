@@ -1,7 +1,7 @@
 // All sound is synthesised with the Web Audio API: there are no audio files.
 // Each effect is a few oscillators and filtered noise bursts with envelopes.
 
-import { W_LASER, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
+import { W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 
 type Ctx = AudioContext;
@@ -241,14 +241,6 @@ export class Sfx {
       this.tone(o, 'square', 1250 * jitter, 300 * jitter, 0.085, 0.16);
       this.tone(o, 'sine', 620 * jitter, 180, 0.07, 0.22);
       this.burst(o, 'bandpass', 3200, 1400, 0.035, 0.14, 1.2);
-    } else if (weapon === W_LASER) {
-      this.tone(o, 'sawtooth', 2600, 170, 0.36, 0.26);
-      this.tone(o, 'sine', 3400, 420, 0.2, 0.16);
-      this.tone(o, 'sine', 190, 46, 0.26, 0.6);
-      this.burst(o, 'highpass', 5000, 2000, 0.05, 0.32);
-      // A soft slap-back makes it sound like a big, distant report.
-      this.tone(o, 'sawtooth', 1500, 140, 0.26, 0.09, 0.11);
-      this.tone(o, 'sawtooth', 1000, 120, 0.24, 0.045, 0.23);
     }
   }
 
@@ -265,20 +257,7 @@ export class Sfx {
       if (!o) return;
       this.burst(o, 'bandpass', 2200, 700, 0.09, 0.45, 1.5);
       this.tone(o, 'sine', 520, 140, 0.09, 0.3);
-    } else {
-      const o = this.out(at, 7);
-      if (!o) return;
-      this.burst(o, 'highpass', 3600, 1200, 0.14, 0.6);
-      this.tone(o, 'sawtooth', 1500, 240, 0.16, 0.3);
-      this.tone(o, 'sine', 150, 60, 0.18, 0.5);
     }
-  }
-
-  weaponSwitch(): void {
-    const o = this.out();
-    if (!o) return;
-    this.burst(o, 'bandpass', 2200, 1800, 0.04, 1.3, 3);
-    this.burst(o, 'bandpass', 3400, 2600, 0.045, 1.1, 3, 0.05);
   }
 
   // --- feedback ----------------------------------------------------------------------

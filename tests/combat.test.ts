@@ -3,7 +3,7 @@ import { GLIDE_HOVER, PLAYER_MAX_HEALTH, TICK_RATE } from '../src/sim/constants'
 import type { MapData } from '../src/sim/mapdef';
 import type { TargetDef } from '../src/sim/targets';
 import { Heightfield } from '../src/sim/terrain';
-import { type UserCmd, W_LASER, W_ORB, W_ROCKET, emptyCmd } from '../src/sim/types';
+import { type UserCmd, W_ORB, W_ROCKET, emptyCmd } from '../src/sim/types';
 import { vec3 } from '../src/sim/vec';
 import { WEAPONS } from '../src/sim/weapons';
 import { World } from '../src/sim/world';
@@ -45,10 +45,9 @@ describe('weapons', () => {
     for (const def of WEAPONS) {
       const w = new World(testMap());
       const cmd = emptyCmd();
-      cmd.weapon = def.id;
       cmd.pitch = 0.5; // into the sky
-      run(w, cmd, TICK_RATE); // let the switch finish
-      cmd.attack = true;
+      if (def.id === W_ROCKET) cmd.attack = true;
+      else cmd.pulse = true;
       const seconds = 6;
       run(w, cmd, TICK_RATE * seconds);
       const shots = w.stats[def.id].shots;
@@ -58,21 +57,58 @@ describe('weapons', () => {
     }
   });
 
-  it('shares the cooldown across a weapon switch', () => {
+  it('has both weapons to hand at once, each on its own button and its own cooldown', () => {
     const w = new World(testMap());
     const cmd = emptyCmd();
     cmd.pitch = 0.5;
-    cmd.weapon = W_LASER;
+    // Neither button, nothing fired.
     run(w, cmd, TICK_RATE);
+    expect(w.stats[W_ROCKET].shots + w.stats[W_ORB].shots).toBe(0);
+    // The right button alone is the repeater alone.
+    cmd.pulse = true;
+    run(w, cmd, TICK_RATE);
+    expect(w.stats[W_ROCKET].shots).toBe(0);
+    expect(w.stats[W_ORB].shots).toBeGreaterThanOrEqual(10);
+    // Both held: the blast fires at its own rate without holding the repeater up.
+    w.resetStats();
     cmd.attack = true;
-    run(w, cmd, 2);
-    expect(w.stats[W_LASER].shots).toBe(1);
-    // Switch straight to the repeater: it must wait out the lance's cooldown.
-    cmd.weapon = W_ORB;
-    run(w, cmd, Math.round(TICK_RATE * 1.0));
-    expect(w.stats[W_ORB].shots).toBe(0);
-    run(w, cmd, Math.round(TICK_RATE * 1.0));
-    expect(w.stats[W_ORB].shots).toBeGreaterThan(2);
+    run(w, cmd, TICK_RATE * 3);
+    expect(w.stats[W_ROCKET].shots).toBeGreaterThanOrEqual(3);
+    expect(w.stats[W_ROCKET].shots).toBeLessThanOrEqual(4);
+    expect(w.stats[W_ORB].shots).toBeGreaterThanOrEqual(29);
+  });
+
+  it('lobs the blast orb in an arc, and sends the repeater dead straight', () => {
+    const w = new World(testMap());
+    const cmd = emptyCmd();
+    cmd.pitch = 0.3;
+    cmd.attack = true;
+    cmd.pulse = true;
+    run(w, cmd, 1);
+    cmd.attack = false;
+    cmd.pulse = false;
+    run(w, cmd, TICK_RATE / 2);
+    const blast = w.projectiles.find((p) => p.active && p.weapon === W_ROCKET)!;
+    const pulse = w.projectiles.find((p) => p.active && p.weapon === W_ORB)!;
+    const drop = WEAPONS[W_ROCKET].drop;
+    expect(drop).toBeGreaterThan(0);
+    // After a time t the orb is half of drop x t squared below the line it was fired along.
+    const below = (blast.pos.z - blast.from.z) * -Math.tan(0.3) + blast.from.y - blast.pos.y;
+    expect(below).toBeCloseTo(0.5 * drop * blast.age * blast.age, 0);
+    expect((pulse.pos.z - pulse.from.z) * -Math.tan(0.3) + pulse.from.y - pulse.pos.y).toBeCloseTo(0, 6);
+    // Fired level over flat ground it comes down long before it would have run out of time.
+    const flat = new World(testMap());
+    const level = emptyCmd();
+    level.attack = true;
+    run(flat, level, 1);
+    level.attack = false;
+    let landed = -1;
+    run(flat, level, TICK_RATE * 2, () => {
+      const hit = flat.events.find((e) => e.type === 'impact');
+      if (hit && hit.type === 'impact' && landed < 0) landed = -hit.pos.z;
+    });
+    expect(landed).toBeGreaterThan(40);
+    expect(landed).toBeLessThan(WEAPONS[W_ROCKET].speed * Math.sqrt((2 * GLIDE_HOVER) / drop) * 1.1);
   });
 
   it('keeps its own copy of the weapon numbers', () => {
@@ -86,24 +122,22 @@ describe('weapons', () => {
     expect(WEAPONS[W_ROCKET].refire).not.toBe(0.25);
   });
 
-  it('kills a target with a direct lance hit, counts the accuracy, and the target comes back', () => {
-    const w = new World(testMap([{ kind: 'sentry', radius: 0.5, health: 100, pos: vec3(0, GLIDE_HOVER, -60), bob: 0 }]));
+  it('kills a target with a direct hit, counts the accuracy, and the target comes back', () => {
+    const w = new World(testMap([{ kind: 'sentry', radius: 0.5, health: 20, pos: vec3(0, GLIDE_HOVER, -40), bob: 0 }]));
     const cmd = emptyCmd();
-    cmd.weapon = W_LASER;
-    run(w, cmd, TICK_RATE);
-    cmd.attack = true;
+    cmd.pulse = true;
     run(w, cmd, 1);
-    cmd.attack = false;
+    cmd.pulse = false;
     run(w, cmd, TICK_RATE);
-    expect(w.stats[W_LASER].shots).toBe(1);
-    expect(w.stats[W_LASER].hits).toBe(1);
-    expect(w.stats[W_LASER].kills).toBe(1);
+    expect(w.stats[W_ORB].shots).toBe(1);
+    expect(w.stats[W_ORB].hits).toBe(1);
+    expect(w.stats[W_ORB].kills).toBe(1);
     expect(w.targets[0].alive).toBe(false);
     const hit = w.events.find((e) => e.type === 'hit');
     expect(hit && hit.type === 'hit' && hit.killed).toBe(true);
     run(w, cmd, TICK_RATE * 3);
     expect(w.targets[0].alive).toBe(true);
-    expect(w.targets[0].health).toBe(100);
+    expect(w.targets[0].health).toBe(20);
   });
 
   it('splashes targets near a blast, less with distance, and not through a ridge', () => {
@@ -148,9 +182,7 @@ describe('weapons', () => {
     }
     const w = new World(testMap([{ kind: 'floater', radius: 0.65, health: 100000, speed: 14, path }]));
     const cmd = emptyCmd();
-    cmd.weapon = W_ORB;
-    run(w, cmd, TICK_RATE);
-    cmd.attack = true;
+    cmd.pulse = true;
     const speed = w.weapons[W_ORB].speed;
     const aim = (lead: boolean): void => {
       const t = w.targets[0];

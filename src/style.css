@@ -184,47 +184,33 @@ body {
   transform-origin: left center;
 }
 
-/* vitals */
+/* vitals: two stacked bars along the bottom, half the width of the screen */
 .vitals {
   position: absolute;
-  left: calc(22px + env(safe-area-inset-left, 0px));
+  left: 25%;
+  width: 50%;
   bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   display: flex;
-  gap: 22px;
-  padding: 12px 16px 13px;
+  flex-direction: column;
+  gap: 6px;
 }
-.vital {
-  display: grid;
-  grid-template-columns: auto auto;
-  align-items: baseline;
-  column-gap: 10px;
-  min-width: 128px;
-}
-.vital .label {
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: var(--dim);
-}
-.vital .value {
-  font-size: 30px;
-  font-weight: 650;
-  line-height: 1;
-  justify-self: end;
-}
-.vital .bar {
-  grid-column: 1 / -1;
+.meter {
   position: relative;
-  height: 5px;
-  margin-top: 8px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 3px;
+}
+.meter .bar {
+  height: 9px;
+  background: rgba(8, 9, 14, 0.55);
+  border: 1px solid var(--panel-edge);
+  border-radius: 5px;
   overflow: hidden;
+}
+.meter:first-child .bar {
+  height: 13px;
 }
 .bar-fill {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  border-radius: 3px;
 }
 .health-fill {
   background: #6fe47c;
@@ -238,109 +224,52 @@ body {
 .energy-fill.low {
   background: #ff9a3d;
 }
-.speed-fill {
-  background: #c9d2df;
-  transform: scaleX(0);
+/* the figure, small, off the right-hand end of its bar */
+.meter-text {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
 }
-.speed-fill.fast {
-  background: linear-gradient(90deg, #ffd24a, #ff7a2a);
+.meter-value {
+  font-size: 13px;
+  font-weight: 650;
 }
-.vital .sub {
-  grid-column: 1 / -1;
-  margin-top: 5px;
-  font-size: 10.5px;
-  color: var(--dim);
-  letter-spacing: 0.06em;
-}
-/* maximum health, while it is above the usual */
-.vital .sub.raised {
+.meter-value.raised {
   color: #ffd76a;
 }
+.meter-label {
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
 
-/* weapons */
-.weapons {
+/* speed: a column up the right-hand side that fills from the bottom */
+.speed {
   position: absolute;
   right: calc(22px + env(safe-area-inset-right, 0px));
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: flex-end;
-}
-.weapon {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px 6px 8px;
-  background: var(--panel);
+  top: 30%;
+  bottom: 30%;
+  width: 7px;
+  background: rgba(8, 9, 14, 0.55);
   border: 1px solid var(--panel-edge);
-  border-radius: 6px;
-  color: var(--dim);
-  opacity: 0.72;
-  transition:
-    opacity 0.1s,
-    transform 0.1s;
+  border-radius: 4px;
+  overflow: hidden;
 }
-.weapon.active {
-  opacity: 1;
-  color: var(--text);
-  border-color: var(--wcolor);
-  box-shadow: inset 3px 0 0 var(--wcolor);
-  transform: translateX(-6px);
-}
-.weapon-key {
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  font: 600 11px var(--mono-font);
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 3px;
-}
-.weapon-icon {
-  width: 22px;
-  height: 22px;
-  color: var(--wcolor);
-}
-.weapon-icon svg {
+.speed-fill {
   width: 100%;
   height: 100%;
-  display: block;
+  transform-origin: center bottom;
+  transform: scaleY(0);
+  background: #c9d2df;
 }
-.weapon-name {
-  font-size: 12.5px;
-  letter-spacing: 0.03em;
-  min-width: 108px;
-}
-
-/* stats */
-.stats {
-  position: absolute;
-  left: calc(22px + env(safe-area-inset-left, 0px));
-  top: calc(22px + env(safe-area-inset-top, 0px));
-  padding: 10px 14px;
-  font: 12px var(--mono-font);
-}
-.stat-row {
-  display: grid;
-  grid-template-columns: 52px 40px 50px 44px 44px;
-  justify-items: end;
-  line-height: 1.6;
-}
-.stat-row span:first-child {
-  justify-self: start;
-  font-weight: 700;
-}
-.stat-head {
-  color: var(--dim);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-}
-.stat-total {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--panel-edge);
-  color: var(--dim);
+.speed-fill.fast {
+  background: linear-gradient(0deg, #ffd24a, #ff7a2a);
 }
 
 .fps {
@@ -437,6 +366,9 @@ body {
   border: 1.5px solid rgba(255, 255, 255, 0.4);
   box-sizing: border-box;
 }
+.lives i.gone {
+  display: none;
+}
 .lives i.on {
   border-color: #7dff8a;
   background: #7dff8a;
@@ -458,17 +390,10 @@ body {
   }
 }
 
-.minimap {
-  position: absolute;
-  right: calc(22px + env(safe-area-inset-right, 0px));
-  top: calc(46px + env(safe-area-inset-top, 0px));
-  width: 150px;
-  height: 150px;
-}
 .feed {
   position: absolute;
   right: calc(22px + env(safe-area-inset-right, 0px));
-  top: calc(206px + env(safe-area-inset-top, 0px));
+  top: calc(46px + env(safe-area-inset-top, 0px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -541,8 +466,7 @@ body {
 /* Out of the match and watching: nothing to aim, nothing to fire. */
 .hud.spectating .crosshair,
 .hud.spectating .cooldown,
-.hud.spectating .hitmarker,
-.hud.spectating .weapons {
+.hud.spectating .hitmarker {
   display: none;
 }
 

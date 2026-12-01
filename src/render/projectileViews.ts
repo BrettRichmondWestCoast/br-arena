@@ -11,7 +11,7 @@
 // the same shapes in red.
 
 import * as THREE from 'three';
-import { W_LASER, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
+import { W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
 import type { Projectile, World } from '../sim/world';
 import type { Effects } from './effects';
 
@@ -65,20 +65,6 @@ const LOOKS: Record<number, Look> = {
     blend: 16,
     wake: 0.9,
     tail: 0,
-  },
-  [W_LASER]: {
-    halo: [1.0, 0.24, 0.92],
-    haloAlpha: 0.95,
-    haloSize: 2.2,
-    haloMin: 0.014,
-    core: [1.0, 0.92, 1.0],
-    coreSize: 0.85,
-    coreMin: 0.006,
-    light: [1.4, 0.36, 1.25],
-    lightRadius: 9,
-    blend: 30,
-    wake: 1.6,
-    tail: 0.05,
   },
 };
 
@@ -386,8 +372,7 @@ export class ProjectileViews {
         v.ty += (dy / d) * spacing;
         v.tz += (dz / d) * spacing;
         if (v.weapon === W_ROCKET) fx.blastTrail(v.tx, v.ty, v.tz, v.hostile);
-        else if (v.weapon === W_ORB) fx.orbTrail(v.tx, v.ty, v.tz, v.hostile);
-        else fx.lanceTrail(v.tx, v.ty, v.tz, v.hostile);
+        else fx.orbTrail(v.tx, v.ty, v.tz, v.hostile);
         dx = vx - v.tx;
         dy = vy - v.ty;
         dz = vz - v.tz;

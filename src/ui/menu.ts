@@ -17,7 +17,6 @@ export interface MenuCallbacks {
   onPlay(): void;
   /** A setting changed; apply it live. */
   onChange(): void;
-  onResetStats(): void;
   onRespawn(): void;
   /** Start again from scratch in the chosen mode, and play. */
   onNewMatch(): void;
@@ -30,10 +29,8 @@ const CONTROLS: [string, string][] = [
   ['Mouse', 'Look'],
   ['Space', 'Ski — hold to slide with no friction'],
   ['Shift / E', 'Boost — burns energy to climb and fly'],
-  ['Left click', 'Fire'],
-  ['Right click / Z', 'Zoom'],
-  ['1  2  3', 'Blast / Pulse / Lance'],
-  ['Wheel / Q', 'Cycle / last weapon'],
+  ['Left click', 'Blast Orb'],
+  ['Right click', 'Pulse Repeater — hold'],
   ['K', 'Respawn (deathmatch)'],
   ['Enter', 'New match, once a battle royale is over'],
   ['Esc', 'Menu'],
@@ -53,10 +50,10 @@ const TIPS: string[] = [
   'Boost as you start up the next rise, not at the bottom: it keeps the speed you built instead of spending it on the climb.',
   'Landing is where speed is won or lost. Come down on a slope that falls away in the direction you are travelling and you keep it all; land flat or into a rise and you lose what was aimed at the ground.',
   'Shots carry half of your own velocity, so lead less when chasing and more when crossing. The blast orb also throws you: fire at your feet to jump, at a price in health, which comes back only slowly.',
-  'Every weapon hits hardest up close. The lance keeps its full punch furthest, then the blast orb, then the repeater. Hurting other players raises your maximum health a little; getting hurt takes that back.',
+  'Both weapons are always to hand, one on each mouse button, and you can fire them together. Both hit hardest up close, the blast orb out to further than the repeater. Hurting other players raises your maximum health a little; getting hurt takes that back.',
   'The pink orbs are bots, and they shoot back: the nearest three come after you. Their shots are red, and a red arc by the crosshair shows where a hit came from. They aim at where you will be if you carry on as you are, so do not. The Tuning tab sets how good they are, or turns them off.',
   'The pillars of light mark the centre and the rim. The wall is a ramp: ski up it to turn round.',
-  'In a battle royale, watch the map: orange is the edge, the dashed ring is where it will stop next. You can fly out over the drop for as long as your booster lasts, and a blast can knock someone else into it.',
+  'In a battle royale the edge never stops closing in, and the number of spare lives you can hold drops as it does: three, then two, then one. An orb\'s brightness is its health: go for the dim ones. You can fly out over the drop for as long as your booster lasts, and a blast can knock someone else into it.',
 ];
 
 const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';
@@ -157,7 +154,6 @@ export class Menu {
     const percent = (v: number): string => `${Math.round(v * 100)}%`;
     numeric('Mouse sensitivity', 'sensitivity', (v) => v.toFixed(2));
     numeric('Field of view', 'fov', (v) => `${v}`);
-    numeric('Zoom field of view', 'zoomFov', (v) => `${v}`);
     numeric('Volume', 'volume', percent);
     numeric('Resolution', 'renderScale', percent);
     this.toggle(form, 'Auto resolution (hold frame rate)', 'autoScale');
@@ -169,14 +165,11 @@ export class Menu {
       ['circle', 'Circle'],
     ]);
     this.color(form, 'Crosshair colour', 'crosshairColor');
-    this.toggle(form, 'Weapon bob', 'viewBob');
-    this.toggle(form, 'Invert mouse Y', 'invertY');
+        this.toggle(form, 'Invert mouse Y', 'invertY');
     this.toggle(form, 'Show FPS', 'showFps');
     settingsPanel.append(form);
 
     this.sessionButtons = el('div', 'menu-buttons');
-    const reset = el('button', 'ghost session-only', 'Reset stats');
-    reset.addEventListener('click', () => this.cb.onResetStats());
     const respawn = el('button', 'ghost session-only deathmatch-only', 'Respawn');
     respawn.addEventListener('click', () => this.cb.onRespawn());
     const again = el('button', 'ghost session-only', 'New match');
@@ -199,7 +192,7 @@ export class Menu {
       this.refresh();
       this.changed();
     });
-    this.sessionButtons.append(again, respawn, reset, defaults);
+    this.sessionButtons.append(again, respawn, defaults);
     if (document.fullscreenEnabled) {
       const full = el('button', 'ghost', 'Fullscreen');
       full.addEventListener('click', () => {
@@ -337,17 +330,13 @@ export class Menu {
       ['Orb speed', 'blastSpeed', units],
       ['Time between shots', 'blastRefire', secs],
       ['Splash radius', 'blastSplash', one],
+      ['Arc (how fast it falls)', 'blastDrop', units],
       ['Full damage out to', 'blastRange', metres],
     ]);
     group('Pulse Repeater', [
       ['Orb speed', 'pulseSpeed', units],
       ['Time between shots', 'pulseRefire', secs],
       ['Full damage out to', 'pulseRange', metres],
-    ]);
-    group('Light Lance', [
-      ['Bolt speed', 'lanceSpeed', units],
-      ['Time between shots', 'lanceRefire', secs],
-      ['Full damage out to', 'lanceRange', metres],
     ]);
     group('Health', [
       ['Regained per second', 'healthRegen', (v) => v.toFixed(2)],
@@ -412,7 +401,7 @@ export class Menu {
   private toggle(
     form: HTMLElement,
     label: string,
-    key: 'viewBob' | 'invertY' | 'showFps' | 'botsShoot' | 'autoScale' | 'antialias',
+    key: 'invertY' | 'showFps' | 'botsShoot' | 'autoScale' | 'antialias',
     first = false,
   ): void {
     const control = this.row(form, label, first);

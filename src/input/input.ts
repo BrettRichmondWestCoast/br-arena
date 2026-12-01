@@ -4,7 +4,7 @@
 // simulation tick) so the view never lags the hand; everything else is
 // sampled into a UserCmd each tick.
 
-import { type UserCmd, WEAPON_COUNT, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
+import type { UserCmd } from '../sim/types';
 import type { Settings } from '../ui/settings';
 
 const DEG = Math.PI / 180;
@@ -22,9 +22,6 @@ export type LockResult = 'ok' | 'unsupported' | 'blocked' | 'failed';
 export class Input {
   yaw = 0;
   pitch = 0;
-  weapon: WeaponId = W_ROCKET;
-  /** Multiplier applied to sensitivity (lowered while zoomed). */
-  lookScale = 1;
   /** True while the game should respond to input. */
   active = false;
   /** True if we hold a real pointer lock (false in fallback free-mouse mode). */
@@ -42,10 +39,8 @@ export class Input {
   private pressSeq = 0;
   private readonly pressedAt = new Map<string, number>();
   private fireHeld = false;
-  private zoomHeldFlag = false;
+  private pulseHeld = false;
   private attackBuffer = 0;
-  private lastWeapon: WeaponId = W_ORB;
-  private lastWheelSwitch = -1e9;
   private ignoreMovesUntil = 0;
   private firstMoveAfterLock = false;
   /** This browser reports pointer-lock failure through the request's promise. */
@@ -79,26 +74,6 @@ export class Input {
     document.addEventListener('contextmenu', (e) => {
       if (this.active) e.preventDefault();
     });
-    document.addEventListener(
-      'wheel',
-      (e) => {
-        if (!this.active) return;
-        e.preventDefault();
-        // Holding Shift (boost) turns the wheel into a horizontal scroll.
-        const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
-        if (delta === 0) return;
-        // One weapon per notch. Notches arrive as anything from a single
-        // 100px event to a 4px one, and trackpads send long streams of tiny
-        // deltas, so rate-limit rather than count pixels.
-        const pixels = Math.abs(delta) * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
-        const gap = pixels < 15 ? 220 : 70;
-        if (e.timeStamp - this.lastWheelSwitch < gap) return;
-        this.lastWheelSwitch = e.timeStamp;
-        this.cycleWeapon(delta > 0 ? 1 : -1);
-      },
-      { passive: false },
-    );
-
     document.addEventListener('keydown', (e) => this.onKey(e, true));
     document.addEventListener('keyup', (e) => this.onKey(e, false));
     window.addEventListener('blur', () => this.releaseAll());
@@ -153,12 +128,8 @@ export class Input {
     this.down.clear();
     this.pressedAt.clear();
     this.fireHeld = false;
-    this.zoomHeldFlag = false;
+    this.pulseHeld = false;
     this.attackBuffer = 0;
-  }
-
-  get zoomHeld(): boolean {
-    return this.zoomHeldFlag || this.down.has('KeyZ');
   }
 
   /** Called when a shot actually fires, so a buffered press isn't used twice. */
@@ -171,16 +142,6 @@ export class Input {
     this.pitch = pitch;
   }
 
-  selectWeapon(w: WeaponId): void {
-    if (w === this.weapon) return;
-    this.lastWeapon = this.weapon;
-    this.weapon = w;
-  }
-
-  private cycleWeapon(dir: number): void {
-    this.selectWeapon((((this.weapon + dir) % WEAPON_COUNT) + WEAPON_COUNT) % WEAPON_COUNT as WeaponId);
-  }
-
   /** Sample the current input state into a command for one simulation tick. */
   buildCmd(cmd: UserCmd, dt: number): void {
     cmd.forward = this.axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown');
@@ -188,7 +149,7 @@ export class Input {
     cmd.ski = this.down.has('Space');
     cmd.boost = this.down.has('ShiftLeft') || this.down.has('ShiftRight') || this.down.has('KeyE');
     cmd.attack = this.fireHeld || this.attackBuffer > 0;
-    cmd.weapon = this.weapon;
+    cmd.pulse = this.pulseHeld;
     cmd.yaw = this.yaw;
     cmd.pitch = this.pitch;
     if (this.attackBuffer > 0) this.attackBuffer -= dt;
@@ -218,7 +179,7 @@ export class Input {
       this.firstMoveAfterLock = false;
       if (Math.abs(dx) + Math.abs(dy) > 300) return;
     }
-    const s = this.settings.sensitivity * M_YAW * DEG * this.lookScale;
+    const s = this.settings.sensitivity * M_YAW * DEG;
     this.yaw -= dx * s;
     this.pitch -= dy * s * (this.settings.invertY ? -1 : 1);
     if (this.pitch > PITCH_LIMIT) this.pitch = PITCH_LIMIT;
@@ -231,7 +192,7 @@ export class Input {
     if (!this.active) {
       if (!isDown) {
         this.fireHeld = false;
-        this.zoomHeldFlag = false;
+        this.pulseHeld = false;
       }
       return;
     }
@@ -239,7 +200,7 @@ export class Input {
       this.fireHeld = isDown;
       if (isDown) this.attackBuffer = ATTACK_BUFFER;
     } else if (e.button === 2) {
-      this.zoomHeldFlag = isDown;
+      this.pulseHeld = isDown;
     }
     e.preventDefault();
   }
@@ -267,18 +228,6 @@ export class Input {
     this.pressedAt.set(e.code, ++this.pressSeq);
 
     switch (e.code) {
-      case 'Digit1':
-        this.selectWeapon(0);
-        break;
-      case 'Digit2':
-        this.selectWeapon(1);
-        break;
-      case 'Digit3':
-        this.selectWeapon(2);
-        break;
-      case 'KeyQ':
-        this.selectWeapon(this.lastWeapon);
-        break;
       case 'KeyK':
         this.onAction?.('respawn');
         break;

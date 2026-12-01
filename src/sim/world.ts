@@ -26,8 +26,6 @@ import {
   SELF_DAMAGE_SCALE,
   TICK_DT,
   TUNING_GLIDE,
-  WEAPON_DROP_TIME,
-  WEAPON_RAISE_TIME,
 } from './constants';
 import { type GlideEnv, glideMove, placeOnTerrain } from './glide';
 import type { MapData } from './mapdef';
@@ -42,10 +40,6 @@ import {
   type PlayerState,
   type UserCmd,
   WEAPON_COUNT,
-  WS_DROPPING,
-  WS_RAISING,
-  WS_READY,
-  W_LASER,
   W_ORB,
   W_ROCKET,
   type WeaponId,
@@ -107,8 +101,6 @@ const SPAWN_GRACE = 2.5;
 /** Aim error (standard deviation, radians) of a perfect shot and of a hopeless one. */
 const BOT_ERROR_BEST = (0.6 * Math.PI) / 180;
 const BOT_ERROR_WORST = (7.5 * Math.PI) / 180;
-/** The lance's aim error as a fraction of the other weapons'. */
-const BOT_LANCE_CARE = 0.22;
 const BOT_BURST = 5;
 const BOT_BURST_SPACING = 0.13;
 /** A bot in a free-for-all keeps after whoever it has unless someone else is this much closer. */
@@ -147,6 +139,8 @@ export class World {
   over = false;
   /** Battle royale: where the player finished (1 for the winner), or 0 while they are still in it. */
   place = 0;
+  /** Battle royale: the most spare lives anyone may hold just now. It falls as the ground goes. */
+  lifeCap = ROYALE_MAX_LIVES;
 
   /** Movement tuning. Fields may be changed at any time. */
   readonly glide: GlideTuning = { ...TUNING_GLIDE };
@@ -202,11 +196,7 @@ export class World {
       skiing: false,
       outOfBounds: false,
       jolted: false,
-      weapon: W_ROCKET,
-      weaponState: WS_READY,
-      pendingWeapon: W_ROCKET,
-      switchTime: 0,
-      refireTime: 0,
+      refire: [0, 0],
       health: PLAYER_MAX_HEALTH,
       maxHealth: PLAYER_MAX_HEALTH,
       lastDamageTime: -100,
@@ -350,9 +340,16 @@ export class World {
     this.updateProjectiles(dt);
 
     if (royale && !this.over) {
-      const change = advanceZone(this.zone, dt * this.zonePace);
+      if (advanceZone(this.zone, dt * this.zonePace)) this.events.push({ type: 'zone' });
       this.terrain.collapseRadius = this.zone.radius;
-      if (change) this.events.push({ type: 'zone', shrinking: change === 'shrink', phase: this.zone.phase, to: this.zone.to });
+      // Fewer lives can be held as the match goes on: three, then two, then one.
+      const cap = Math.max(1, ROYALE_MAX_LIVES - Math.floor(this.zone.progress * ROYALE_MAX_LIVES));
+      if (cap < this.lifeCap) {
+        this.lifeCap = cap;
+        if (p.lives > cap) p.lives = cap;
+        for (const t of this.targets) if (t.lives > cap) t.lives = cap;
+        this.events.push({ type: 'lifeCap', cap });
+      }
     }
 
     const ctx = this.targetCtx;
@@ -390,53 +387,21 @@ export class World {
 
   // --- weapons -------------------------------------------------------------
 
+  /** Both weapons are always to hand, each with its own cooldown: the blast on one button, the repeater on the other. */
   private updateWeapon(cmd: UserCmd, dt: number): void {
-    const p = this.player;
-    if (p.refireTime > 0) p.refireTime -= dt;
-
-    // Switching runs alongside the refire cooldown rather than after it, so
-    // weapon combos feel immediate while the shared cooldown still stops a
-    // quick-switch from beating the slow weapons' fire rate.
-    if (p.weaponState === WS_READY) {
-      if (cmd.weapon !== p.weapon) {
-        p.weaponState = WS_DROPPING;
-        p.pendingWeapon = cmd.weapon;
-        p.switchTime = WEAPON_DROP_TIME;
-      }
-    } else if (p.weaponState === WS_DROPPING) {
-      p.pendingWeapon = cmd.weapon; // allowed to change your mind mid-drop
-      p.switchTime -= dt;
-      if (p.switchTime <= 0) {
-        if (p.weapon !== p.pendingWeapon) {
-          p.weapon = p.pendingWeapon;
-          this.events.push({ type: 'weaponSwitch', weapon: p.weapon });
-        }
-        p.weaponState = WS_RAISING;
-        p.switchTime += WEAPON_RAISE_TIME;
-      }
-    } else {
-      p.switchTime -= dt;
-      if (cmd.weapon !== p.weapon) {
-        p.weaponState = WS_DROPPING;
-        p.pendingWeapon = cmd.weapon;
-        p.switchTime = WEAPON_DROP_TIME;
-      } else if (p.switchTime <= 0) {
-        p.weaponState = WS_READY;
-        p.switchTime = 0;
+    const refire = this.player.refire;
+    for (let i = 0; i < WEAPON_COUNT; i++) {
+      if (refire[i] > 0) refire[i] -= dt;
+      if (!(i === W_ROCKET ? cmd.attack : cmd.pulse)) {
+        // No banking of unused time: only carry the remainder between
+        // consecutive shots so sustained fire holds its exact rate.
+        if (refire[i] < 0) refire[i] = 0;
+      } else if (refire[i] <= 0) {
+        const def = this.weapons[i];
+        this.fire(def, cmd);
+        refire[i] += def.refire;
       }
     }
-
-    if (p.weaponState !== WS_READY || !cmd.attack) {
-      // No banking of unused time: only carry the remainder between
-      // consecutive shots so sustained fire holds its exact rate.
-      if (p.refireTime < 0) p.refireTime = 0;
-      return;
-    }
-    if (p.refireTime > 0) return;
-
-    const def = this.weapons[p.weapon];
-    this.fire(def, cmd);
-    p.refireTime += def.refire;
   }
 
   private fire(def: WeaponDef, cmd: UserCmd): void {
@@ -627,13 +592,12 @@ export class World {
     const rng = this.rng;
     const dist = Math.hypot(px - t.pos.x, py - t.pos.y, pz - t.pos.z);
     const altitude = py - GLIDE_HOVER - this.terrain.height(px, pz);
-    // Blast up close at someone near the ground, where a miss still splashes;
-    // the lance at range; the repeater in between, and as a change of pace.
+    // Blast at someone near the ground, where a miss still splashes, and the
+    // more readily the closer they are; the repeater otherwise, in bursts.
     let weapon: WeaponId;
     if (t.burst > 0) weapon = W_ORB;
-    else if (dist < 100 && altitude < 5) weapon = rng.next() < 0.65 ? W_ROCKET : W_ORB;
-    else if (dist < 170) weapon = rng.next() < 0.3 && altitude < 5 ? W_ROCKET : W_ORB;
-    else weapon = rng.next() < 0.55 ? W_LASER : W_ORB;
+    else if (altitude < 5) weapon = rng.next() < (dist < 100 ? 0.65 : dist < 170 ? 0.4 : 0.25) ? W_ROCKET : W_ORB;
+    else weapon = rng.next() < 0.12 ? W_ROCKET : W_ORB;
     const def = this.weapons[weapon];
 
     // Where they will be when the shot arrives, if they carry on as they are.
@@ -646,6 +610,8 @@ export class World {
     if (aimAt.y < ground + GLIDE_HOVER) aimAt.y = ground + GLIDE_HOVER;
     // The blast is aimed at the ground under them rather than at them.
     if (weapon === W_ROCKET && aimAt.y - ground < 5) aimAt.y = ground + 0.3;
+    // ...and high enough to allow for how far the shot will fall on the way.
+    aimAt.y += 0.5 * def.drop * flight * flight;
 
     let dx = aimAt.x - t.pos.x;
     let dy = aimAt.y - t.pos.y;
@@ -655,12 +621,8 @@ export class World {
     dy /= dl;
     dz /= dl;
     // Miss by a little or a lot. The longer the shot takes to arrive, the
-    // more the guess about where they will be is worth doubting. The lance
-    // is the careful shot: it is aimed several times as well as the rest.
-    const sigma =
-      (BOT_ERROR_BEST + (BOT_ERROR_WORST - BOT_ERROR_BEST) * (1 - this.botAccuracy)) *
-      (1 + flight * 0.5) *
-      (weapon === W_LASER ? BOT_LANCE_CARE : 1);
+    // more the guess about where they will be is worth doubting.
+    const sigma = (BOT_ERROR_BEST + (BOT_ERROR_WORST - BOT_ERROR_BEST) * (1 - this.botAccuracy)) * (1 + flight * 0.5);
     const yaw = Math.atan2(-dx, -dz) + (rng.next() + rng.next() - 1) * sigma;
     const pitch = Math.asin(dy < -1 ? -1 : dy > 1 ? 1 : dy) + (rng.next() + rng.next() - 1) * sigma;
     angleVectors(yaw, pitch, botFwd);
@@ -673,7 +635,7 @@ export class World {
       t.burst--;
       t.nextShot = time + (t.burst > 0 ? BOT_BURST_SPACING : rng.range(1.3, 2.2));
     } else {
-      t.nextShot = time + (weapon === W_ROCKET ? rng.range(1.6, 2.6) : rng.range(2.2, 3.4));
+      t.nextShot = time + rng.range(1.6, 2.6);
     }
   }
 
@@ -716,6 +678,8 @@ export class World {
         continue;
       }
 
+      // Heavy shots fall as they go.
+      if (def.drop > 0) pr.vel.y -= def.drop * dt;
       vma(end, pos, pr.vel, dt);
       this.terrain.traceRay(tr, pos, end);
       let best = tr.fraction;
@@ -943,10 +907,10 @@ export class World {
   private awardLife(killer: number): void {
     if (killer === PLAYER) {
       const p = this.player;
-      if (p.alive && p.lives < ROYALE_MAX_LIVES) p.lives++;
+      if (p.alive && p.lives < this.lifeCap) p.lives++;
     } else if (killer >= 0) {
       const t = this.targets[killer];
-      if (!t.out && t.lives < ROYALE_MAX_LIVES) t.lives++;
+      if (!t.out && t.lives < this.lifeCap) t.lives++;
     }
   }
 
@@ -1048,14 +1012,15 @@ export class World {
 
   /**
    * How far from the centre the ground can be trusted: all of the play area
-   * in a deathmatch; in a battle royale, what will still be there after the
-   * edge's next move. Bots keep inside it, and it is where anyone reappears.
+   * in a deathmatch; in a battle royale, what will still be there for a while
+   * yet. Bots keep inside it, and it is where anyone reappears.
    */
   private safeRadius(): number {
     const limit = this.map.playRadius;
     if (this.mode !== 'royale') return limit;
-    const z = this.zone;
-    return Math.min(limit, Math.max(0, z.radius - 25), Math.max(z.to, z.radius * 0.5));
+    // The edge never stops coming: keep a margin that is worth a good few seconds of it.
+    const r = this.zone.radius;
+    return Math.min(limit, Math.max(0, r - 45), r * 0.82);
   }
 
   /**

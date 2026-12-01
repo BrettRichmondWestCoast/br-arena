@@ -5,7 +5,7 @@ import { type GlideBody, type GlideEnv, type GlideInput, glideMove, placeOnTerra
 import { buildDuneSea } from '../src/sim/maps/duneSea';
 import { Rng } from '../src/sim/rng';
 import { Heightfield } from '../src/sim/terrain';
-import { type GameEvent, W_LASER, W_ROCKET, emptyCmd } from '../src/sim/types';
+import { type GameEvent, W_ORB, W_ROCKET, emptyCmd } from '../src/sim/types';
 import { vec3 } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 
@@ -634,7 +634,7 @@ describe('dune sea', () => {
     expect(peak - ground).toBeGreaterThan(3);
   });
 
-  it('hits a distant sentry with the lance', () => {
+  it('hits a distant sentry with the repeater', () => {
     const w = new World(map);
     const p = w.player;
     const target = w.targets.find((t) => t.kind === 'sentry')!;
@@ -642,7 +642,6 @@ describe('dune sea', () => {
     p.origin.y += 60;
     p.onGround = false;
     const cmd = emptyCmd();
-    cmd.weapon = W_LASER;
     const aim = (): void => {
       const dx = target.pos.x - p.origin.x;
       const dy = target.pos.y - (p.origin.y + w.eyeHeight());
@@ -655,12 +654,14 @@ describe('dune sea', () => {
       aim();
       w.step(cmd);
     }
-    cmd.attack = true;
-    for (let i = 0; i < TICK_RATE && w.stats[W_LASER].hits === 0; i++) {
+    // (Shots that carry none of the shooter's own drift, so that this is a test of the line and nothing else.)
+    w.weapons[W_ORB].inherit = 0;
+    cmd.pulse = true;
+    for (let i = 0; i < TICK_RATE * 3 && w.stats[W_ORB].hits === 0; i++) {
       aim();
       w.step(cmd);
     }
-    expect(w.stats[W_LASER].hits).toBe(1);
+    expect(w.stats[W_ORB].hits).toBeGreaterThan(0);
   });
 
   it('keeps its bots on the sand, in the arena, and on the move', () => {
@@ -712,7 +713,7 @@ describe('dune sea', () => {
         cmd.ski = i % 500 < 440;
         cmd.boost = i % 300 > 180;
         cmd.attack = i % 40 < 20;
-        cmd.weapon = (Math.floor(i / 400) % 3) as 0 | 1 | 2;
+        cmd.pulse = Math.floor(i / 400) % 3 === 1;
         cmd.yaw = w.player.yaw + 0.004;
         cmd.pitch = Math.sin(i * 0.01) * 0.5;
         w.step(cmd);
@@ -743,7 +744,7 @@ describe('dune sea', () => {
           cmd.ski = rng.next() < 0.75;
           cmd.boost = rng.next() < 0.4;
           cmd.attack = rng.next() < 0.5;
-          cmd.weapon = rng.int(3) as 0 | 1 | 2;
+          cmd.pulse = rng.int(3) === 1;
           cmd.pitch = rng.next() < 0.3 ? -1.4 : (rng.next() - 0.5) * 1.2;
           yawRate = (rng.next() - 0.5) * 3;
         }

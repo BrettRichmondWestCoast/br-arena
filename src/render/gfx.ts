@@ -16,8 +16,6 @@ export class Gfx {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
-  readonly vmScene = new THREE.Scene();
-  readonly vmCamera: THREE.PerspectiveCamera;
   width = 0;
   height = 0;
   /** Set once the ground exists: it is then drawn depth-only first (see render). */
@@ -40,9 +38,6 @@ export class Gfx {
     this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 600);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
-
-    this.vmCamera = new THREE.PerspectiveCamera(58, 1, 0.01, 10);
-    this.vmScene.add(this.vmCamera);
   }
 
   /** Match the canvas to the window. Returns false if nothing needed to change. */
@@ -64,8 +59,6 @@ export class Gfx {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.vmCamera.aspect = w / h;
-    this.vmCamera.updateProjectionMatrix();
     return true;
   }
 
@@ -90,7 +83,5 @@ export class Gfx {
       this.camera.layers.set(0);
     }
     r.render(this.scene, this.camera);
-    r.clearDepth();
-    r.render(this.vmScene, this.vmCamera);
   }
 }

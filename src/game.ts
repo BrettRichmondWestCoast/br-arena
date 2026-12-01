@@ -22,7 +22,6 @@ import {
   createTerrainUniforms,
 } from './render/terrainMesh';
 import { createGlowTexture } from './render/textures';
-import { ViewModel } from './render/viewmodel';
 import { ENERGY_MAX, GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import type { MapData } from './sim/mapdef';
 import { buildDuneSea } from './sim/maps/duneSea';
@@ -78,7 +77,6 @@ export class Game {
   private effects!: Effects;
   private projectiles!: ProjectileViews;
   private targets!: TargetViews;
-  private viewmodel!: ViewModel;
   private dust!: Dust;
   /** The ground, and its shader's inputs: both are told where the eye is every frame. */
   private ground!: Ground;
@@ -114,8 +112,6 @@ export class Game {
   private landVel = 0;
   private kickRoll = 0;
   private fovV: number;
-  /** 0 at normal field of view, 1 fully zoomed. */
-  private zoomAmount = 0;
   private nextSpawn = 1;
   private idleTime = 0;
   /** Chooses the resolution that keeps the frame rate up, from the frame rate measured here. */
@@ -143,10 +139,6 @@ export class Game {
     this.menu = new Menu(ui, this.settings, {
       onPlay: () => void this.play(),
       onChange: () => this.applySettings(),
-      onResetStats: () => {
-        this.world.resetStats();
-        this.menu.setNote('Stats reset.');
-      },
       onRespawn: () => {
         if (this.world.mode === 'royale') return;
         this.world.respawnPlayer(this.nextSpawn++);
@@ -231,11 +223,9 @@ export class Game {
     this.effects = new Effects(gfx.scene, uniforms);
     this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive, 1 / uniforms.fogDensity.value);
     this.projectiles = new ProjectileViews(gfx.scene, this.effects);
-    this.viewmodel = new ViewModel(gfx.vmScene, glow);
 
     // Compile every shader up front so the first burst of effects doesn't hitch.
     gfx.renderer.compile(gfx.scene, gfx.camera);
-    gfx.renderer.compile(gfx.vmScene, gfx.vmCamera);
 
     this.drainEvents();
     this.input.setView(world.player.yaw, 0);
@@ -264,7 +254,7 @@ export class Game {
     const s = this.settings;
     const t = s.tuning;
     const world = this.world;
-    const [blast, pulse, lance] = world.weapons;
+    const [blast, pulse] = world.weapons;
     const g = world.glide;
     g.gravity = t.gravity;
     g.boostUp = t.boostPower;
@@ -288,13 +278,11 @@ export class Game {
     blast.splashRadius = t.blastSplash;
     blast.inherit = t.inherit;
     blast.range = t.blastRange;
+    blast.drop = t.blastDrop;
     pulse.speed = t.pulseSpeed;
     pulse.refire = t.pulseRefire;
     pulse.inherit = t.inherit;
     pulse.range = t.pulseRange;
-    lance.speed = t.lanceSpeed;
-    lance.refire = t.lanceRefire;
-    lance.range = t.lanceRange;
   }
 
   /** The fraction of full resolution to draw at right now. */
@@ -399,7 +387,6 @@ export class Game {
     this.projectiles.clear();
     this.applyTuning();
     this.hud.newMatch(this.world);
-    this.viewmodel.setVisible(true);
     this.acc = 0;
     this.nextSpawn = 1;
     this.warnedBounds = false;
@@ -411,7 +398,7 @@ export class Game {
     } else if (!first) {
       this.hud.toast('Deathmatch  ·  the open arena', 3);
     } else if (!this.freeLook) {
-      this.hud.toast('Hold Space to ski downhill  ·  hold Shift to boost up the next rise  ·  1  2  3 weapons', 7);
+      this.hud.toast('Hold Space to ski downhill  ·  hold Shift to boost up the next rise  ·  left click blast, right click pulse', 7);
     }
   }
 
@@ -428,16 +415,21 @@ export class Game {
 
   // --- simulation events -> presentation ------------------------------------------------
 
-  /** World position at which the weapon mote appears for an eye at (x, y, z) with the given view. Result in `muzzle`. */
-  private muzzleFrom(x: number, y: number, z: number, yaw: number, pitch: number): void {
+  /**
+   * Where one of your own shots appears to come from, for an eye at (x, y, z)
+   * with the given view: low and to one side (the blast from the left, the
+   * repeater from the right), from where it eases onto the line it is really
+   * travelling. Result in `muzzle`.
+   */
+  private muzzleFrom(x: number, y: number, z: number, yaw: number, pitch: number, side: number): void {
     angleVectors(yaw, pitch, fwd, rightV, upV);
-    const m = this.viewmodel.muzzleView;
-    const ratio = Math.tan((this.fovV * DEG) / 2) / Math.tan((this.gfx.vmCamera.fov * DEG) / 2);
-    const depth = -m.z;
+    const across = 0.42 * side;
+    const down = -0.34;
+    const depth = 0.8;
     muzzle.set(
-      x + rightV.x * m.x * ratio + upV.x * m.y * ratio + fwd.x * depth,
-      y + rightV.y * m.x * ratio + upV.y * m.y * ratio + fwd.y * depth,
-      z + rightV.z * m.x * ratio + upV.z * m.y * ratio + fwd.z * depth,
+      x + rightV.x * across + upV.x * down + fwd.x * depth,
+      y + rightV.y * across + upV.y * down + fwd.y * depth,
+      z + rightV.z * across + upV.z * down + fwd.z * depth,
     );
   }
 
@@ -464,10 +456,6 @@ export class Game {
       case 'land':
         sfx.land(e.speed);
         this.landVel -= Math.min(e.speed, 26) * 0.03;
-        this.viewmodel.land(e.speed);
-        break;
-      case 'weaponSwitch':
-        sfx.weaponSwitch();
         break;
       case 'fire': {
         if (e.owner !== PLAYER) {
@@ -477,18 +465,15 @@ export class Game {
           effects.addLight(e.pos.x, e.pos.y, e.pos.z, 1.3, 0.25, 0.35, e.weapon === W_ORB ? 4 : 7, 0.1);
           break;
         }
-        this.input.consumeAttack();
+        if (e.weapon === W_ROCKET) this.input.consumeAttack();
         sfx.fire(e.weapon);
-        this.viewmodel.fire();
-        // Where the weapon mote appears, expressed in world space. It is drawn
-        // with a narrower field of view than the world, so its sideways offset
-        // is scaled to land on the same spot on screen.
         this.muzzleFrom(
           e.pos.x - e.dir.x * MUZZLE_FORWARD,
           e.pos.y - e.dir.y * MUZZLE_FORWARD,
           e.pos.z - e.dir.z * MUZZLE_FORWARD,
           this.cmd.yaw,
           this.cmd.pitch,
+          e.weapon === W_ROCKET ? -1 : 1,
         );
         this.projectiles.spawn(world, e.projId, e.weapon, muzzle, false);
         const c = WEAPONS[e.weapon].color;
@@ -515,10 +500,8 @@ export class Game {
           const d = Math.hypot(e.pos.x - cam.x, e.pos.y - cam.y, e.pos.z - cam.z);
           const k = Math.max(0, 1 - d / (def.splashRadius * 3.5));
           this.kickRoll += k * 0.03 * (Math.random() < 0.5 ? -1 : 1);
-        } else if (e.weapon === W_ORB) {
-          effects.pulseImpact(e.pos, e.normal, !e.direct, def.splashRadius, hostile);
         } else {
-          effects.lanceImpact(e.pos, e.normal, !e.direct, hostile);
+          effects.pulseImpact(e.pos, e.normal, !e.direct, def.splashRadius, hostile);
         }
         sfx.impact(e.weapon, e.pos);
         break;
@@ -585,9 +568,14 @@ export class Game {
         break;
       }
       case 'zone':
-        if (this.state !== 'playing' || !e.shrinking) break;
+        if (this.state !== 'playing') break;
         sfx.collapse();
-        if (world.player.alive) hud.toast(e.phase === 0 ? 'The desert is falling away' : e.to > 0 ? 'The edge is closing in' : 'The last of the ground is going', 3.5);
+        if (world.player.alive) hud.toast('The ground is falling away  ·  it will not stop', 4);
+        break;
+      case 'lifeCap':
+        if (this.state === 'playing' && world.player.alive) {
+          hud.toast(e.cap === 1 ? 'From here on, nobody holds more than 1 spare life' : `From here on, nobody holds more than ${e.cap} spare lives`, 4);
+        }
         break;
       case 'royaleOver': {
         let kills = 0;
@@ -599,7 +587,6 @@ export class Game {
         } else {
           hud.showBanner('KNOCKED OUT', `${ordinal(e.place)} of ${e.of}  ·  ${tally}`, false);
           hud.setSpectating(true);
-          this.viewmodel.setVisible(false);
         }
         break;
       }
@@ -701,26 +688,14 @@ export class Game {
     const alpha = Math.min(1, this.acc / TICK_DT);
     this.updateView(fxDt, alpha);
 
-    const p = world.player;
-    const speed = Math.hypot(p.velocity.x, p.velocity.z);
     const cam = this.gfx.camera;
 
     this.presentGlide(fxDt, running);
 
     this.targets.update(world, alpha, fxDt, cam);
     this.projectiles.update(alpha, fxDt, cam.position);
-    this.viewmodel.update(
-      fxDt,
-      p,
-      speed,
-      input.yaw,
-      input.pitch,
-      this.settings.viewBob,
-      this.zoomAmount,
-      world.weapons[p.weapon].refire,
-    );
     this.effects.update(fxDt, cam.position);
-    if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height, input.yaw);
+    if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);
 
     cam.getWorldDirection(camFwd);
     this.sfx.setListener(cam.position, camFwd);
@@ -816,7 +791,6 @@ export class Game {
     const fallen = this.groundUniforms.collapse.value;
     if (world.mode === 'royale') {
       fallen.x = world.zone.radius;
-      fallen.w = world.zone.to;
     } else {
       fallen.x = NO_COLLAPSE;
     }
@@ -830,22 +804,11 @@ export class Game {
     // the centre of the screen is always exactly where shots will go.
     cam.rotation.set(input.pitch, input.yaw, roll);
 
-    // Zoom.
-    const baseV = quakeFovToVertical(this.settings.fov);
-    const zooming = this.state === 'playing' && input.zoomHeld;
-    const targetV = zooming ? Math.min(baseV, quakeFovToVertical(this.settings.zoomFov)) : baseV;
-    // Ease in and out of zoom while time is running; when paused (dt = 0)
-    // follow the setting directly so the menu's FOV slider previews live.
-    if (dt > 0) this.fovV += (targetV - this.fovV) * (1 - Math.exp(-dt * 24));
-    else this.fovV = targetV;
-    if (Math.abs(this.fovV - targetV) < 0.01) this.fovV = targetV;
+    // The field of view follows the setting.
+    this.fovV = quakeFovToVertical(this.settings.fov);
     gfx.setVerticalFov(this.fovV);
     // Only the part of the ground the view can take in is drawn.
     this.ground.aim(input.yaw, input.pitch, this.fovV * DEG, cam.aspect);
-    const zoomV = quakeFovToVertical(this.settings.zoomFov);
-    this.zoomAmount = zoomV < baseV ? Math.min(1, Math.max(0, (baseV - this.fovV) / (baseV - zoomV))) : 0;
-    // Keep the mouse feeling the same on screen while zoomed.
-    input.lookScale = Math.tan((this.fovV * DEG) / 2) / Math.tan((baseV * DEG) / 2);
 
     cam.updateMatrixWorld();
   }

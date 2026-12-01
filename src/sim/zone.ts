@@ -1,81 +1,53 @@
-// Battle royale: the edge of the world, and its timetable.
+// Battle royale: the edge of the world.
 //
-// The ground ends at a circle about the centre of the map. The circle holds
-// still for a while, then closes in to a smaller one, and so on until there
-// is nothing left to stand on. Everything outside it has fallen away (see
-// Heightfield.collapseRadius, which the world keeps equal to `radius`).
-
-export interface ZonePhase {
-  /** Seconds the edge stays where it is... */
-  hold: number;
-  /** ...then seconds it takes to close in... */
-  shrink: number;
-  /** ...to this distance from the centre. */
-  to: number;
-}
+// The ground ends at a circle about the centre of the map, and the circle
+// never stops closing. After a few seconds' grace the open desert beyond the
+// rim goes in a rush; from then on the edge creeps in at a steady pace until
+// there is nothing left to stand on. Everything outside it has fallen away
+// (see Heightfield.collapseRadius, which the world keeps equal to `radius`).
 
 /** Further out than anything that can be seen: at the start, nothing has fallen. */
 export const ZONE_START = 4500;
-
-export const ZONE_PHASES: readonly ZonePhase[] = [
-  // First the open desert goes, in a rush, right up to the rim of the bowl...
-  { hold: 20, shrink: 24, to: 880 },
-  // ...then the bowl itself, a ring at a time, each slower than the last.
-  { hold: 20, shrink: 45, to: 640 },
-  { hold: 25, shrink: 40, to: 460 },
-  { hold: 20, shrink: 35, to: 310 },
-  { hold: 20, shrink: 30, to: 190 },
-  { hold: 15, shrink: 25, to: 100 },
-  { hold: 15, shrink: 25, to: 40 },
-  { hold: 10, shrink: 20, to: 0 },
-];
+/** Seconds before anything happens, then seconds for the desert outside the bowl to go... */
+export const ZONE_GRACE = 8;
+export const ZONE_SWEEP = 14;
+/** ...up to this distance from the centre (the rim), from where the edge closes steadily to nothing in this long. */
+export const ZONE_RIM = 900;
+export const ZONE_CLOSE = 360;
+/** All of it, start to finish. */
+export const ZONE_TOTAL = ZONE_GRACE + ZONE_SWEEP + ZONE_CLOSE;
 
 export interface Zone {
   /** Distance from the centre at which the ground now ends. */
   radius: number;
-  /** Where the edge was when the current phase began, and where the phase takes it. */
-  from: number;
-  to: number;
-  phase: number;
-  /** The edge is moving (as opposed to waiting to). */
-  shrinking: boolean;
-  /** Seconds until the edge starts moving, or until it stops. */
-  timeLeft: number;
-  /** The last phase has run: there is no ground left. */
+  /** Seconds the match has run, by the zone's own clock. */
+  elapsed: number;
+  /** The edge has started to move. */
+  moving: boolean;
+  /** How much of the bowl has gone: 0 until the edge reaches the rim, 1 when nothing is left. */
+  progress: number;
+  /** There is no ground left. */
   done: boolean;
 }
 
 export function createZone(): Zone {
-  return { radius: ZONE_START, from: ZONE_START, to: ZONE_PHASES[0].to, phase: 0, shrinking: false, timeLeft: ZONE_PHASES[0].hold, done: false };
+  return { radius: ZONE_START, elapsed: 0, moving: false, progress: 0, done: false };
 }
 
-/**
- * Advance the edge by `dt` seconds. Returns 'shrink' on the tick it starts to
- * move and 'hold' on the tick it comes to rest, otherwise null.
- */
-export function advanceZone(z: Zone, dt: number): 'shrink' | 'hold' | null {
+/** Advance the edge by `dt` seconds. Returns 'begin' on the tick it starts to move, otherwise null. */
+export function advanceZone(z: Zone, dt: number): 'begin' | null {
   if (z.done) return null;
-  z.timeLeft -= dt;
-  if (!z.shrinking) {
-    if (z.timeLeft > 0) return null;
-    z.shrinking = true;
-    z.timeLeft += ZONE_PHASES[z.phase].shrink;
-    return 'shrink';
+  z.elapsed += dt;
+  const t = z.elapsed - ZONE_GRACE;
+  if (t <= 0) return null;
+  const began = !z.moving;
+  z.moving = true;
+  if (t < ZONE_SWEEP) {
+    z.radius = ZONE_START + (ZONE_RIM - ZONE_START) * (t / ZONE_SWEEP);
+  } else {
+    z.progress = Math.min(1, (t - ZONE_SWEEP) / ZONE_CLOSE);
+    z.radius = ZONE_RIM * (1 - z.progress);
+    if (z.progress >= 1) z.done = true;
   }
-  if (z.timeLeft > 0) {
-    z.radius = z.to + (z.from - z.to) * (z.timeLeft / ZONE_PHASES[z.phase].shrink);
-    return null;
-  }
-  z.radius = z.to;
-  z.from = z.to;
-  z.shrinking = false;
-  if (z.phase + 1 >= ZONE_PHASES.length) {
-    z.done = true;
-    z.timeLeft = 0;
-    return 'hold';
-  }
-  z.phase++;
-  z.to = ZONE_PHASES[z.phase].to;
-  z.timeLeft += ZONE_PHASES[z.phase].hold;
-  return 'hold';
+  return began ? 'begin' : null;
 }

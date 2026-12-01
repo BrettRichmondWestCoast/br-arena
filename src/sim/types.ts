@@ -3,9 +3,8 @@ import type { Vec3 } from './vec';
 // --- Weapons ---------------------------------------------------------------
 export const W_ROCKET = 0;
 export const W_ORB = 1;
-export const W_LASER = 2;
-export const WEAPON_COUNT = 3;
-export type WeaponId = 0 | 1 | 2;
+export const WEAPON_COUNT = 2;
+export type WeaponId = 0 | 1;
 
 /** In place of a target id: the player fired this shot, or did this damage. */
 export const PLAYER = -1;
@@ -18,11 +17,6 @@ export const NOBODY = -2;
  * royale     - everyone starts on the rim, the ground falls away from the outside in, last one standing wins
  */
 export type GameMode = 'deathmatch' | 'royale';
-
-export const WS_READY = 0;
-export const WS_DROPPING = 1;
-export const WS_RAISING = 2;
-export type WeaponState = 0 | 1 | 2;
 
 // --- Input -----------------------------------------------------------------
 
@@ -40,16 +34,17 @@ export interface UserCmd {
   ski: boolean;
   /** Shift: fire the booster. */
   boost: boolean;
+  /** Left button: fire the blast orb. */
   attack: boolean;
-  /** The weapon the player wants to be holding. */
-  weapon: WeaponId;
+  /** Right button: fire the pulse repeater. */
+  pulse: boolean;
   /** View angles in radians. */
   yaw: number;
   pitch: number;
 }
 
 export function emptyCmd(): UserCmd {
-  return { forward: 0, right: 0, ski: false, boost: false, attack: false, weapon: W_ROCKET, yaw: 0, pitch: 0 };
+  return { forward: 0, right: 0, ski: false, boost: false, attack: false, pulse: false, yaw: 0, pitch: 0 };
 }
 
 // --- Player ----------------------------------------------------------------
@@ -75,14 +70,8 @@ export interface PlayerState {
   /** Something outside the movement code shoved this body since its last tick. */
   jolted: boolean;
 
-  weapon: WeaponId;
-  weaponState: WeaponState;
-  /** Weapon being switched to while dropping. */
-  pendingWeapon: WeaponId;
-  /** Time left in the current drop/raise phase. */
-  switchTime: number;
-  /** Time until the next shot is allowed (shared across weapons). */
-  refireTime: number;
+  /** Time until each weapon may fire again. Both are always to hand: one on each mouse button. */
+  refire: [number, number];
 
   health: number;
   /**
@@ -110,7 +99,6 @@ export interface SpawnPoint {
 
 export type GameEvent =
   | { type: 'land'; speed: number }
-  | { type: 'weaponSwitch'; weapon: WeaponId }
   | {
       type: 'fire';
       weapon: WeaponId;
@@ -172,14 +160,10 @@ export type GameEvent =
       /** The victim had no lives left and is out of the match. */
       eliminated: boolean;
     }
-  | {
-      /** The edge of the ground started moving in, or came to rest. */
-      type: 'zone';
-      shrinking: boolean;
-      phase: number;
-      /** Where the edge is headed (while shrinking) or will head next. */
-      to: number;
-    }
+  /** The ground has started to fall away. */
+  | { type: 'zone' }
+  /** The most spare lives anyone may hold has dropped (it does as the match goes on). */
+  | { type: 'lifeCap'; cap: number }
   | {
       /** The player's match is decided: out, or the last one standing. */
       type: 'royaleOver';
