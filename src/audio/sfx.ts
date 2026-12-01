@@ -116,7 +116,7 @@ export class Sfx {
    * with speed, a fluttering hum while gliding over the ground, higher and louder the faster you go, and the booster's rumble.
    * Pass zero speed and false to fade everything out (paused, or not gliding).
    */
-  setAmbience(speed: number, skiing: boolean, boosting: boolean): void {
+  setAmbience(speed: number, _skiing: boolean, boosting: boolean): void {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.noise) return;
     if (!this.ambience) {
@@ -177,7 +177,7 @@ export class Sfx {
     const t = ctx.currentTime;
     // (No rushing air: the wind layer is left silent.)
     const h = Math.min(1, speed / 80);
-    a.hum.gain.setTargetAtTime(skiing && speed > 1 ? 0.02 + h * 0.075 : 0, t, 0.1);
+    a.hum.gain.setTargetAtTime(speed > 1 ? 0.02 + h * 0.075 : 0, t, 0.1);
     a.humTone.frequency.setTargetAtTime(58 + h * 46, t, 0.15);
     a.humOver.frequency.setTargetAtTime((58 + h * 46) * 2, t, 0.15);
     a.humFilter.frequency.setTargetAtTime(240 + h * 240, t, 0.15);
@@ -293,13 +293,13 @@ export class Sfx {
     if (!o) return;
     const jitter = 1 + (Math.random() - 0.5) * 0.06;
     if (weapon === W_ROCKET) {
-      this.tone(o, 'sine', 150, 42, 0.28, 0.9);
-      this.burst(o, 'bandpass', 1400, 260, 0.42, 0.55, 0.7);
-      this.burst(o, 'highpass', 3000, 1500, 0.06, 0.25);
+      this.tone(o, 'sine', 105, 30, 0.32, 0.95);
+      this.burst(o, 'bandpass', 900, 170, 0.46, 0.55, 0.7);
+      this.burst(o, 'highpass', 1900, 950, 0.06, 0.2);
     } else if (weapon === W_ORB) {
-      this.tone(o, 'square', 1250 * jitter, 300 * jitter, 0.085, 0.16);
-      this.tone(o, 'sine', 620 * jitter, 180, 0.07, 0.22);
-      this.burst(o, 'bandpass', 3200, 1400, 0.035, 0.14, 1.2);
+      this.tone(o, 'square', 760 * jitter, 180 * jitter, 0.09, 0.14);
+      this.tone(o, 'sine', 380 * jitter, 110, 0.08, 0.26);
+      this.burst(o, 'bandpass', 1900, 850, 0.04, 0.12, 1.2);
     }
   }
 
@@ -307,15 +307,15 @@ export class Sfx {
     if (weapon === W_ROCKET) {
       const o = this.out(at, 26);
       if (!o) return;
-      this.burst(o, 'lowpass', 2400, 90, 1.1, 1.3, 0.6);
-      this.tone(o, 'sine', 110, 30, 0.6, 1.2);
-      this.burst(o, 'highpass', 2500, 900, 0.06, 0.5);
-      this.burst(o, 'bandpass', 500, 120, 0.7, 0.5, 0.5, 0.05);
+      this.burst(o, 'lowpass', 1600, 60, 1.2, 1.3, 0.6);
+      this.tone(o, 'sine', 78, 24, 0.7, 1.25);
+      this.burst(o, 'highpass', 1700, 600, 0.06, 0.4);
+      this.burst(o, 'bandpass', 340, 80, 0.8, 0.5, 0.5, 0.05);
     } else if (weapon === W_ORB) {
       const o = this.out(at, 11);
       if (!o) return;
-      this.burst(o, 'bandpass', 2200, 700, 0.09, 0.45, 1.5);
-      this.tone(o, 'sine', 520, 140, 0.09, 0.3);
+      this.burst(o, 'bandpass', 1400, 450, 0.1, 0.45, 1.5);
+      this.tone(o, 'sine', 330, 90, 0.1, 0.32);
     }
   }
 
@@ -395,6 +395,15 @@ export class Sfx {
     if (!o) return;
     this.tone(o, 'triangle', 880, 880, 0.12, 0.3, 0.16);
     this.tone(o, 'triangle', 1320, 1320, 0.22, 0.34, 0.26);
+  }
+
+  /** A whole team put out, by yours: three rising notes over a low thump. */
+  squad(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'sine', 90, 40, 0.5, 0.9);
+    [392, 523, 784].forEach((f, i) => this.tone(o, 'triangle', f, f, i === 2 ? 0.7 : 0.2, 0.45, i * 0.12, 0.01));
+    this.tone(o, 'sine', 1568, 1568, 0.7, 0.14, 0.24, 0.01);
   }
 
   /** Shot down, or over the edge. */

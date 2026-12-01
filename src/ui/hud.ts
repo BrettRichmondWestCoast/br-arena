@@ -80,6 +80,7 @@ export class Hud {
   private readonly fps: HTMLDivElement;
   private readonly vignette: HTMLDivElement;
   private readonly toastNode: HTMLDivElement;
+  private readonly announceNode: HTMLDivElement;
   private readonly damageLayer: HTMLDivElement;
   private readonly numbers: DamageNumber[] = [];
   /** What each thing fallen from the sky is, written over it. */
@@ -187,6 +188,7 @@ export class Hud {
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
     this.toastNode = el('div', 'toast');
+    this.announceNode = el('div', 'announce');
     this.damageLayer = el('div', 'damage-layer');
 
     // Top right: who got whom.
@@ -212,6 +214,7 @@ export class Hud {
       this.fps,
       this.feed,
       this.toastNode,
+      this.announceNode,
       this.banner,
     );
     parent.append(this.root);
@@ -344,6 +347,21 @@ export class Hud {
   /** Out of the match and watching: no crosshair, no weapons. */
   setSpectating(v: boolean): void {
     this.root.classList.toggle('spectating', v);
+  }
+
+  /** Something worth stopping for: big letters across the middle of the upper screen, and a line under them. */
+  announce(title: string, sub: string): void {
+    this.announceNode.replaceChildren(el('div', 'announce-title', title), el('div', 'announce-sub', sub));
+    this.announceNode.getAnimations().forEach((a) => a.cancel());
+    this.announceNode.animate(
+      [
+        { opacity: 0, transform: 'translate(-50%, 0) scale(1.25)' },
+        { opacity: 1, transform: 'translate(-50%, 0) scale(1)', offset: 0.08 },
+        { opacity: 1, transform: 'translate(-50%, 0) scale(1)', offset: 0.8 },
+        { opacity: 0, transform: 'translate(-50%, 0) scale(1)' },
+      ],
+      { duration: 3200, easing: 'ease-out' },
+    );
   }
 
   toast(text: string, seconds = 1.2): void {

@@ -670,9 +670,15 @@ export class Game {
         const text = e.by < 0 ? `${who} ${e.fell ? 'went over the edge' : 'went down'}${tail}` : `${this.teamName(e.by)} ▸ ${who}${tail}`;
         hud.feedLine(text.charAt(0).toUpperCase() + text.slice(1), e.by === 0 ? 'you' : e.team === 0 ? 'me' : e.eliminated ? 'out' : '');
         if (e.by === 0 && this.state === 'playing') {
-          sfx.life();
           const lives = world.player.lives;
-          hud.toast(`Knocked out ${who}  ·  a bonus life  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'}`, 4);
+          if (e.eliminated) {
+            sfx.squad();
+            const left = world.teams.filter((t) => !t.out).length;
+            hud.announce('SQUAD ELIMINATED', `${who.charAt(0).toUpperCase() + who.slice(1)}  ·  a bonus life  ·  ${left} ${left === 1 ? 'team' : 'teams'} left`);
+          } else {
+            sfx.life();
+            hud.toast(`Knocked out ${who}  ·  a bonus life  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'}`, 4);
+          }
         }
         break;
       }

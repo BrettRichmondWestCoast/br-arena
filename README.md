@@ -242,7 +242,8 @@ in teams your team mates' names and health. Speed is not shown, and nothing is s
 it. There is a crosshair, a hit marker, and damage numbers; nothing points at who hit you. The readout top right is frames per second, the milliseconds the game's own code
 spends on a frame, and the longest gap between two frames in the last half second (a hitch shows there). Sounds
 out in the world are capped: only so many at once, the near ones first, and none from too far off to matter.
-In teams, an orange pin with their name sits over each team mate. The **Low-latency display** setting asks
+In teams, an orange pin with their name sits over each team mate. Putting a whole team out says so in big letters:
+SQUAD ELIMINATED, which team, and how many are left. The **Low-latency display** setting asks
 the browser to put frames on screen without waiting behind the rest of the page (less delay where it works, at
 the risk of tearing).
 Nothing rolls, shakes or dips the

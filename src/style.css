@@ -556,6 +556,33 @@ body {
   transition: opacity 0.25s;
   white-space: nowrap;
 }
+/* something worth stopping for */
+.announce {
+  position: absolute;
+  left: 50%;
+  top: 27%;
+  transform: translateX(-50%);
+  text-align: center;
+  opacity: 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.announce-title {
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ff7a2a;
+  text-shadow:
+    0 0 18px rgba(255, 122, 42, 0.6),
+    0 2px 4px #000;
+}
+.announce-sub {
+  margin-top: 6px;
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+}
 .toast.show {
   opacity: 1;
 }
