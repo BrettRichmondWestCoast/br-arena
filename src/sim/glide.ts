@@ -294,18 +294,17 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
     v.z -= nz * vn;
     if (wasGround) {
       // Sliding. Part of `vn` is just this tick's gravity pressing into the
-      // slope, which the ground rightly cancels. The rest is the surface
-      // curving up under us, and a frictionless surface turns that momentum
-      // rather than absorbing it: give that part back as speed.
+      // slope, which the ground rightly cancels. The rest is there because
+      // the surface curved under us since the last tick (up into our path in
+      // a dip, away from it over a rise). A frictionless surface turns that
+      // momentum; it does not absorb it. So give that part back as speed.
       const turned = vn - (ax * nx + ay * ny + az * nz) * dt;
-      if (turned < 0) {
-        const along2 = v.x * v.x + v.y * v.y + v.z * v.z;
-        if (along2 > 1e-8 && turned * turned < MAX_REDIRECT_RATIO * MAX_REDIRECT_RATIO * along2) {
-          const k = Math.sqrt(1 + (turned * turned) / along2);
-          v.x *= k;
-          v.y *= k;
-          v.z *= k;
-        }
+      const along2 = v.x * v.x + v.y * v.y + v.z * v.z;
+      if (along2 > 1e-8 && turned * turned < MAX_REDIRECT_RATIO * MAX_REDIRECT_RATIO * along2) {
+        const k = Math.sqrt(1 + (turned * turned) / along2);
+        v.x *= k;
+        v.y *= k;
+        v.z *= k;
       }
     } else if (env.emit) {
       // Touchdown: whatever was aimed into the ground is gone. Landing on a

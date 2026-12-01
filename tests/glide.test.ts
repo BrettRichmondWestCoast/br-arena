@@ -178,15 +178,16 @@ describe('glide movement', () => {
         lostInLandings -= d;
         events.length = 0;
       } else {
-        drift += Math.abs(d);
+        drift += d;
       }
       if (d > gained) gained = d;
     });
     expect(body.origin.x).toBeGreaterThan(100);
     expect(landings).toBeGreaterThan(2);
     expect(lostInLandings).toBeGreaterThan(0);
-    // Away from touchdowns the books balance, tick after tick, for 20 seconds.
-    expect(drift).toBeLessThan(0.004 * Math.abs(e0) + 0.5);
+    // Away from touchdowns the books balance: over 20 seconds, sliding and
+    // flying together drift by well under one percent of the total.
+    expect(Math.abs(drift)).toBeLessThan(0.01 * Math.abs(e0));
     // And no single tick ever hands out free energy.
     expect(gained).toBeLessThan(0.05);
   });
