@@ -263,6 +263,7 @@ export class Game {
       // First start: begin from a clean slate rather than wherever attract mode left things.
       this.attract = false;
       this.world.resetStats();
+      if (!this.freeLook) this.hud.toast('1  2  3 switch weapons  ·  right click zooms  ·  Esc for settings and tuning', 6);
     }
     this.state = 'playing';
     this.input.active = true;
