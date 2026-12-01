@@ -269,6 +269,7 @@ export class Game {
     this.state = 'playing';
     this.input.active = true;
     this.input.releaseAll();
+    this.menu.setNote('');
     this.menu.hide();
     this.hud.setVisible(true);
     this.sfx.resume();
