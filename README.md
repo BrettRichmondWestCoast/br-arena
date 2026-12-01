@@ -93,6 +93,11 @@ A few decisions that matter for where this is going:
 
 ## Tuning
 
-Most feel-related numbers live in two files: `src/sim/constants.ts` (movement, hull size, knockback, weapon
-switch times) and `src/sim/weapons.ts` (projectile speeds, damage, splash, refire). The arena layout, jump pads,
-lights and target routes are in `src/sim/maps/trainingArena.ts`.
+The menu has a **Tuning** tab with live sliders for the numbers that most affect feel: run speed, jump speed,
+gravity, knockback, and each weapon's projectile speed, fire rate and (for rockets) splash radius. Changes apply
+immediately and are remembered by the browser; *Copy values* gives the current set as text, which is the easy way
+to hand a set-up that feels right back for it to become the default.
+
+The defaults themselves live in `src/sim/constants.ts` (movement, hull size, knockback, weapon switch times),
+`src/sim/weapons.ts` (projectile speeds, damage, splash, refire) and `src/ui/settings.ts` (`DEFAULT_TUNING`, in
+Quake units). The arena layout, jump pads, lights and target routes are in `src/sim/maps/trainingArena.ts`.

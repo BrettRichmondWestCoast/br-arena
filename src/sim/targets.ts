@@ -6,9 +6,9 @@
 //   sentry   - small and nearly still: a precision target
 
 import { type CollisionWorld, MASK_SHOT, Trace } from './collision';
-import { GRAVITY, KNOCKBACK_PER_POINT } from './constants';
+import { KNOCKBACK_PER_POINT } from './constants';
 import type { Rng } from './rng';
-import { type Vec3, vclone, vcopy, vdot, vec3, vma, vset } from './vec';
+import { type Vec3, vcopy, vdot, vec3, vma, vset } from './vec';
 
 export type TargetKind = 'strafer' | 'floater' | 'hopper' | 'sentry';
 
@@ -261,10 +261,10 @@ function updateFloater(t: Target, dt: number): void {
   vset(t.vel, (t.pos.x - px) / dt, (t.pos.y - py) / dt, (t.pos.z - pz) / dt);
 }
 
-function updateHopper(t: Target, dt: number, col: CollisionWorld, rng: Rng, killY: number): boolean {
+function updateHopper(t: Target, dt: number, col: CollisionWorld, rng: Rng, killY: number, gravity: number): boolean {
   const def = t.def;
   const v = t.vel;
-  v.y -= GRAVITY * dt;
+  v.y -= gravity * dt;
 
   let timeLeft = dt;
   for (let bump = 0; bump < 3 && timeLeft > 0; bump++) {
@@ -335,6 +335,7 @@ export function updateTarget(
   col: CollisionWorld,
   rng: Rng,
   killY: number,
+  gravity: number,
 ): 'spawned' | null {
   if (!t.alive) {
     if (time >= t.respawnAt) {
@@ -351,7 +352,7 @@ export function updateTarget(
       updateFloater(t, dt);
       break;
     case 'hopper':
-      if (!updateHopper(t, dt, col, rng, killY)) {
+      if (!updateHopper(t, dt, col, rng, killY, gravity)) {
         placeTarget(t, rng, time);
         return 'spawned';
       }
@@ -361,15 +362,4 @@ export function updateTarget(
       break;
   }
   return null;
-}
-
-export function cloneDef(def: TargetDef): TargetDef {
-  return {
-    ...def,
-    a: def.a && vclone(def.a),
-    b: def.b && vclone(def.b),
-    path: def.path?.map(vclone),
-    home: def.home && vclone(def.home),
-    pos: def.pos && vclone(def.pos),
-  };
 }

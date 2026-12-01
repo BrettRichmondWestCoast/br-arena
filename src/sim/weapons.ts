@@ -24,7 +24,11 @@ export interface WeaponDef {
   color: number;
 }
 
-export const WEAPONS: readonly WeaponDef[] = [
+/**
+ * Stock weapon definitions. Each World takes its own copy (so they can be
+ * re-tuned per match); use `world.weapons` for anything gameplay-related.
+ */
+export const WEAPONS: readonly Readonly<WeaponDef>[] = [
   {
     // Slow, heavy, big splash. Aim at feet and where targets are going to be.
     id: W_ROCKET,

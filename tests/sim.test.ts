@@ -549,3 +549,64 @@ describe('weapons', () => {
   });
 
 });
+
+describe('tuning', () => {
+  it('re-aims jump pads when gravity changes', () => {
+    for (const scale of [0.5, 1.5]) {
+      const map = buildTrainingArena();
+      const w = new World(map);
+      w.applyTuning({ ...TUNING_AIR_CONTROL, gravity: GRAVITY * scale });
+      for (const pad of map.jumpPads) {
+        w.respawnPlayer(0);
+        const p = w.player;
+        p.origin.x = pad.from.x;
+        p.origin.y = pad.from.y + 0.01;
+        p.origin.z = pad.from.z;
+        let launched = false;
+        let landed = false;
+        for (let i = 0; i < TICK_RATE * 6 && !landed; i++) {
+          w.step(emptyCmd());
+          if (p.velocity.y > 3) launched = true;
+          if (launched && p.onGround) landed = true;
+        }
+        expect(landed, `gravity x${scale}, pad ${pad.id} lands`).toBe(true);
+        const miss = Math.hypot(p.origin.x - pad.target.x, p.origin.z - pad.target.z);
+        expect(miss, `gravity x${scale}, pad ${pad.id} misses by ${miss.toFixed(2)}m`).toBeLessThan(1.0);
+      }
+    }
+  });
+
+  it('applies run speed, jump speed and per-world weapon changes', () => {
+    const w = new World(flatMap());
+    w.applyTuning({ ...TUNING_CLASSIC, moveSpeed: MOVE_SPEED * 1.5, jumpVelocity: JUMP_VELOCITY * 2 });
+    const cmd = emptyCmd();
+    cmd.forward = 1;
+    run(w, cmd, TICK_RATE * 2);
+    expect(hspeed(w)).toBeGreaterThan(MOVE_SPEED * 1.47);
+    expect(hspeed(w)).toBeLessThanOrEqual(MOVE_SPEED * 1.5 * 1.001);
+    cmd.forward = 0;
+    run(w, cmd, TICK_RATE);
+    w.autoHop = false;
+    cmd.jump = true;
+    let peak = 0;
+    run(w, cmd, TICK_RATE * 2, () => {
+      peak = Math.max(peak, w.player.origin.y);
+    });
+    const expected = (JUMP_VELOCITY * 2) ** 2 / (2 * GRAVITY);
+    expect(Math.abs(peak - expected)).toBeLessThan(0.06);
+
+    // Weapon numbers belong to the world, not to the shared defaults.
+    w.weapons[W_ORB].refire = 0.05;
+    const fresh = new World(flatMap());
+    expect(fresh.weapons[W_ORB].refire).toBe(WEAPONS[W_ORB].refire);
+    const fire = emptyCmd();
+    fire.weapon = W_ORB;
+    fire.pitch = 0.5;
+    run(w, fire, TICK_RATE);
+    w.resetStats();
+    fire.attack = true;
+    run(w, fire, TICK_RATE * 2);
+    expect(w.stats[W_ORB].shots).toBeGreaterThanOrEqual(39);
+    expect(w.stats[W_ORB].shots).toBeLessThanOrEqual(41);
+  });
+});

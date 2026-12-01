@@ -276,7 +276,7 @@ export class Hud {
       this.lastWeapon = p.weapon;
       this.weaponRows.forEach((row, i) => row.classList.toggle('active', i === p.weapon));
     }
-    const def = WEAPONS[p.weapon];
+    const def = world.weapons[p.weapon];
     const showCooldown = p.weapon !== W_ORB && (p.refireTime > 0 || p.weaponState !== WS_READY);
     this.cooldown.classList.toggle('show', showCooldown);
     if (showCooldown) {

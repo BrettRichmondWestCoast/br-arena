@@ -31,6 +31,10 @@ export const MIN_WALK_NORMAL = 0.7;
 export const OVERCLIP = 1.001;
 
 export interface MoveTuning {
+  gravity: number;
+  /** Ground run speed, and the wish speed used for air acceleration. */
+  moveSpeed: number;
+  jumpVelocity: number;
   groundAccel: number;
   groundFriction: number;
   airAccel: number;
@@ -46,17 +50,23 @@ export interface MoveTuning {
 
 /** Classic: no steering in the air beyond strafe-jump acceleration. */
 export const TUNING_CLASSIC: MoveTuning = {
+  gravity: GRAVITY,
+  moveSpeed: MOVE_SPEED,
+  jumpVelocity: JUMP_VELOCITY,
   groundAccel: 10,
   groundFriction: 6,
   airAccel: 1,
   airControl: 0,
   airStopAccel: 1,
   airStrafeAccel: 1,
-  airStrafeWishSpeed: MOVE_SPEED,
+  airStrafeWishSpeed: Infinity,
 };
 
 /** Air-control style: snappier ground movement and steerable jumps. */
 export const TUNING_AIR_CONTROL: MoveTuning = {
+  gravity: GRAVITY,
+  moveSpeed: MOVE_SPEED,
+  jumpVelocity: JUMP_VELOCITY,
   groundAccel: 15,
   groundFriction: 8,
   airAccel: 1,

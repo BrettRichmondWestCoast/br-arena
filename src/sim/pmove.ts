@@ -10,9 +10,7 @@ import { type CollisionWorld, MASK_PLAYER, Trace } from './collision';
 import {
   DUCK_SPEED_SCALE,
   GRAVITY,
-  JUMP_VELOCITY,
   MIN_WALK_NORMAL,
-  MOVE_SPEED,
   type MoveTuning,
   OVERCLIP,
   PLAYER_DUCK_HEIGHT,
@@ -149,7 +147,7 @@ function checkJump(ps: PlayerState, cmd: UserCmd, env: MoveEnv): boolean {
   ps.jumpHeld = true;
   ps.onGround = false;
   ps.groundPlane = false;
-  ps.velocity.y = JUMP_VELOCITY;
+  ps.velocity.y = env.tuning.jumpVelocity;
   env.emit({ type: 'jump' });
   return true;
 }
@@ -193,7 +191,7 @@ function slideMove(ps: PlayerState, dt: number, env: MoveEnv, gravity: boolean):
 
   if (gravity) {
     vcopy(endVel, vel);
-    endVel.y -= GRAVITY * dt;
+    endVel.y -= env.tuning.gravity * dt;
     // Integrate with the average of start and end velocity (exact for constant acceleration).
     vel.y = (vel.y + endVel.y) * 0.5;
     if (ps.groundPlane) clipVelocity(vel, ps.groundNormal, vel, OVERCLIP);
@@ -375,7 +373,7 @@ function walkMove(ps: PlayerState, cmd: UserCmd, dt: number, env: MoveEnv, wishs
 
   const knocked = ps.knockbackTime > 0;
   accelerate(ps, wishdir, ws, knocked ? env.tuning.airAccel : env.tuning.groundAccel, dt);
-  if (knocked) ps.velocity.y -= GRAVITY * dt;
+  if (knocked) ps.velocity.y -= env.tuning.gravity * dt;
 
   // Slide along the ground plane without losing speed on slopes.
   const v = ps.velocity;
@@ -441,7 +439,7 @@ export function pmove(ps: PlayerState, cmd: UserCmd, dt: number, env: MoveEnv): 
   vnormalize(wishdir, tmp);
   let mag = Math.hypot(cmd.forward, cmd.right);
   if (mag > 1) mag = 1; // diagonals are not faster
-  const wishspeed = MOVE_SPEED * mag;
+  const wishspeed = env.tuning.moveSpeed * mag;
 
   const fallSpeed = Math.max(0, -ps.velocity.y);
   groundTrace(ps, env, fallSpeed);
@@ -457,11 +455,11 @@ export function pmove(ps: PlayerState, cmd: UserCmd, dt: number, env: MoveEnv): 
 }
 
 /** Launch velocity that lands on `target` after peaking at `apexY`. */
-export function jumpPadVelocity(from: Vec3, target: Vec3, apexY: number, out: Vec3): Vec3 {
+export function jumpPadVelocity(from: Vec3, target: Vec3, apexY: number, out: Vec3, gravity = GRAVITY): Vec3 {
   const top = Math.max(apexY, from.y + 0.1, target.y + 0.1);
-  const vy = Math.sqrt(2 * GRAVITY * (top - from.y));
-  const tUp = vy / GRAVITY;
-  const tDown = Math.sqrt((2 * (top - target.y)) / GRAVITY);
+  const vy = Math.sqrt(2 * gravity * (top - from.y));
+  const tUp = vy / gravity;
+  const tDown = Math.sqrt((2 * (top - target.y)) / gravity);
   const t = tUp + tDown;
   out.x = (target.x - from.x) / t;
   out.y = vy;

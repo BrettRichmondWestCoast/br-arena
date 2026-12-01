@@ -166,7 +166,9 @@ export function buildTrainingArena(): MapData {
       id: jumpPads.length,
       min: vec3(x - 0.8, y + 0.15, z - 0.8),
       max: vec3(x + 0.8, y + 0.75, z + 0.8),
+      from,
       target,
+      apex,
       velocity: jumpPadVelocity(from, target, apex, vec3()),
     });
     lights.push({ pos: vec3(x, y + 1.3, z), color: COOL, intensity: 0.9, radius: 5.5 });

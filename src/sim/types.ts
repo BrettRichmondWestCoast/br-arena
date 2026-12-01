@@ -80,9 +80,13 @@ export interface JumpPad {
   /** Trigger volume. */
   min: Vec3;
   max: Vec3;
+  /** Where the launch starts (centre of the pad surface). */
+  from: Vec3;
   /** Where an untouched launch lands. */
   target: Vec3;
-  /** Launch velocity, derived from the target. */
+  /** Height the arc peaks at. */
+  apex: number;
+  /** Launch velocity, derived from the above and gravity. */
   velocity: Vec3;
 }
 

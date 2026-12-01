@@ -2,6 +2,39 @@
 
 export type CrosshairStyle = 'cross' | 'dot' | 'circle';
 
+/**
+ * Gameplay numbers that can be adjusted live from the menu. Speeds and
+ * distances are in Quake units (320 = classic run speed), times in seconds.
+ */
+export interface Tuning {
+  runSpeed: number;
+  jumpSpeed: number;
+  gravity: number;
+  /** Multiplier on knockback you receive (rocket jumps). */
+  knockback: number;
+  rocketSpeed: number;
+  rocketRefire: number;
+  rocketSplash: number;
+  orbSpeed: number;
+  orbRefire: number;
+  laserSpeed: number;
+  laserRefire: number;
+}
+
+export const DEFAULT_TUNING: Tuning = {
+  runSpeed: 320,
+  jumpSpeed: 270,
+  gravity: 800,
+  knockback: 1,
+  rocketSpeed: 1000,
+  rocketRefire: 0.8,
+  rocketSplash: 120,
+  orbSpeed: 2400,
+  orbRefire: 0.1,
+  laserSpeed: 9000,
+  laserRefire: 1.5,
+};
+
 export interface Settings {
   /** Quake-style: degrees turned = mouse counts x 0.022 x sensitivity. */
   sensitivity: number;
@@ -22,6 +55,7 @@ export interface Settings {
   crosshairSize: number;
   /** Fraction of native resolution to render at. */
   renderScale: number;
+  tuning: Tuning;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,22 +72,29 @@ export const DEFAULT_SETTINGS: Settings = {
   crosshairColor: '#7dff8a',
   crosshairSize: 1,
   renderScale: 1,
+  tuning: { ...DEFAULT_TUNING },
 };
 
 const KEY = 'br-arena.settings.v1';
 
+/** Copy over saved values that are present and of the expected primitive type. */
+function merge(target: Record<string, unknown>, saved: unknown): void {
+  if (!saved || typeof saved !== 'object') return;
+  const from = saved as Record<string, unknown>;
+  for (const k of Object.keys(target)) {
+    const current = target[k];
+    const value = from[k];
+    if (current !== null && typeof current === 'object') merge(current as Record<string, unknown>, value);
+    else if (typeof value === typeof current && (typeof value !== 'number' || Number.isFinite(value))) target[k] = value;
+  }
+}
+
 export function loadSettings(): Settings {
-  const s: Settings = { ...DEFAULT_SETTINGS };
+  const s: Settings = { ...DEFAULT_SETTINGS, tuning: { ...DEFAULT_TUNING } };
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const saved = JSON.parse(raw) as Record<string, unknown>;
-      const target = s as unknown as Record<string, unknown>;
-      for (const k of Object.keys(DEFAULT_SETTINGS)) {
-        // Only accept values of the type we expect, so stale data can't break anything.
-        if (typeof saved[k] === typeof target[k]) target[k] = saved[k];
-      }
-    }
+    // Only accept values of the type we expect, so stale data can't break anything.
+    if (raw) merge(s as unknown as Record<string, unknown>, JSON.parse(raw));
   } catch {
     // Storage unavailable (private mode, sandboxed frame): defaults are fine.
   }

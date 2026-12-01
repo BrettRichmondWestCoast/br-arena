@@ -20,6 +20,7 @@ import {
   TICK_DT,
   TUNING_AIR_CONTROL,
   TUNING_CLASSIC,
+  U,
 } from './sim/constants';
 import { buildTrainingArena } from './sim/maps/trainingArena';
 import { type GameEvent, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
@@ -185,8 +186,24 @@ export class Game {
 
   private applySettings(): void {
     const s = this.settings;
-    this.world.tuning = s.airControl ? TUNING_AIR_CONTROL : TUNING_CLASSIC;
-    this.world.autoHop = s.autoHop;
+    const world = this.world;
+    const t = s.tuning;
+    world.applyTuning({
+      ...(s.airControl ? TUNING_AIR_CONTROL : TUNING_CLASSIC),
+      gravity: t.gravity * U,
+      moveSpeed: t.runSpeed * U,
+      jumpVelocity: t.jumpSpeed * U,
+    });
+    world.knockbackScale = t.knockback;
+    const [rocket, orb, laser] = world.weapons;
+    rocket.speed = t.rocketSpeed * U;
+    rocket.refire = t.rocketRefire;
+    rocket.splashRadius = t.rocketSplash * U;
+    orb.speed = t.orbSpeed * U;
+    orb.refire = t.orbRefire;
+    laser.speed = t.laserSpeed * U;
+    laser.refire = t.laserRefire;
+    world.autoHop = s.autoHop;
     this.sfx.setVolume(s.volume);
     this.hud.applySettings();
     this.gfx.resize(s.renderScale);
@@ -328,7 +345,7 @@ export class Game {
       }
       case 'impact': {
         this.projectiles.end(e.projId, e.pos);
-        const def = WEAPONS[e.weapon];
+        const def = world.weapons[e.weapon];
         if (e.weapon === W_ROCKET) {
           effects.explosion(e.pos, e.normal, !e.direct, def.splashRadius);
           // Nearby blasts rattle the view a little.
@@ -454,7 +471,16 @@ export class Game {
     this.sky.update(this.clock);
     this.targets.update(world, alpha, fxDt, cam);
     this.projectiles.update(alpha, fxDt);
-    this.viewmodel.update(fxDt, p, speed, input.yaw, input.pitch, this.settings.viewBob, this.zoomAmount);
+    this.viewmodel.update(
+      fxDt,
+      p,
+      speed,
+      input.yaw,
+      input.pitch,
+      this.settings.viewBob,
+      this.zoomAmount,
+      world.weapons[p.weapon].refire,
+    );
     this.effects.update(fxDt, cam.position);
     if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);
 

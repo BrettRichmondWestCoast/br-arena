@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { WEAPON_DROP_TIME, WEAPON_RAISE_TIME } from '../sim/constants';
 import { type PlayerState, WS_DROPPING, WS_RAISING, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
-import { WEAPONS } from '../sim/weapons';
 
 interface Gun {
   group: THREE.Group;
@@ -205,8 +204,20 @@ export class ViewModel {
     this.muzzleView.copy(gun.muzzle).applyMatrix4(gun.group.matrixWorld);
   }
 
-  /** `zoom` is 0..1: how far the view is zoomed in, which tucks the gun out of the way. */
-  update(dt: number, ps: PlayerState, speed: number, yaw: number, pitch: number, bob: boolean, zoom: number): void {
+  /**
+   * `zoom` is 0..1: how far the view is zoomed in, which tucks the gun out of
+   * the way. `refire` is the held weapon's cooldown length, for the charge glow.
+   */
+  update(
+    dt: number,
+    ps: PlayerState,
+    speed: number,
+    yaw: number,
+    pitch: number,
+    bob: boolean,
+    zoom: number,
+    refire: number,
+  ): void {
     // Show whichever weapon the simulation says is in hand.
     if (ps.weapon !== this.current) {
       this.guns[this.current].group.visible = false;
@@ -261,7 +272,6 @@ export class ViewModel {
     this.root.rotation.set(this.kick * gun.kickUp + lower * 0.5 - fall * 1.2, this.swayX * 0.9, -this.swayX * 0.6);
 
     // Glowing parts dim after a shot and brighten as the weapon recharges.
-    const refire = WEAPONS[this.current].refire;
     const charge = this.current === W_ORB ? 1 : 1 - Math.min(1, Math.max(0, ps.refireTime) / refire);
     const level = 0.25 + 0.75 * charge * charge;
     for (const m of gun.glow) m.color.copy(m.userData.base as THREE.Color).multiplyScalar(level);

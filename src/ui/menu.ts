@@ -1,7 +1,7 @@
 // Start / pause menu with the settings panel.
 
 import { el } from './hud';
-import { type CrosshairStyle, DEFAULT_SETTINGS, type Settings, saveSettings } from './settings';
+import { type CrosshairStyle, DEFAULT_SETTINGS, DEFAULT_TUNING, type Settings, type Tuning, saveSettings } from './settings';
 
 export interface MenuCallbacks {
   onPlay(): void;
@@ -40,6 +40,7 @@ export class Menu {
   private readonly note: HTMLDivElement;
   private readonly sessionButtons: HTMLDivElement;
   private readonly refreshers: (() => void)[] = [];
+  private onTuningChange?: () => void;
   private ready = false;
   private paused = false;
 
@@ -78,16 +79,25 @@ export class Menu {
     for (const t of TIPS) tips.append(el('li', '', t));
     left.append(tips);
 
-    // --- right: settings ---
+    // --- right: settings and tuning, on two tabs ---
     const right = el('div', 'menu-col');
-    right.append(el('h2', '', 'Settings'));
+    const tabs = el('div', 'tabs');
+    const settingsTab = el('button', 'on', 'Settings');
+    const tuningTab = el('button', '', 'Tuning');
+    settingsTab.type = 'button';
+    tuningTab.type = 'button';
+    tabs.append(settingsTab, tuningTab);
+    right.append(tabs);
+
+    const settingsPanel = el('div', 'tab-panel');
     const form = el('div', 'settings');
-    this.slider(form, 'Mouse sensitivity', 'sensitivity', 0.2, 8, 0.05, (v) => v.toFixed(2));
-    this.slider(form, 'Field of view', 'fov', 70, 130, 1, (v) => `${v}`);
-    this.slider(form, 'Zoom field of view', 'zoomFov', 15, 70, 1, (v) => `${v}`);
-    this.slider(form, 'Volume', 'volume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}%`);
-    this.slider(form, 'Render scale', 'renderScale', 0.5, 1, 0.05, (v) => `${Math.round(v * 100)}%`);
-    this.slider(form, 'Crosshair size', 'crosshairSize', 0.5, 2.5, 0.1, (v) => v.toFixed(1));
+    const s = this.settings;
+    this.slider(form, 'Mouse sensitivity', () => s.sensitivity, (v) => (s.sensitivity = v), 0.2, 8, 0.05, (v) => v.toFixed(2));
+    this.slider(form, 'Field of view', () => s.fov, (v) => (s.fov = v), 70, 130, 1, (v) => `${v}`);
+    this.slider(form, 'Zoom field of view', () => s.zoomFov, (v) => (s.zoomFov = v), 15, 70, 1, (v) => `${v}`);
+    this.slider(form, 'Volume', () => s.volume, (v) => (s.volume = v), 0, 1, 0.01, (v) => `${Math.round(v * 100)}%`);
+    this.slider(form, 'Render scale', () => s.renderScale, (v) => (s.renderScale = v), 0.5, 1, 0.05, (v) => `${Math.round(v * 100)}%`);
+    this.slider(form, 'Crosshair size', () => s.crosshairSize, (v) => (s.crosshairSize = v), 0.5, 2.5, 0.1, (v) => v.toFixed(1));
     this.choice(form, 'Crosshair', 'crosshairStyle', [
       ['cross', 'Cross'],
       ['dot', 'Dot'],
@@ -102,7 +112,7 @@ export class Menu {
     this.toggle(form, 'Weapon bob', 'viewBob');
     this.toggle(form, 'Invert mouse Y', 'invertY');
     this.toggle(form, 'Show FPS', 'showFps');
-    right.append(form);
+    settingsPanel.append(form);
 
     this.sessionButtons = el('div', 'menu-buttons');
     const reset = el('button', 'ghost session-only', 'Reset stats');
@@ -111,10 +121,12 @@ export class Menu {
     respawn.addEventListener('click', () => this.cb.onRespawn());
     const defaults = el('button', 'ghost', 'Default settings');
     defaults.addEventListener('click', () => {
+      // Tuning has its own reset; leave it alone here.
+      const tuning = this.settings.tuning;
       Object.assign(this.settings, DEFAULT_SETTINGS);
-      saveSettings(this.settings);
-      this.refreshers.forEach((f) => f());
-      this.cb.onChange();
+      this.settings.tuning = tuning;
+      this.refresh();
+      this.changed();
     });
     this.sessionButtons.append(reset, respawn, defaults);
     if (document.fullscreenEnabled) {
@@ -125,7 +137,20 @@ export class Menu {
       });
       this.sessionButtons.append(full);
     }
-    right.append(this.sessionButtons);
+    settingsPanel.append(this.sessionButtons);
+
+    const tuningPanel = this.buildTuning();
+    tuningPanel.classList.add('hidden');
+    right.append(settingsPanel, tuningPanel);
+
+    const showTab = (tuning: boolean): void => {
+      settingsTab.classList.toggle('on', !tuning);
+      tuningTab.classList.toggle('on', tuning);
+      settingsPanel.classList.toggle('hidden', tuning);
+      tuningPanel.classList.toggle('hidden', !tuning);
+    };
+    settingsTab.addEventListener('click', () => showTab(false));
+    tuningTab.addEventListener('click', () => showTab(true));
 
     columns.append(left, right);
     card.append(header, this.note, columns);
@@ -139,6 +164,7 @@ export class Menu {
 
   private changed(): void {
     saveSettings(this.settings);
+    this.onTuningChange?.();
     this.cb.onChange();
   }
 
@@ -151,10 +177,15 @@ export class Menu {
     return control;
   }
 
+  private refresh(): void {
+    this.refreshers.forEach((f) => f());
+  }
+
   private slider(
     form: HTMLElement,
     label: string,
-    key: 'sensitivity' | 'fov' | 'zoomFov' | 'volume' | 'renderScale' | 'crosshairSize',
+    get: () => number,
+    set: (v: number) => void,
     min: number,
     max: number,
     step: number,
@@ -168,17 +199,98 @@ export class Menu {
     input.step = String(step);
     const value = el('span', 'setting-value');
     const refresh = (): void => {
-      input.value = String(this.settings[key]);
-      value.textContent = format(this.settings[key]);
+      input.value = String(get());
+      value.textContent = format(get());
     };
     input.addEventListener('input', () => {
-      this.settings[key] = Number(input.value);
-      value.textContent = format(this.settings[key]);
+      set(Number(input.value));
+      value.textContent = format(get());
       this.changed();
     });
     control.append(input, value);
     this.refreshers.push(refresh);
     refresh();
+  }
+
+  /** Live gameplay tuning: the numbers that decide how movement and weapons feel. */
+  private buildTuning(): HTMLDivElement {
+    const panel = el('div', 'tab-panel');
+    panel.append(
+      el(
+        'p',
+        'tuning-intro',
+        'Change how the game plays, live. Speeds and distances are in Quake units (320 is the stock run speed; 32 units is about a metre).',
+      ),
+    );
+    const units = (v: number): string => `${Math.round(v)}`;
+    const secs = (v: number): string => `${v.toFixed(2)}s`;
+    const group = (title: string, rows: [string, keyof Tuning, number, number, number, (v: number) => string][]): void => {
+      panel.append(el('h3', '', title));
+      const form = el('div', 'settings');
+      for (const [label, key, min, max, step, format] of rows) {
+        this.slider(form, label, () => this.settings.tuning[key], (v) => (this.settings.tuning[key] = v), min, max, step, format);
+      }
+      panel.append(form);
+    };
+    group('Movement', [
+      ['Run speed', 'runSpeed', 200, 500, 10, units],
+      ['Jump speed', 'jumpSpeed', 180, 400, 5, units],
+      ['Gravity', 'gravity', 400, 1200, 25, units],
+      ['Knockback', 'knockback', 0.5, 2, 0.05, (v) => `×${v.toFixed(2)}`],
+    ]);
+    group('Rocket Launcher', [
+      ['Rocket speed', 'rocketSpeed', 500, 2500, 50, units],
+      ['Time between shots', 'rocketRefire', 0.3, 1.5, 0.05, secs],
+      ['Splash radius', 'rocketSplash', 40, 260, 10, units],
+    ]);
+    group('Orb Repeater', [
+      ['Orb speed', 'orbSpeed', 1000, 6000, 100, units],
+      ['Time between shots', 'orbRefire', 0.04, 0.3, 0.01, secs],
+    ]);
+    group('Laser Lance', [
+      ['Bolt speed', 'laserSpeed', 2500, 25000, 500, units],
+      ['Time between shots', 'laserRefire', 0.4, 3, 0.1, secs],
+    ]);
+
+    // The current values as text, so a set-up that feels right can be shared or made the default.
+    const out = el('input', 'tuning-out');
+    out.type = 'text';
+    out.readOnly = true;
+    out.id = 'tuning-values';
+    out.setAttribute('aria-label', 'Current tuning values');
+    const refreshOut = (): void => {
+      out.value = JSON.stringify(this.settings.tuning);
+    };
+    this.refreshers.push(refreshOut);
+    this.onTuningChange = refreshOut;
+    refreshOut();
+
+    const buttons = el('div', 'menu-buttons');
+    const copy = el('button', 'ghost', 'Copy values');
+    copy.addEventListener('click', () => {
+      const done = (): void => {
+        copy.textContent = 'Copied';
+        window.setTimeout(() => (copy.textContent = 'Copy values'), 1200);
+      };
+      const fallback = (): void => {
+        // Clipboard access refused: select the text so it can be copied by hand.
+        out.focus();
+        out.select();
+        copy.textContent = 'Selected — press Ctrl+C';
+        window.setTimeout(() => (copy.textContent = 'Copy values'), 2500);
+      };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(out.value).then(done, fallback);
+      else fallback();
+    });
+    const resetTuning = el('button', 'ghost', 'Reset tuning');
+    resetTuning.addEventListener('click', () => {
+      Object.assign(this.settings.tuning, DEFAULT_TUNING);
+      this.refresh();
+      this.changed();
+    });
+    buttons.append(copy, resetTuning);
+    panel.append(out, buttons);
+    return panel;
   }
 
   private toggle(form: HTMLElement, label: string, key: 'autoHop' | 'viewBob' | 'invertY' | 'showFps'): void {

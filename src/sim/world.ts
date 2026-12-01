@@ -23,7 +23,7 @@ import {
   WEAPON_RAISE_TIME,
 } from './constants';
 import type { MapData } from './mapdef';
-import { type MoveEnv, playerMaxs, playerMins, pmove } from './pmove';
+import { type MoveEnv, jumpPadVelocity, playerMaxs, playerMins, pmove } from './pmove';
 import { Rng } from './rng';
 import { TARGET_RESPAWN_DELAY, type Target, createTarget, knockTarget, updateTarget } from './targets';
 import {
@@ -85,8 +85,13 @@ export class World {
   topSpeed = 0;
   deaths = 0;
 
+  /** Movement tuning. Change it through applyTuning() so jump pads stay calibrated. */
   tuning: MoveTuning = TUNING_AIR_CONTROL;
   autoHop = true;
+  /** This world's weapon definitions; safe to adjust at runtime. */
+  readonly weapons: WeaponDef[] = WEAPONS.map((w) => ({ ...w }));
+  /** Multiplier on all knockback the player receives. */
+  knockbackScale = 1;
 
   private readonly rng: Rng;
   private readonly env: MoveEnv;
@@ -132,6 +137,12 @@ export class World {
     for (let i = 0; i < WEAPON_COUNT; i++) this.stats.push({ shots: 0, hits: 0, damage: 0, kills: 0 });
     map.targets.forEach((def, i) => this.targets.push(createTarget(i, def, this.rng)));
     this.respawnPlayer(0);
+  }
+
+  /** Switch movement tuning. Jump pads are re-aimed so they still land on their targets. */
+  applyTuning(tuning: MoveTuning): void {
+    this.tuning = tuning;
+    for (const pad of this.map.jumpPads) jumpPadVelocity(pad.from, pad.target, pad.apex, pad.velocity, tuning.gravity);
   }
 
   resetStats(): void {
@@ -195,7 +206,7 @@ export class World {
     this.updateProjectiles(dt);
 
     for (const t of this.targets) {
-      if (updateTarget(t, dt, this.time, this.col, this.rng, this.map.killY) === 'spawned') {
+      if (updateTarget(t, dt, this.time, this.col, this.rng, this.map.killY, this.tuning.gravity) === 'spawned') {
         this.events.push({ type: 'targetSpawn', targetId: t.id });
       }
     }
@@ -279,8 +290,9 @@ export class World {
     }
     if (p.refireTime > 0) return;
 
-    this.fire(WEAPONS[p.weapon], cmd);
-    p.refireTime += WEAPONS[p.weapon].refire;
+    const def = this.weapons[p.weapon];
+    this.fire(def, cmd);
+    p.refireTime += def.refire;
   }
 
   private fire(def: WeaponDef, cmd: UserCmd): void {
@@ -315,7 +327,7 @@ export class World {
     const { boundsMin: bmin, boundsMax: bmax } = this.map;
     for (const pr of this.projectiles) {
       if (!pr.active) continue;
-      const def = WEAPONS[pr.weapon];
+      const def = this.weapons[pr.weapon];
       pr.age += dt;
       const pos = pr.pos;
       if (
@@ -474,7 +486,7 @@ export class World {
   private knockPlayer(pushDir: Vec3, points: number): void {
     const p = this.player;
     const knock = Math.min(points, 200);
-    vma(p.velocity, p.velocity, pushDir, knock * KNOCKBACK_PER_POINT);
+    vma(p.velocity, p.velocity, pushDir, knock * KNOCKBACK_PER_POINT * this.knockbackScale);
     // Briefly suspend ground friction so the push isn't cancelled instantly.
     if (p.knockbackTime <= 0) p.knockbackTime = Math.min(0.2, Math.max(0.05, knock * 0.002));
   }
