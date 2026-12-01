@@ -46,6 +46,7 @@ const MODES: [GameMode, string, string][] = [
 
 const TIPS: string[] = [
   'You are always skiing: there is no friction, so the slopes do the work. Steer against the way you are going to brake.',
+  'In the air, strafe as in Quake: hold A or D and turn the mouse the same way, and your path bends round with it. Holding W alone does nothing up there.',
   'Boost as you start up the next rise, not at the bottom: it keeps the speed you built instead of spending it on the climb.',
   'Landing is where speed is won or lost. Come down on a slope that falls away in the direction you are travelling and you keep it all; land flat or into a rise and you lose what was aimed at the ground.',
   'Shots carry half of your own velocity, so lead less when chasing and more when crossing. The blast orb also throws you: fire at your feet to jump, at a price in health, which comes back only slowly.',
@@ -321,7 +322,8 @@ export class Menu {
       ['Boost power', 'boostPower', units],
       ['Boost time (full tank)', 'boostTime', secs],
       ['Refill time', 'refillTime', secs],
-      ['Carving', 'carve', units],
+      ['Carving (turning on the ground)', 'carve', units],
+      ['Air strafing', 'airStrafe', units],
       ['Hover-walk speed', 'runSpeed', one],
       ['Knockback', 'knockback', times],
     ]);

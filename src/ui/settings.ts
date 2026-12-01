@@ -20,6 +20,8 @@ export interface Tuning {
   runSpeed: number;
   /** How hard you can carve while skiing (m/s^2 of sideways acceleration). */
   carve: number;
+  /** How hard air strafing pushes (m/s^2): how sharply you can turn in the air. */
+  airStrafe: number;
   /** Multiplier on knockback you receive (blast jumps). */
   knockback: number;
   blastSpeed: number;
@@ -55,7 +57,8 @@ export const DEFAULT_TUNING: Tuning = {
   boostTime: 3,
   refillTime: 6.5,
   runSpeed: 18,
-  carve: 13,
+  carve: 26,
+  airStrafe: 70,
   knockback: 1,
   blastSpeed: 150,
   blastRefire: 1,
@@ -84,7 +87,8 @@ export const TUNING_RANGE: Record<keyof Tuning, Range> = {
   boostTime: [0.5, 10, 0.25],
   refillTime: [1, 20, 0.5],
   runSpeed: [4, 20, 0.5],
-  carve: [2, 40, 1],
+  carve: [2, 60, 1],
+  airStrafe: [0, 200, 5],
   knockback: [0.5, 3, 0.05],
   blastSpeed: [30, 200, 5],
   blastRefire: [0.3, 2, 0.05],

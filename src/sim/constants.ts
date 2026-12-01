@@ -38,6 +38,14 @@ export interface GlideTuning {
   airPushSpeed: number;
   /** ...at this acceleration (m/s^2). */
   airAccel: number;
+  /**
+   * Air strafing, as in Quake: in the air you are pushed towards where you
+   * are steering whenever your speed in that direction is under this small
+   * amount...
+   */
+  airStrafeSpeed: number;
+  /** ...this hard (m/s^2). Strafe and turn the view together and your path bends round with it. */
+  airStrafeAccel: number;
   /** Booster: upward acceleration. It has to beat gravity to lift you. */
   boostUp: number;
   /**
@@ -72,10 +80,12 @@ export const TUNING_GLIDE: GlideTuning = {
   skiPushSpeed: 18,
   skiStartAccel: 30,
   skiAccel: 3.5,
-  skiTurn: 13,
+  skiTurn: 26,
   skiBrake: 5,
   airPushSpeed: 8,
   airAccel: 8,
+  airStrafeSpeed: 1.5,
+  airStrafeAccel: 70,
   boostUp: 30,
   boostNear: 3,
   boostFar: 14,

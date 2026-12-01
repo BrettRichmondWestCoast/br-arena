@@ -453,26 +453,51 @@ describe('glide movement', () => {
     }
   });
 
-  it('never gains speed from steering in the air, with or without the booster', () => {
-    for (const boost of [false, true]) {
-      for (const v0 of [20, 60]) {
+  it('gains nothing in the air from steering along your travel, or from weaving with the keys alone', () => {
+    for (const v0 of [20, 60]) {
+      const { body, input, run } = setup(() => 0, { drag: 0, gravity: 0.001, boostUp: 0 });
+      body.origin.y = 300;
+      body.onGround = false;
+      body.velocity.z = -v0; // travelling "forwards" at yaw 0
+      input.forward = 1;
+      run(2);
+      expect(Math.hypot(body.velocity.x, body.velocity.z), `forwards from ${v0}`).toBeLessThan(v0 + 0.01);
+      // Tapping from side to side without turning the view: a nudge each way, no more.
+      input.forward = 0;
+      let fastest = 0;
+      run(3, (i) => {
+        input.right = Math.floor(i / 40) % 2 ? 1 : -1;
+        fastest = Math.max(fastest, Math.hypot(body.velocity.x, body.velocity.z));
+      });
+      expect(fastest, `weaving from ${v0}`).toBeLessThan(v0 + 0.2);
+    }
+  });
+
+  it('air strafes: strafing while turning the view bends your path round with it', () => {
+    for (const v0 of [20, 45]) {
+      const turned = (strafe: boolean): { heading: number; speed: number } => {
         const { body, input, run } = setup(() => 0, { drag: 0, gravity: 0.001, boostUp: 0 });
         body.origin.y = 300;
         body.onGround = false;
-        body.velocity.z = -v0; // travelling "forwards" at yaw 0
-        input.boost = boost;
-        let fastest = 0;
-        run(3, (i) => {
-          // Weave: steer forwards and hard to one side, then the other.
-          input.forward = 1;
-          input.right = Math.floor(i / 40) % 2 ? 1 : -1;
-          fastest = Math.max(fastest, Math.hypot(body.velocity.x, body.velocity.z));
+        body.velocity.z = -v0;
+        // Turn the view to the left at a steady rate, holding strafe-left (or nothing).
+        input.right = strafe ? -1 : 0;
+        run(1, (i) => {
+          input.yaw = (i / TICK_RATE) * 1.2;
         });
-        const allowed = Math.max(v0, boost ? TUNING_GLIDE.boostLateralMaxSpeed : TUNING_GLIDE.airPushSpeed);
-        expect(fastest, `boost ${boost}, from ${v0}`).toBeLessThan(allowed + 0.01);
-        // ...but it does turn you.
-        expect(Math.abs(body.velocity.x), `boost ${boost}, from ${v0}`).toBeGreaterThan(1);
-      }
+        const v = body.velocity;
+        return { heading: Math.atan2(-v.x, -v.z), speed: Math.hypot(v.x, v.z) };
+      };
+      const with_ = turned(true);
+      const without = turned(false);
+      // Without the key, turning the view does nothing to where you are going.
+      expect(without.heading).toBeCloseTo(0, 6);
+      // With it, your travel follows the view most of the way round...
+      expect(with_.heading, `from ${v0}`).toBeGreaterThan(0.8);
+      expect(with_.heading, `from ${v0}`).toBeLessThan(1.3);
+      // ...and you come out of the turn a little faster than you went in, not slower.
+      expect(with_.speed, `from ${v0}`).toBeGreaterThan(v0);
+      expect(with_.speed, `from ${v0}`).toBeLessThan(v0 * 1.25);
     }
   });
 

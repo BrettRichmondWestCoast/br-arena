@@ -71,8 +71,11 @@ There is one movement key.
 not for flying. It gives its full lift only within a few metres of the ground, where it carries your speed up
 a slope and over the crest; the higher above the sand you are the weaker it gets, and by 14 m up it can no
 longer hold you there. A whole tank from a standstill lifts you about 20 m. The tank lasts three seconds and
-only refills while the booster is off. In the air, steering (with or without the booster) turns you and can
-slow you, but never adds to the speed you have.
+only refills while the booster is off.
+
+**In the air you strafe, as in Quake.** Holding `W` along your direction of travel does nothing up there. Hold
+`A` or `D` and turn the mouse the same way, and your path bends round with the view, picking up a little speed
+as it goes. Strafing without turning the view only nudges you.
 
 While you stay on the surface your speed is conserved through dips and over crests, apart from a little air
 drag. It is lost on landing: whatever part of your velocity points into the ground when you touch down is gone,

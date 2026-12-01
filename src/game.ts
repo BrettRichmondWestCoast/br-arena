@@ -263,6 +263,7 @@ export class Game {
     g.runSpeed = t.runSpeed;
     g.skiPushSpeed = t.runSpeed;
     g.skiTurn = t.carve;
+    g.airStrafeAccel = t.airStrafe;
     world.knockbackScale = t.knockback;
     world.targetSpeed = t.targetSpeed;
     // Nobody shoots at the view behind the start menu. In a battle royale

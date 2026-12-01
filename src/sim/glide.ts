@@ -281,14 +281,22 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
         v.z *= k;
       }
     }
-  } else if (!boosting && wish > 0) {
-    // Steering in the air turns you and can slow you, and gets you moving
-    // from a standstill, but never adds to speed you already have.
-    const before = Math.hypot(v.x, v.z);
-    const a = T.airAccel * wish * dt;
-    v.x += wx * a;
-    v.z += wz * a;
-    capHorizontal(v, Math.max(before, T.airPushSpeed));
+  } else if (wish > 0) {
+    if (!boosting) {
+      // Steering in the air turns you a little and can slow you, and gets
+      // you moving from a standstill, without adding to speed you already have.
+      const before = Math.hypot(v.x, v.z);
+      const a = T.airAccel * wish * dt;
+      v.x += wx * a;
+      v.z += wz * a;
+      capHorizontal(v, Math.max(before, T.airPushSpeed));
+    }
+    // Air strafing, as in Quake. You are pushed towards where you are
+    // steering whenever you have next to no speed that way: nothing
+    // happens steering along your travel, but steer across it while turning
+    // the view the same way and the push keeps landing, so your path bends
+    // round with the mouse, and picks up a little speed as it goes.
+    push(v, wx, 0, wz, T.airStrafeSpeed * wish, T.airStrafeAccel, dt);
   }
 
   // --- accelerations for the ballistic step ---
