@@ -221,6 +221,22 @@ body {
 .meter {
   position: relative;
 }
+/* team mates: two slimmer bars side by side over your own */
+.mates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.mates .bar {
+  height: 6px;
+  background: rgba(8, 9, 14, 0.55);
+  border: 1px solid var(--panel-edge);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.mates .bar.gone {
+  opacity: 0.35;
+}
 .meter .bar {
   height: 9px;
   background: rgba(8, 9, 14, 0.55);

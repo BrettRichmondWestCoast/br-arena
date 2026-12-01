@@ -73,7 +73,10 @@ export class Hud {
   private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
   private readonly healthFill: HTMLDivElement;
-  private readonly healthLabel: HTMLSpanElement;
+  /** Teams: your two team mates' health, as a pair of slimmer bars over your own. No figures. */
+  private readonly mates: HTMLDivElement;
+  private readonly mateFills: HTMLDivElement[] = [];
+  private readonly lastMates = [-1, -1];
   private readonly speedFill: HTMLDivElement;
   private readonly energyFill: HTMLDivElement;
   private lastEnergy = -1;
@@ -135,10 +138,17 @@ export class Hud {
     bar.append(this.healthFill);
     const text = el('span', 'meter-text');
     this.healthValue = el('span', 'meter-value');
-    this.healthLabel = el('span', 'meter-label', 'HEALTH');
-    text.append(this.healthValue, this.healthLabel);
+    text.append(this.healthValue, el('span', 'meter-label', 'HEALTH'));
     row.append(bar, text);
-    vitals.append(row);
+    this.mates = el('div', 'mates hidden');
+    for (let i = 0; i < 2; i++) {
+      const mate = el('div', 'bar');
+      const fill = el('div', 'bar-fill health-fill');
+      mate.append(fill);
+      this.mates.append(mate);
+      this.mateFills.push(fill);
+    }
+    vitals.append(this.mates, row);
 
     // Up the left-hand side: booster energy, as a column that empties from the top. No figure.
     const energy = el('div', 'column energy');
@@ -299,7 +309,8 @@ export class Hud {
     const royale = world.royale;
     this.royale.classList.toggle('hidden', !royale);
     this.aliveLabel.textContent = world.teams.length ? 'TEAMS' : 'ALIVE';
-    this.healthLabel.textContent = world.teams.length ? 'TEAM HEALTH' : 'HEALTH';
+    this.mates.classList.toggle('hidden', world.teams.length === 0);
+    this.lastMates.fill(-1);
     this.feed.replaceChildren();
     this.banner.classList.add('hidden');
     this.root.classList.remove('spectating');
@@ -371,6 +382,19 @@ export class Hud {
       this.healthValue.classList.toggle('raised', max > base);
       this.healthFill.style.transform = `scaleX(${Math.min(1, hp / max)})`;
       this.healthFill.classList.toggle('low', hp <= world.healthBase * 0.3);
+    }
+    if (world.teams.length) {
+      const members = world.teams[0].members;
+      for (let i = 0; i < this.mateFills.length; i++) {
+        const t = world.targets[members[i + 1]];
+        // (An empty bar for one who is down; a dark one for one who is out for good.)
+        const shown = !t || t.out ? -2 : t.alive ? Math.round(Math.min(1, t.health / t.maxHealth) * 200) : 0;
+        if (shown === this.lastMates[i]) continue;
+        this.lastMates[i] = shown;
+        this.mateFills[i].style.transform = `scaleX(${Math.max(0, shown) / 200})`;
+        this.mateFills[i].classList.toggle('low', shown >= 0 && shown <= 60);
+        this.mateFills[i].parentElement!.classList.toggle('gone', shown === -2);
+      }
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {

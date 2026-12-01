@@ -397,7 +397,7 @@ export class Game {
     if (royale) {
       this.hud.toast(
         mode === 'teams'
-          ? 'Teams of three  ·  your team shares one pool of health  ·  last team standing wins'
+          ? 'Teams of three  ·  you cannot hurt your own side  ·  last team standing wins'
           : 'Battle royale  ·  the ground falls away from the outside in  ·  last one standing wins',
         7,
       );
@@ -583,9 +583,12 @@ export class Game {
         break;
       case 'playerDeath': {
         if (this.state === 'playing') sfx.down();
-        if (e.eliminated) break; // the banner says it
-        const teams = world.teams.length > 0;
-        const how = e.fell ? 'OVER THE EDGE' : e.attacker === PLAYER ? 'YOUR OWN BLAST' : teams ? 'TEAM DOWN' : 'SHOT DOWN';
+        if (e.eliminated) {
+          // The banner says it; unless, in teams, your side is still in it, when there is no banner yet.
+          if (world.teams.length && !world.teams[0].out) hud.toast('You are out  ·  your team fights on', 6);
+          break;
+        }
+        const how = e.fell ? 'OVER THE EDGE' : e.attacker === PLAYER ? 'YOUR OWN BLAST' : 'SHOT DOWN';
         let sub = e.fell || e.attacker < 0 ? '' : `by ${world.royale ? botName(e.attacker) : 'a bot'}`;
         if (world.royale) {
           const left = world.player.lives;
@@ -602,7 +605,7 @@ export class Game {
         if (e.by === 0 && this.state === 'playing') {
           sfx.life();
           const lives = world.player.lives;
-          hud.toast(`${e.eliminated ? 'Knocked out' : 'Brought down'} ${who}  ·  +225 health  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'}`, 3.5);
+          hud.toast(`Knocked out ${who}  ·  +75 health and a life for each of you  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'}`, 4);
         }
         break;
       }

@@ -3,8 +3,7 @@
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
 There are three ways to play it: an open **deathmatch** arena to practise in, a **battle royale** against bots
-in which the ground itself falls away until one player is left, and the same in **teams** of three who share
-one pool of health.
+in which the ground itself falls away until one player is left, and the same in **teams** of three.
 
 ![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
 
@@ -90,7 +89,7 @@ and nothing to zoom.
 | Weapon | Button | Speed | Damage | Refire | Full damage to | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Blast Orb | Left | 150 m/s | 66 direct; splash from 66 at the centre to 13 at its edge | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
-| Pulse Repeater | Right | 200 m/s | 14 (+8 splash) | 0.1 s | 60 m | Dead straight; a rapid stream for tracking |
+| Pulse Repeater | Right | 200 m/s | 10 (+6 splash) | 0.1 s | 60 m | Dead straight; a rapid stream for tracking |
 
 Both carry half of your own velocity, so you do not outrun your shots but must allow for your own motion.
 
@@ -195,15 +194,13 @@ list of who got whom; it warns you only when you are actually over the edge.
 Pick **Teams** on the home page: a battle royale between teams of three (three teams with the usual number of
 bots; the *Opponents* slider sets how many). You are with two bots.
 
-- **One pool of health.** A team starts with 600 between them, and damage to any one of them comes out of it.
-  There is no hurting your own side. Everything said above about health applies to the pool: it comes back at
-  three points a second, damage dealt raises its maximum, and a health drop adds 100 to it.
-- **Down together.** When the pool runs out the whole team goes down. With a spare life they are all back
-  five seconds later, side by side just inside the edge, with a full pool; without one, the team is out.
-- **Bringing a team down** wins your own team a spare life (up to the limit of the moment) and 225 health
-  back, never past the pool's maximum.
-- **Over the edge.** One of a team falling costs the pool 200; if there is any left, the one who fell is back
-  in five seconds.
+- **Your own health and your own lives**, exactly as in the solo battle royale. There is no hurting your own
+  side. Your two team mates' health shows as a pair of slim bars above your own.
+- **A team is out when the last of its three is.** If you are knocked out first, you watch, and your team can
+  still win without you.
+- **Knocking a team out** (landing the hit that puts its last member out) wins every one of your team a spare
+  life, up to the limit of the moment, and 75 health, never past their maximum. That is on top of what each
+  kill gives the one who made it.
 - **Last team standing wins.**
 
 Team mates share a colour and a shape, and no two teams have the same shape, so the kill feed calls teams by
@@ -211,7 +208,7 @@ theirs ("the hexagons").
 
 ## The HUD
 
-Deliberately little. Health is a bar along the bottom, half the width of the screen, with its figure small at
+Deliberately little. Health is a bar along the bottom (with your team mates' above it, in teams), half the width of the screen, with its figure small at
 the right-hand end. Booster energy is a column up the left-hand side and speed a column up the right, neither
 with a figure. There
 is a crosshair, a hit marker, damage numbers, and an arc

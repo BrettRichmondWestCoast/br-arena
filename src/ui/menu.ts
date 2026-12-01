@@ -45,7 +45,7 @@ const MODES: [GameMode, string, string][] = [
   [
     'teams',
     'Teams',
-    'Battle royale in teams of three. Your team shares one pool of 600 health and its lives. Last team standing wins.',
+    'Battle royale in teams of three. You cannot hurt your own side, and knocking a whole team out rewards all of yours. Last team standing wins.',
   ],
 ];
 

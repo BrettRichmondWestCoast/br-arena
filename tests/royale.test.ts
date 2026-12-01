@@ -209,12 +209,12 @@ describe('health', () => {
     const events = run(w, cmd, 0.5, () => aim(w, cmd, w.targets[0]));
     cmd.pulse = false;
     const dealt = hits(events).reduce((sum, e) => sum + e.damage, 0);
-    expect(dealt).toBeGreaterThanOrEqual(40);
+    expect(dealt).toBeGreaterThanOrEqual(20);
     expect(p.maxHealth).toBeCloseTo(PLAYER_MAX_HEALTH + dealt * MAX_HEALTH_GAIN, 9);
     // The health itself has to grow into the room.
     expect(p.health).toBeLessThan(PLAYER_MAX_HEALTH + 0.6);
     run(w, cmd, 3);
-    expect(p.health).toBeGreaterThan(PLAYER_MAX_HEALTH + 2);
+    expect(p.health).toBeGreaterThan(PLAYER_MAX_HEALTH + 0.9);
     expect(p.health).toBeLessThanOrEqual(p.maxHealth);
   });
 
@@ -800,7 +800,7 @@ describe('teams', () => {
     return all;
   };
 
-  it('are threes, starting together, each with one pool of six hundred and one spare life', () => {
+  it('are threes, starting together, each player with their own health and their own spare life', () => {
     const w = match();
     expect(w.mode).toBe('teams');
     expect(TEAM_SIZE).toBe(3);
@@ -809,14 +809,12 @@ describe('teams', () => {
     expect(w.standing).toBe(3);
     expect(w.teams[0].members).toEqual([PLAYER, 0, 1]);
     expect(w.teams[1].members).toEqual([2, 3, 4]);
-    for (const team of w.teams) {
-      expect(team.health).toBe(600);
-      expect(team.maxHealth).toBe(600);
-      expect(team.lives).toBe(1);
+    expect(w.player.health).toBe(PLAYER_MAX_HEALTH);
+    expect(w.player.lives).toBe(1);
+    for (const t of w.targets) {
+      expect(t.health).toBe(PLAYER_MAX_HEALTH);
+      expect(t.lives).toBe(1);
     }
-    // Everyone reads the team's health as their own.
-    expect(w.player.health).toBe(600);
-    expect(w.targets[3].health).toBe(600);
     // Team mates start side by side; other teams are a long way round the rim.
     const d = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
     expect(d(w.player.origin, w.targets[0].pos)).toBeLessThan(50);
@@ -829,129 +827,115 @@ describe('teams', () => {
     expect(real.teams.every((team) => team.members.length === TEAM_SIZE)).toBe(true);
   });
 
-  it('take damage to any one of them out of what they all share', () => {
+  it('hurt only the one who is hit', () => {
     const w = match();
-    const [, a, b] = [w.targets[2], w.targets[3], w.targets[4]];
-    const events = fireAt(w, w.targets[2], 30, () => w.teams[1].health < 560);
+    const events = fireAt(w, w.targets[2], 30, () => w.targets[2].health < 170);
     const dealt = hits(events).reduce((sum, e) => sum + e.damage, 0);
     expect(dealt).toBeGreaterThan(0);
-    expect(w.teams[1].health).toBe(600 - dealt);
-    // The ones who were not touched are down by exactly as much.
-    expect(a.health).toBe(600 - dealt);
-    expect(b.health).toBe(600 - dealt);
-    // Your own team is untouched.
-    expect(w.teams[0].health).toBe(600);
+    expect(w.targets[2].health).toBe(PLAYER_MAX_HEALTH - dealt);
+    expect(w.targets[3].health).toBe(PLAYER_MAX_HEALTH);
+    expect(w.targets[4].health).toBe(PLAYER_MAX_HEALTH);
   });
 
   it('cannot hurt their own', () => {
     const w = match();
     const events = fireAt(w, w.targets[0], 2);
     expect(hits(events).length).toBe(0);
-    expect(w.teams[0].health).toBe(600);
-    // A blast among your team mates hurts nobody but (a little) you.
-    const blast = w.weapons[W_ROCKET];
-    blast.drop = 0;
+    expect(w.targets[0].health).toBe(PLAYER_MAX_HEALTH);
+    // A blast among your team mates hurts none of them.
+    w.weapons[W_ROCKET].drop = 0;
     const cmd = emptyCmd();
     aim(w, cmd, w.targets[1]);
     cmd.attack = true;
-    const after = run(w, cmd, 2);
-    expect(hits(after).length).toBe(0);
+    expect(hits(run(w, cmd, 2)).length).toBe(0);
   });
 
-  it('go down together when the pool runs out, come back together, and are out the second time', () => {
+  it('are out when the last of them is, which wins the team that did it a life and some health each', () => {
     const w = match();
     const team = w.teams[1];
-    const mine = w.teams[0];
-    mine.health = 300;
-    team.health = 10;
-    let events = fireAt(w, w.targets[2], 20, () => team.down);
-    expect(team.down).toBe(true);
-    expect(team.out).toBe(false);
-    expect(team.lives).toBe(0);
-    for (const id of team.members) expect(w.targets[id].alive).toBe(false);
-    expect(events.find((e) => e.type === 'teamDown')).toEqual({ type: 'teamDown', team: 1, by: 0, fell: false, eliminated: false });
-    // Whoever did it: a life for their team, and three players' worth of the kill bonus.
-    expect(mine.lives).toBe(2);
-    expect(w.player.lives).toBe(2);
-    expect(mine.health).toBeCloseTo(300 + KILL_HEAL * TEAM_SIZE, 6);
-    expect(KILL_HEAL * TEAM_SIZE).toBe(225);
-    expect(w.standing).toBe(3);
-
-    // Five seconds, and they are all back, together, with a full pool.
-    events = run(w, emptyCmd(), RESPAWN_DELAY + 0.2);
-    expect(team.down).toBe(false);
-    expect(team.health).toBe(600);
-    for (const id of team.members) expect(w.targets[id].alive).toBe(true);
-    expect(events.filter((e) => e.type === 'targetSpawn').length).toBe(3);
-    const [x, y] = [w.targets[2].pos, w.targets[4].pos];
-    expect(Math.hypot(x.x - y.x, x.z - y.z)).toBeLessThan(60);
-
-    // No life left: this time they are out, and the bonus is never more than the pool holds.
-    mine.health = 590;
-    team.health = 10;
-    events = fireAt(w, w.targets[2], 30, () => team.out);
+    w.player.health = 50;
+    w.targets[0].health = 60;
+    w.targets[1].health = 190;
+    const events: GameEvent[] = [];
+    for (const id of team.members) {
+      w.targets[id].lives = 0;
+      events.push(...shootDown(w, w.targets[id]));
+      expect(w.targets[id].out).toBe(true);
+      if (id !== team.members[2]) {
+        expect(team.out).toBe(false);
+        expect(w.standing).toBe(3);
+      }
+    }
     expect(team.out).toBe(true);
-    expect(events.find((e) => e.type === 'teamDown')).toMatchObject({ team: 1, by: 0, eliminated: true });
-    expect(mine.health).toBe(mine.maxHealth);
-    expect(mine.lives).toBe(3);
     expect(w.standing).toBe(2);
-    run(w, emptyCmd(), RESPAWN_DELAY + 1);
-    for (const id of team.members) expect(w.targets[id].alive).toBe(false);
+    expect(events.filter((e) => e.type === 'teamDown')).toEqual([{ type: 'teamDown', team: 1, by: 0, fell: false, eliminated: true }]);
+    // Your team mates, who fired nothing: a life each, and seventy-five health, though never past the maximum.
+    expect(w.targets[0].lives).toBe(2);
+    expect(w.targets[0].health).toBe(60 + KILL_HEAL);
+    expect(w.targets[1].health).toBe(PLAYER_MAX_HEALTH);
+    // You: three kills' worth, and the team's on top of the last.
+    expect(w.player.health).toBe(Math.min(PLAYER_MAX_HEALTH, 50 + KILL_HEAL * 4));
+    expect(w.player.lives).toBe(3);
+    expect(w.over).toBe(false);
   });
 
   it('are won by the last team standing', () => {
     const w = match();
     for (const k of [1, 2]) {
-      w.teams[k].lives = 0;
-      w.teams[k].health = 10;
-      fireAt(w, w.targets[w.teams[k].members[0]], 30, () => w.teams[k].out);
+      for (const id of w.teams[k].members) {
+        w.targets[id].lives = 0;
+        shootDown(w, w.targets[id]);
+      }
     }
     expect(w.standing).toBe(1);
     expect(w.over).toBe(true);
     expect(w.place).toBe(1);
-    expect(w.player.alive).toBe(true);
   });
 
-  it('take you down with them, and put you out when the lives are gone', () => {
-    const w = match();
-    w.botsShoot = true;
-    w.botDamage = 1;
-    const mine = w.teams[0];
-    mine.health = 30;
-    const events: GameEvent[] = [];
-    while (!mine.down && w.time < 120) events.push(...run(w, emptyCmd(), 0.5));
-    expect(mine.down).toBe(true);
-    expect(w.player.down).toBe(true);
-    expect(w.targets[0].alive).toBe(false);
-    expect(events.find((e) => e.type === 'playerDeath')).toMatchObject({ eliminated: false });
-    events.length = 0;
-    events.push(...run(w, emptyCmd(), RESPAWN_DELAY + 0.2));
-    expect(w.player.down).toBe(false);
-    expect(mine.health).toBeGreaterThan(400);
-    mine.health = 20;
-    while (!mine.out && w.time < 300) events.push(...run(w, emptyCmd(), 0.5));
-    expect(mine.out).toBe(true);
-    expect(w.player.alive).toBe(false);
-    expect(events.find((e) => e.type === 'royaleOver')).toMatchObject({ won: false, of: 3 });
-    expect(w.place).toBeGreaterThan(1);
-  });
-
-  it('lose a player\'s worth of health when one of them goes over the edge, and get them back', () => {
+  it('fight on without you when you are out, and can still win', () => {
     const w = match();
     w.zonePace = 200;
     while (w.zone.radius > 320) run(w, emptyCmd(), 1 / TICK_RATE);
     w.zonePace = 0;
-    const team = w.teams[1];
-    const t = w.targets[2];
-    const before = team.health;
-    drop(w, t.body!.origin);
-    run(w, emptyCmd(), 1 / TICK_RATE);
-    expect(team.health).toBe(before - PLAYER_MAX_HEALTH);
-    expect(t.alive).toBe(false);
-    expect(team.down).toBe(false);
-    expect(w.targets[3].alive).toBe(true);
-    run(w, emptyCmd(), RESPAWN_DELAY + 0.2);
-    expect(t.alive).toBe(true);
-    expect(t.health).toBe(team.health);
+    const p = w.player;
+    p.lives = 0;
+    drop(w, p.origin);
+    let events = run(w, emptyCmd(), 1 / TICK_RATE);
+    expect(p.alive).toBe(false);
+    expect(events.find((e) => e.type === 'playerDeath')).toMatchObject({ eliminated: true });
+    // Out yourself, but the team is not: nothing is decided yet.
+    expect(w.teams[0].out).toBe(false);
+    expect(events.some((e) => e.type === 'royaleOver')).toBe(false);
+    expect(w.place).toBe(0);
+    // The other teams go; yours is the last one left.
+    events = [];
+    for (const k of [1, 2]) {
+      for (const id of w.teams[k].members) {
+        const t = w.targets[id];
+        t.lives = 0;
+        drop(w, t.body!.origin);
+        events.push(...run(w, emptyCmd(), 1 / TICK_RATE));
+      }
+    }
+    expect(events.find((e) => e.type === 'royaleOver')).toMatchObject({ won: true, place: 1 });
+    expect(w.over).toBe(true);
+  });
+
+  it('are lost when your team mates follow you out', () => {
+    const w = match();
+    w.zonePace = 200;
+    while (w.zone.radius > 320) run(w, emptyCmd(), 1 / TICK_RATE);
+    w.zonePace = 0;
+    const events: GameEvent[] = [];
+    w.player.lives = 0;
+    drop(w, w.player.origin);
+    events.push(...run(w, emptyCmd(), 1 / TICK_RATE));
+    for (const id of [0, 1]) {
+      w.targets[id].lives = 0;
+      drop(w, w.targets[id].body!.origin);
+      events.push(...run(w, emptyCmd(), 1 / TICK_RATE));
+    }
+    expect(w.teams[0].out).toBe(true);
+    expect(events.filter((e) => e.type === 'royaleOver')).toEqual([{ type: 'royaleOver', won: false, place: 3, of: 3 }]);
   });
 });
