@@ -6,7 +6,6 @@ import type { WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
 import type { World } from '../sim/world';
-import { ZONE_GRACE } from '../sim/zone';
 import type { Settings } from './settings';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -51,11 +50,10 @@ const POP_TIME = 0.16;
 const FEED_LIFE_MS = 7000;
 const tmp = new THREE.Vector3();
 
-/** Seconds as m:ss. */
-function clock(seconds: number): string {
-  const s = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
+/** A heart, for a life in hand; chevrons, for the booster; a bolt, for the burst. */
+const ICON_HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5l-1.3-1.2C5.6 14.7 3 12.3 3 9.2 3 6.8 4.9 5 7.2 5c1.4 0 2.7.6 3.6 1.7L12 8l1.2-1.3C14.1 5.6 15.4 5 16.8 5 19.1 5 21 6.8 21 9.2c0 3.1-2.6 5.5-7.7 10.1L12 20.5z" fill="currentColor"/></svg>';
+const ICON_BOOST = '<svg viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 19l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_BURST = '<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13.5h5.5L9.5 22 19 10h-6l.5-8z" fill="currentColor"/></svg>';
 
 export class Hud {
   readonly root: HTMLDivElement;
@@ -93,7 +91,8 @@ export class Hud {
   private readonly aliveValue: HTMLSpanElement;
   private readonly aliveLabel: HTMLSpanElement;
   private readonly lifePips: HTMLElement[] = [];
-  private readonly zoneLine: HTMLDivElement;
+  private readonly lives: HTMLDivElement;
+  private readonly status: HTMLDivElement;
   private readonly feed: HTMLDivElement;
   private readonly banner: HTMLDivElement;
   private readonly bannerTitle: HTMLDivElement;
@@ -101,8 +100,6 @@ export class Hud {
   private lastAlive = -1;
   private lastLives = -1;
   private lastCap = -1;
-  private lastZone = '';
-  private zoneTimer = 0;
 
   private lastHealth = -1;
   private lastMax = -1;
@@ -129,16 +126,35 @@ export class Hud {
     // Above the bars: what you are carrying.
     this.buff = el('div', 'buff hidden');
 
-    // Along the bottom: health, a bar half the width of the screen with its figure, small, at the right-hand end.
+    // Along the bottom: health, as a bar half the width of the screen.
     const vitals = el('div', 'vitals');
     const row = el('div', 'meter');
     const bar = el('div', 'bar');
     this.healthFill = el('div', 'bar-fill health-fill');
     bar.append(this.healthFill);
-    const text = el('span', 'meter-text');
-    this.healthValue = el('span', 'meter-value');
-    text.append(this.healthValue, el('span', 'meter-label', 'HEALTH'));
-    row.append(bar, text);
+    row.append(bar);
+    vitals.append(row);
+
+    // Bottom left: your health as a figure, and above it (in a battle royale) the spare lives, a heart in a ring for each.
+    const self = el('div', 'self');
+    this.lives = el('div', 'lives hidden');
+    for (let i = 0; i < TEAM_MAX_LIVES; i++) {
+      const pip = el('i');
+      pip.innerHTML = ICON_HEART;
+      this.lives.append(pip);
+      this.lifePips.push(pip);
+    }
+    const health = el('div', 'self-health');
+    this.healthValue = el('span', 'self-value');
+    health.append(this.healthValue, el('span', 'self-label', 'HEALTH'));
+    self.append(this.lives, health);
+
+    // Top left: how many are left in it, and under that your team mates.
+    this.status = el('div', 'status');
+    this.royale = el('div', 'count hidden');
+    this.aliveLabel = el('span', 'count-label', 'ALIVE');
+    this.aliveValue = el('span', 'count-value', '0');
+    this.royale.append(this.aliveLabel, this.aliveValue);
     this.mates = el('div', 'mates hidden');
     for (let i = 0; i < 2; i++) {
       const mate = el('div', 'mate');
@@ -151,17 +167,23 @@ export class Hud {
       this.mateFills.push(fill);
       this.mateNames.push(name);
     }
-    vitals.append(row);
+    this.status.append(this.royale, this.mates);
 
-    // Up the right-hand side: the burst, filling as it recovers and bright when it is ready.
-    const burst = el('div', 'column burst');
-    this.burstFill = el('div', 'column-fill burst-fill');
-    burst.append(this.burstFill);
-
-    // Up the left-hand side: booster energy, as a column that empties from the top. No figure.
-    const energy = el('div', 'column energy');
-    this.energyFill = el('div', 'column-fill energy-fill');
-    energy.append(this.energyFill);
+    // Bottom right: the booster's tank over the burst's recovery, each a bar with its sign beside it.
+    const gauges = el('div', 'gauges');
+    const gauge = (icon: string, fill: string): HTMLDivElement => {
+      const line = el('div', 'gauge');
+      const sign = el('span', 'gauge-icon');
+      sign.innerHTML = icon;
+      const track = el('div', 'bar');
+      const inner = el('div', `bar-fill ${fill}`);
+      track.append(inner);
+      line.append(sign, track);
+      gauges.append(line);
+      return inner;
+    };
+    this.energyFill = gauge(ICON_BOOST, 'energy-fill');
+    this.burstFill = gauge(ICON_BURST, 'burst-fill');
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
@@ -171,25 +193,6 @@ export class Hud {
     }
     this.toastNode = el('div', 'toast');
     this.damageLayer = el('div', 'damage-layer');
-
-    // Top centre: the state of a battle royale.
-    this.royale = el('div', 'panel royale hidden');
-    const cells = el('div', 'royale-row');
-    const alive = el('div', 'royale-cell');
-    this.aliveValue = el('span', 'royale-value', '0');
-    this.aliveLabel = el('span', 'label', 'ALIVE');
-    alive.append(this.aliveLabel, this.aliveValue);
-    const lives = el('div', 'royale-cell');
-    const pips = el('span', 'lives');
-    for (let i = 0; i < TEAM_MAX_LIVES; i++) {
-      const pip = el('i');
-      pips.append(pip);
-      this.lifePips.push(pip);
-    }
-    lives.append(el('span', 'label', 'SPARE LIVES'), pips);
-    cells.append(alive, lives);
-    this.zoneLine = el('div', 'royale-zone');
-    this.royale.append(cells, this.zoneLine);
 
     // Top right: who got whom.
     this.feed = el('div', 'feed');
@@ -208,11 +211,10 @@ export class Hud {
       this.buff,
       this.death,
       vitals,
-      this.mates,
-      energy,
-      burst,
+      self,
+      this.status,
+      gauges,
       this.fps,
-      this.royale,
       this.feed,
       this.toastNode,
       this.banner,
@@ -313,6 +315,7 @@ export class Hud {
     this.mateNames.forEach((n, i) => (n.textContent = mates[i] ?? ''));
     const royale = world.royale;
     this.royale.classList.toggle('hidden', !royale);
+    this.lives.classList.toggle('hidden', !royale);
     this.aliveLabel.textContent = world.teams.length ? 'TEAMS' : 'ALIVE';
     this.mates.classList.toggle('hidden', world.teams.length === 0);
     this.lastMates.fill(-1);
@@ -332,8 +335,6 @@ export class Hud {
     this.lastCount = -2;
     this.lastBuff = -1;
     this.lastCap = -1;
-    this.lastZone = '';
-    this.zoneTimer = 0;
   }
 
   /** Add a line to the list of who got whom. `tone` picks it out: 'you' did it, or it was done to 'me'. */
@@ -383,7 +384,7 @@ export class Hud {
       this.lastHealth = hp;
       this.lastMax = max;
       const base = world.healthBase;
-      this.healthValue.textContent = max > base ? `${hp} / ${max}` : String(hp);
+      this.healthValue.textContent = String(hp);
       this.healthValue.classList.toggle('raised', max > base);
       this.healthFill.style.transform = `scaleX(${Math.min(1, hp / max)})`;
       this.healthFill.classList.toggle('low', hp <= world.healthBase * 0.3);
@@ -404,13 +405,13 @@ export class Hud {
     const ready = Math.round(Math.min(1, 1 - (p.burstAt - world.time) / BURST_COOLDOWN) * 100);
     if (ready !== this.lastBurst) {
       this.lastBurst = ready;
-      this.burstFill.style.transform = `scaleY(${ready / 100})`;
+      this.burstFill.style.transform = `scaleX(${ready / 100})`;
       this.burstFill.classList.toggle('ready', ready >= 100);
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
       this.lastEnergy = energy;
-      this.energyFill.style.transform = `scaleY(${p.energy / ENERGY_MAX})`;
+      this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
       this.energyFill.classList.toggle('low', energy < 15);
     }
     // --- double damage, while it lasts ---
@@ -431,7 +432,7 @@ export class Hud {
       if (waiting) this.deathCount.textContent = `Back in ${count}`;
     }
 
-    if (world.royale) this.updateRoyale(dt, world);
+    if (world.royale) this.updateRoyale(world);
 
     // --- where the last few hits came from ---
     for (const a of this.hurtArcs) {
@@ -519,7 +520,7 @@ export class Hud {
 
   // --- battle royale -------------------------------------------------------------------
 
-  private updateRoyale(dt: number, world: World): void {
+  private updateRoyale(world: World): void {
     const p = world.player;
     const alive = world.standing;
     if (alive !== this.lastAlive) {
@@ -536,33 +537,5 @@ export class Hud {
       this.lifePips.forEach((pip, i) => pip.classList.toggle('gone', i >= world.lifeCap));
     }
 
-    // What the edge is doing, and where you are in relation to it. A few times a second is plenty.
-    this.zoneTimer -= dt;
-    if (this.zoneTimer <= 0) {
-      this.zoneTimer = 0.2;
-      const z = world.zone;
-      const r = Math.hypot(p.origin.x, p.origin.z);
-      const edge = z.radius - r;
-      const left = (ZONE_GRACE - z.elapsed) / Math.max(world.zonePace, 0.01);
-      let text: string;
-      let alarm = false;
-      if (world.over) text = 'Match over';
-      else if (!p.alive) text = 'Out — watching the rest';
-      else if (z.done) text = 'No ground left';
-      else if (!z.moving) text = `The collapse begins in ${clock(left)}`;
-      else if (edge > 1500) text = 'The desert is falling away';
-      else if (edge < 0) {
-        text = 'Over the edge — get back in';
-        alarm = true;
-      } else {
-        text = '';
-      }
-      this.zoneLine.classList.toggle('hidden', text === '');
-      if (text !== this.lastZone) {
-        this.lastZone = text;
-        this.zoneLine.textContent = text;
-      }
-      this.zoneLine.classList.toggle('alarm', alarm);
-    }
   }
 }

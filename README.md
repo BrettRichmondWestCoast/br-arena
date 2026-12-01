@@ -224,10 +224,11 @@ round again), so the kill feed calls teams by both ("the teal hexagons").
 
 ## The HUD
 
-Deliberately little. Health is a bar along the bottom (with your team mates' above it, in teams), half the width of the screen, with its figure small at
-the right-hand end. Booster energy is a column up the left-hand side and the burst's recovery a column up the
-right, neither with a figure. Speed is not shown. There
-is a crosshair, a hit marker, damage numbers, and an arc
+Deliberately little. Bottom left is your health as a large figure, and in a battle royale your spare lives
+above it, a heart in a ring for each. Along the bottom is the health bar. Bottom right are two bars, each with
+its sign: the booster's tank over the burst's recovery. Top left is how many players (or teams) are left, and
+in teams your team mates' names and health. Speed is not shown, and nothing is said about the edge: watch for
+it. There is a crosshair, a hit marker, damage numbers, and an arc
 pointing at whoever just hit you, faint and in their colour. Nothing rolls, shakes or dips the
 view: where the mouse points is all that moves it. No weapon is drawn and there is nothing to pick.
 
