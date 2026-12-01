@@ -1,9 +1,11 @@
-// "Dune Sea" — a vast pit of rolling sand.
+// "Dune Sea" — a vast pit of sand mountains.
 //
-// A bowl nearly two kilometres across whose floor is a field of dunes: long
-// crests with broad faces to ski down, rolling hills between them, and calmer
-// flats here and there. The bowl wall rises 170 m at the edge, so the whole
-// arena is one enormous half-pipe that always hands your speed back.
+// A bowl a mile across whose floor is anything but flat: dunes the size of
+// hills, with long crests to launch from, broad faces to ski down and deep
+// troughs between them, over slower swells that lift whole regions into
+// massifs or sink them into basins. The bowl wall rises well above all of it
+// at the edge, so the arena is one enormous half-pipe that always hands your
+// speed back.
 //
 // The ground is generated from deterministic noise, so every client and a
 // future server build the identical surface from this code alone.
@@ -19,11 +21,11 @@ const CELL_SIZE = 4;
 const SEED = 20;
 
 /** Where the dune floor gives way to the bowl wall, and where the wall crests. */
-const PIT_RADIUS = 540;
-const RIM_RADIUS = 800;
-const RIM_HEIGHT = 170;
+const PIT_RADIUS = 520;
+const RIM_RADIUS = 900;
+const RIM_HEIGHT = 230;
 /** Players are turned back here, most of the way up the wall. */
-const PLAY_RADIUS = 770;
+const PLAY_RADIUS = 850;
 
 function smooth(t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -35,28 +37,32 @@ export function duneHeight(x: number, z: number): number {
   const r = Math.hypot(x, z);
 
   // The pit: a shallow dish, then the wall, then the open desert beyond the rim.
-  const dish = 16 * Math.min(r / PIT_RADIUS, 1.6) ** 2;
+  const dish = 24 * Math.min(r / PIT_RADIUS, 1) ** 2;
   const wall = RIM_HEIGHT * smooth((r - PIT_RADIUS) / (RIM_RADIUS - PIT_RADIUS));
-  const beyond = -80 * smooth((r - RIM_RADIUS) / 320);
+  const beyond = -110 * smooth((r - RIM_RADIUS) / 340);
 
-  // Big dunes: long crests lying across the wind. The coordinates are turned
+  // Massifs and basins: whole regions raised or sunk.
+  const massif = (noise2(x / 640, z / 640, SEED + 41) - 0.5) * 130;
+
+  // Great dunes: long crests lying across the wind. The coordinates are turned
   // off-axis and bent by a slow warp so no two crests run quite parallel.
-  const u = x * 0.8 + z * 0.6 + (noise2(x / 420, z / 420, SEED + 3) - 0.5) * 220;
-  const w = -x * 0.6 + z * 0.8 + (noise2(x / 380, z / 380, SEED + 5) - 0.5) * 160;
-  const n = noise2(u / 310, w / 200, SEED);
-  // Ridged noise gives crests; the small constant rounds them off so they can be skied over.
-  const big = (1 - Math.sqrt((2 * n - 1) ** 2 + 0.03)) * 36;
+  const u = x * 0.8 + z * 0.6 + (noise2(x / 420, z / 420, SEED + 3) - 0.5) * 240;
+  const w = -x * 0.6 + z * 0.8 + (noise2(x / 380, z / 380, SEED + 5) - 0.5) * 180;
+  const n = noise2(u / 350, w / 225, SEED);
+  // Ridged noise gives crests; the constant rounds them off, so they are
+  // smooth to ski over and never a knife edge.
+  const big = (1 - Math.sqrt((2 * n - 1) ** 2 + 0.08)) * 88;
 
-  // Rolling hills in between, and a gentle swell on top of everything.
-  const hills = (fbm2(x / 150, z / 150, SEED + 11, 2) - 0.5) * 24;
-  const swell = (noise2(x / 56, z / 56, SEED + 19) - 0.5) * 2.6;
+  // Hills in between, and a gentle swell on top of everything.
+  const hills = (fbm2(x / 170, z / 170, SEED + 11, 2) - 0.5) * 54;
+  const swell = (noise2(x / 56, z / 56, SEED + 19) - 0.5) * 3;
 
-  // Some regions are tall dune seas, others nearly flat pans.
-  const drama = 0.4 + 0.85 * smooth(noise2(x / 560, z / 560, SEED + 31) * 1.3 - 0.15);
+  // Some regions are towering dune seas, others merely rolling.
+  const drama = 0.5 + 0.8 * smooth(noise2(x / 560, z / 560, SEED + 31) * 1.3 - 0.15);
   // The wall itself is smoother, so it works as a ramp.
-  const onWall = 1 - 0.6 * smooth((r - PIT_RADIUS) / (RIM_RADIUS - PIT_RADIUS));
+  const onWall = 1 - 0.85 * smooth((r - PIT_RADIUS + 60) / (RIM_RADIUS - PIT_RADIUS));
 
-  return dish + wall + beyond + ((big + hills) * drama + swell) * onWall;
+  return dish + wall + beyond + (massif + (big + hills) * drama + swell) * onWall;
 }
 
 function buildTerrain(): Heightfield {
@@ -131,7 +137,8 @@ export function buildDuneSea(): MapData {
   /** A closed loop that follows the ground at a fixed clearance. */
   const hugging = (cx: number, cz: number, radius: number, lift: number): Vec3[] => {
     const pts: Vec3[] = [];
-    const count = Math.max(12, Math.round((radius * 2 * Math.PI) / 16));
+    // Close together, so the path between them follows even steep ground.
+    const count = Math.max(16, Math.round((radius * 2 * Math.PI) / 8));
     for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2;
       const x = cx + Math.cos(a) * radius;
@@ -165,7 +172,7 @@ export function buildDuneSea(): MapData {
     [110, 80, 60, 11],
     [-40, 170, 70, 12],
   ] as const) {
-    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(home.x + dx, home.z + dz, radius, 2.2) });
+    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(home.x + dx, home.z + dz, radius, 2.8) });
   }
   for (const [r, a, radius, speed] of [
     [300, 40, 70, 12],
@@ -174,7 +181,7 @@ export function buildDuneSea(): MapData {
     [420, 300, 100, 15],
   ] as const) {
     const [x, z] = polar(r, a);
-    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(x, z, radius, 2.2) });
+    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(x, z, radius, 2.8) });
   }
   // Soarers: fast arcs high overhead, like someone at the top of a long boost.
   for (const [r, a, radius, lift, speed] of [
@@ -216,7 +223,7 @@ export function buildDuneSea(): MapData {
   }
 
   // --- landmarks: pillars of light at the centre and around the rim ---
-  const beacons: Beacon[] = [{ x: 0, z: 0, color: [1.0, 0.86, 0.6], height: 520, radius: 3.2 }];
+  const beacons: Beacon[] = [{ x: 0, z: 0, color: [1.0, 0.86, 0.6], height: 640, radius: 3.2 }];
   for (let k = 0; k < 6; k++) {
     const [x, z] = polar(RIM_RADIUS, k * 60 + 30);
     beacons.push({ x, z, color: k % 2 ? [1.0, 0.35, 0.85] : [0.35, 0.85, 1.0], height: 420, radius: 4.5 });

@@ -8,7 +8,7 @@ export const TICK_DT = 1 / TICK_RATE;
 /** Ground flatter than this (normal.y) can be stood on and hover-walked over. */
 export const MIN_WALK_NORMAL = 0.7;
 /** How far above the ground a player's orb, and so their eye, floats. */
-export const GLIDE_HOVER = 1.4;
+export const GLIDE_HOVER = 1.7;
 /** Collision radius of a player's orb. */
 export const GLIDE_RADIUS = 0.6;
 export const ENERGY_MAX = 100;

@@ -158,7 +158,7 @@ export class Game {
     gfx.camera.updateProjectionMatrix();
     const uniforms = createTerrainUniforms(map);
     this.terrainCam = uniforms.camPos.value;
-    const mesh = await buildTerrainMesh(map, uniforms, (f) => this.menu.setLoading(f));
+    const mesh = await buildTerrainMesh(map, uniforms, gfx.renderer.capabilities.getMaxAnisotropy(), (f) => this.menu.setLoading(f));
     gfx.scene.add(mesh.group, buildBeacons(map), new Sky(map.sunDir).mesh);
     this.dust = new Dust();
     gfx.scene.add(this.dust.lines);

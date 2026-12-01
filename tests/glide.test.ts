@@ -508,21 +508,54 @@ describe('dune sea', () => {
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
       centre += t.height(Math.cos(a) * 150, Math.sin(a) * 150) / 16;
-      rim += t.height(Math.cos(a) * 800, Math.sin(a) * 800) / 16;
+      rim += t.height(Math.cos(a) * 900, Math.sin(a) * 900) / 16;
     }
-    expect(rim - centre).toBeGreaterThan(120);
+    expect(rim - centre).toBeGreaterThan(180);
+    // The wall stands clear above everything inside it.
+    let floorTop = -Infinity;
+    for (let x = -500; x <= 500; x += 10) {
+      for (let z = -500; z <= 500; z += 10) {
+        if (Math.hypot(x, z) < 500) floorTop = Math.max(floorTop, t.height(x, z));
+      }
+    }
+    expect(rim - floorTop).toBeGreaterThan(80);
+    expect(map.playRadius).toBeGreaterThan(800);
     for (let i = 0; i < t.heights.length; i += 97) expect(Number.isFinite(t.heights[i])).toBe(true);
-    // Varied: the floor is not flat.
+  });
+
+  it('has a floor of big, steep, but skiable hills', () => {
+    const t = map.terrain;
     let lo = Infinity;
     let hi = -Infinity;
-    for (let x = -400; x <= 400; x += 20) {
-      for (let z = -400; z <= 400; z += 20) {
+    let steep = 0;
+    let tooSteep = 0;
+    let count = 0;
+    for (let x = -480; x <= 480; x += 8) {
+      for (let z = -480; z <= 480; z += 8) {
+        if (Math.hypot(x, z) > 480) continue;
         const h = t.height(x, z);
         lo = Math.min(lo, h);
         hi = Math.max(hi, h);
+        const slope = Math.hypot(t.height(x + 1, z) - t.height(x - 1, z), t.height(x, z + 1) - t.height(x, z - 1)) / 2;
+        count++;
+        if (slope > Math.tan((25 * Math.PI) / 180)) steep++;
+        // Steeper than you can stand on: there should be very little of it.
+        if (slope > Math.tan((45.5 * Math.PI) / 180)) tooSteep++;
       }
     }
-    expect(hi - lo).toBeGreaterThan(40);
+    expect(hi - lo).toBeGreaterThan(120);
+    expect(steep / count).toBeGreaterThan(0.15);
+    expect(tooSteep / count).toBeLessThan(0.015);
+  });
+
+  it('keeps every drifting target clear of the sand all the way round its path', () => {
+    const w = new World(map);
+    for (const t of w.targets) {
+      if (t.kind !== 'floater') continue;
+      for (const p of t.pathPts) {
+        expect(p.y - map.terrain.height(p.x, p.z) - t.radius, `target ${t.id}`).toBeGreaterThan(1);
+      }
+    }
   });
 
   it('starts the player on a crest, and holding ski alone builds real speed', () => {

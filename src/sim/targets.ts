@@ -74,7 +74,9 @@ export interface Target {
 
 export const TARGET_RESPAWN_DELAY = 1.6;
 /** Skier bots hold themselves to about this speed (scaled by the target-speed setting). */
-const SKIER_CRUISE_SPEED = 46;
+const SKIER_CRUISE_SPEED = 32;
+/** How hard a bot can slow itself on the ground by feathering its skis (m/s^2). */
+const SKIER_FEATHER = 14;
 const PATH_SAMPLES_PER_SEGMENT = 24;
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
@@ -301,9 +303,18 @@ function updateSkier(t: Target, ctx: TargetCtx): void {
     input.boost = true;
   }
   if (speed > cruise * 1.15) {
-    // Going too fast for its brief: steer against its own travel, which brakes.
+    // Going too fast for its brief: steer against its own travel, which
+    // brakes, and on the ground feather the skis (a player does that by
+    // letting go of the ski key for an instant, which bites much harder).
     input.yaw = Math.atan2(-hx, -hz);
     input.forward = -1;
+    if (b.onGround) {
+      const sp = Math.hypot(v.x, v.y, v.z);
+      const k = Math.max(0, 1 - (SKIER_FEATHER * ctx.dt) / sp);
+      v.x *= k;
+      v.y *= k;
+      v.z *= k;
+    }
   } else {
     // Otherwise carve towards the goal, pushing only while below cruising speed.
     input.yaw = Math.atan2(-gx, -gz);

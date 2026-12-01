@@ -28,6 +28,17 @@ const SAND_LIGHT: RGB = [0.9, 0.77, 0.6];
 const SAND_DARK: RGB = [0.8, 0.64, 0.5];
 
 export interface TerrainUniforms {
+  /** Baked light for the whole terrain, one texel per height sample: surface normal (x, z) and how much sun reaches it. */
+  lightTex: { value: THREE.Texture | null };
+  /** Pools of coloured light around the beacons, on the same grid. */
+  poolTex: { value: THREE.Texture | null };
+  /** World (x, z) to texture coordinates: uv = xz * scale + offset. */
+  texScale: { value: number };
+  texOffset: { value: number };
+  sunDir: { value: THREE.Vector3 };
+  sunColor: { value: THREE.Vector3 };
+  skyColor: { value: THREE.Vector3 };
+  ambientColor: { value: THREE.Vector3 };
   camPos: { value: THREE.Vector3 };
   /** Horizontal direction of the sun, for the warm side of the haze. */
   sunAz: { value: THREE.Vector2 };
@@ -44,7 +55,18 @@ export interface TerrainUniforms {
 
 export function createTerrainUniforms(map: MapData): TerrainUniforms {
   const az = new THREE.Vector2(map.sunDir.x, map.sunDir.z).normalize();
+  const t = map.terrain;
+  const n = t.cells + 1;
   return {
+    lightTex: { value: null },
+    poolTex: { value: null },
+    // Texel centres sit exactly on the height samples.
+    texScale: { value: 1 / (n * t.cellSize) },
+    texOffset: { value: (0.5 - t.origin / t.cellSize) / n },
+    sunDir: { value: new THREE.Vector3(map.sunDir.x, map.sunDir.y, map.sunDir.z) },
+    sunColor: { value: new THREE.Vector3(...map.sunColor) },
+    skyColor: { value: new THREE.Vector3(...map.skyColor) },
+    ambientColor: { value: new THREE.Vector3(...map.ambientColor) },
     camPos: { value: new THREE.Vector3() },
     sunAz: { value: az },
     fogWarm: { value: new THREE.Vector3(...DUSK.horizonWarm) },
@@ -58,20 +80,26 @@ export function createTerrainUniforms(map: MapData): TerrainUniforms {
 }
 
 const VERT = /* glsl */ `
-attribute vec3 tint;
-varying vec3 vTint;
 varying vec3 vWorld;
-varying vec3 vNormal;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
-  vNormal = normal;
-  vTint = tint;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
 
+// All of the shading comes from two textures laid over the whole terrain, so
+// it is the same whatever level of detail the geometry underneath is at, and
+// a shadow's edge is a smooth line rather than a row of triangle teeth.
 const FRAG = /* glsl */ `
+uniform sampler2D lightTex;
+uniform sampler2D poolTex;
+uniform float texScale;
+uniform float texOffset;
+uniform vec3 sunDir;
+uniform vec3 sunColor;
+uniform vec3 skyColor;
+uniform vec3 ambientColor;
 uniform vec3 camPos;
 uniform vec2 sunAz;
 uniform vec3 fogWarm;
@@ -81,11 +109,19 @@ uniform vec4 dlPos[${TERRAIN_DLIGHTS}];
 uniform vec3 dlColor[${TERRAIN_DLIGHTS}];
 uniform vec4 ringPos[${TERRAIN_RINGS}];
 uniform vec4 ringCol[${TERRAIN_RINGS}];
-varying vec3 vTint;
 varying vec3 vWorld;
-varying vec3 vNormal;
 void main() {
-  vec3 c = vTint;
+  vec2 uv = vWorld.xz * texScale + texOffset;
+  vec4 baked = texture2D(lightTex, uv);
+  vec2 nxz = baked.rg * 2.0 - 1.0;
+  vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
+
+  // Low sun with its baked soft shadow, sky light from above, a little from everywhere.
+  vec3 light = sunColor * (baked.b * max(dot(n, sunDir), 0.0)) + skyColor * (0.55 + 0.45 * n.y) + ambientColor;
+  light += texture2D(poolTex, uv).rgb;
+  // Sand: one colour, drifting very slightly lighter on crests and darker on steep faces.
+  vec3 sand = mix(vec3(${SAND_DARK.join(', ')}), vec3(${SAND_LIGHT.join(', ')}), clamp(0.5 + (n.y - 0.92) * 4.0, 0.0, 1.0));
+  vec3 c = sand * light;
   vec3 toFrag = vWorld - camPos;
   float dist = length(toFrag);
 
@@ -99,7 +135,6 @@ void main() {
   }
 
   // Dynamic lights: shots and orbs light the sand as they pass.
-  vec3 n = normalize(vNormal);
   vec3 l = vec3(0.0);
   for (int i = 0; i < ${TERRAIN_DLIGHTS}; i++) {
     vec3 d = dlPos[i].xyz - vWorld;
@@ -133,22 +168,27 @@ const LOD_DISTANCES = [0, 400, 800, 1500];
 /** Skirts hang this far below chunk edges to hide the seams between detail levels. */
 const SKIRT = 5;
 
-/** Per-vertex normals and baked light for the whole grid. */
+/**
+ * Light for the whole terrain, one RGBA texel per height sample.
+ * `light`: surface normal x and z, then how much of the sun gets through.
+ * `pools`: the coloured light beacons throw on the sand around them.
+ */
 async function bake(
   t: Heightfield,
   map: MapData,
   onProgress?: (f: number) => void,
-): Promise<{ normals: Float32Array; tints: Float32Array }> {
+): Promise<{ light: Uint8Array; pools: Uint8Array }> {
   const n = t.cells + 1;
   const cs = t.cellSize;
   const H = t.heights;
-  const normals = new Float32Array(n * n * 3);
-  const tints = new Float32Array(n * n * 3);
+  const light = new Uint8Array(n * n * 4);
+  const pools = new Uint8Array(n * n * 4);
   const sun = map.sunDir;
   const maxY = t.maxY;
   const origin = t.origin;
   const inv = 1 / cs;
   const PENUMBRA = 0.035;
+  const byte = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
 
   // Bilinear height: plenty for shadow rays, and much cheaper than bicubic.
   const heightAt = (x: number, z: number): number => {
@@ -182,14 +222,12 @@ async function bake(
       const nx = -hx * nl;
       const ny = nl;
       const nz = -hz * nl;
-      normals[k * 3] = nx;
-      normals[k * 3 + 1] = ny;
-      normals[k * 3 + 2] = nz;
 
-      // Sun, with a soft shadow from marching towards it over the terrain.
-      const ndl = nx * sun.x + ny * sun.y + nz * sun.z;
+      // How much sun reaches this point: a soft shadow from marching towards
+      // it over the terrain. Faces turned well away from the sun are dark
+      // whatever is in the way, so they skip the march.
       let lit = 0;
-      if (ndl > 0) {
+      if (nx * sun.x + ny * sun.y + nz * sun.z > -0.15) {
         lit = 1;
         let step = cs * 1.5;
         for (let d = step; lit > 0; d += step) {
@@ -200,14 +238,11 @@ async function bake(
           if (v < lit) lit = v < 0 ? 0 : v;
           step *= 1.09;
         }
-        lit *= ndl;
       }
-
-      // Sky light from above, a little ambient from everywhere.
-      const sky = 0.55 + 0.45 * ny;
-      let r = map.sunColor[0] * lit + map.skyColor[0] * sky + map.ambientColor[0];
-      let g = map.sunColor[1] * lit + map.skyColor[1] * sky + map.ambientColor[1];
-      let b = map.sunColor[2] * lit + map.skyColor[2] * sky + map.ambientColor[2];
+      light[k * 4] = byte(nx * 0.5 + 0.5);
+      light[k * 4 + 1] = byte(nz * 0.5 + 0.5);
+      light[k * 4 + 2] = byte(lit);
+      light[k * 4 + 3] = 255;
 
       // Landmarks cast a pool of their own colour onto the sand around them.
       for (const bc of map.beacons) {
@@ -216,17 +251,12 @@ async function bake(
         const d2 = dx * dx + dz * dz;
         if (d2 < 110 * 110) {
           const f = 1 - Math.sqrt(d2) / 110;
-          r += bc.color[0] * f * f * 0.9;
-          g += bc.color[1] * f * f * 0.9;
-          b += bc.color[2] * f * f * 0.9;
+          pools[k * 4] = byte(pools[k * 4] / 255 + bc.color[0] * f * f * 0.9);
+          pools[k * 4 + 1] = byte(pools[k * 4 + 1] / 255 + bc.color[1] * f * f * 0.9);
+          pools[k * 4 + 2] = byte(pools[k * 4 + 2] / 255 + bc.color[2] * f * f * 0.9);
         }
       }
-
-      // Sand: one colour, drifting very slightly lighter on crests and darker in the lee of steep faces.
-      const mixv = Math.min(1, Math.max(0, 0.5 + (ny - 0.92) * 4));
-      tints[k * 3] = (SAND_DARK[0] + (SAND_LIGHT[0] - SAND_DARK[0]) * mixv) * r;
-      tints[k * 3 + 1] = (SAND_DARK[1] + (SAND_LIGHT[1] - SAND_DARK[1]) * mixv) * g;
-      tints[k * 3 + 2] = (SAND_DARK[2] + (SAND_LIGHT[2] - SAND_DARK[2]) * mixv) * b;
+      pools[k * 4 + 3] = 255;
     }
     if (performance.now() - slice > 14) {
       onProgress?.((j / n) * 0.8);
@@ -234,40 +264,35 @@ async function bake(
       slice = performance.now();
     }
   }
-  return { normals, tints };
+  return { light, pools };
+}
+
+/** Wrap baked data as a smoothly filtered texture covering the terrain. */
+function dataTexture(data: Uint8Array, size: number, anisotropy: number): THREE.DataTexture {
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = anisotropy;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /** Geometry for one chunk at one level of detail, positions relative to (cx, cy, cz). */
-function chunkGeometry(
-  t: Heightfield,
-  normals: Float32Array,
-  tints: Float32Array,
-  i0: number,
-  j0: number,
-  stride: number,
-  cx: number,
-  cy: number,
-  cz: number,
-): THREE.BufferGeometry {
+function chunkGeometry(t: Heightfield, i0: number, j0: number, stride: number, cx: number, cy: number, cz: number): THREE.BufferGeometry {
   const n = t.cells + 1;
   const m = CHUNK / stride;
   const side = m + 1;
   const count = side * side + side * 4;
   const pos = new Float32Array(count * 3);
-  const nor = new Float32Array(count * 3);
-  const col = new Float32Array(count * 3);
   let v = 0;
   const put = (gi: number, gj: number, drop: number): void => {
-    const k = gj * n + gi;
     pos[v * 3] = t.origin + gi * t.cellSize - cx;
-    pos[v * 3 + 1] = t.heights[k] - drop - cy;
+    pos[v * 3 + 1] = t.heights[gj * n + gi] - drop - cy;
     pos[v * 3 + 2] = t.origin + gj * t.cellSize - cz;
-    nor[v * 3] = normals[k * 3];
-    nor[v * 3 + 1] = normals[k * 3 + 1];
-    nor[v * 3 + 2] = normals[k * 3 + 2];
-    col[v * 3] = tints[k * 3];
-    col[v * 3 + 1] = tints[k * 3 + 1];
-    col[v * 3 + 2] = tints[k * 3 + 2];
     v++;
   };
   for (let b = 0; b <= m; b++) for (let a = 0; a <= m; a++) put(i0 + a * stride, j0 + b * stride, 0);
@@ -295,8 +320,6 @@ function chunkGeometry(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  geo.setAttribute('tint', new THREE.BufferAttribute(col, 3));
   geo.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1));
   geo.computeBoundingSphere();
   return geo;
@@ -313,12 +336,17 @@ export interface TerrainMesh {
 export async function buildTerrainMesh(
   map: MapData,
   uniforms: TerrainUniforms,
+  maxAnisotropy: number,
   onProgress?: (f: number) => void,
 ): Promise<TerrainMesh> {
   const t0 = performance.now();
   const t = map.terrain;
   if (t.cells % CHUNK !== 0) throw new Error('terrain size must be a multiple of the chunk size');
-  const { normals, tints } = await bake(t, map, onProgress);
+  const { light, pools } = await bake(t, map, onProgress);
+  // A little anisotropic filtering keeps the shading crisp where the ground is seen edge-on.
+  const anisotropy = Math.min(4, maxAnisotropy);
+  uniforms.lightTex.value = dataTexture(light, t.cells + 1, anisotropy);
+  uniforms.poolTex.value = dataTexture(pools, t.cells + 1, anisotropy);
 
   const material = new THREE.ShaderMaterial({
     vertexShader: VERT,
@@ -345,7 +373,7 @@ export async function buildTerrainMesh(
       const lod = new THREE.LOD();
       lod.position.set(cx, cy, cz);
       for (let level = remote ? LOD_STRIDES.length - 1 : 0; level < LOD_STRIDES.length; level++) {
-        const mesh = new THREE.Mesh(chunkGeometry(t, normals, tints, i0, j0, LOD_STRIDES[level], cx, cy, cz), material);
+        const mesh = new THREE.Mesh(chunkGeometry(t, i0, j0, LOD_STRIDES[level], cx, cy, cz), material);
         mesh.matrixAutoUpdate = false;
         lod.addLevel(mesh, remote ? 0 : LOD_DISTANCES[level], 0.06);
         if (level === 0) triangles += (CHUNK * CHUNK * 2) | 0;
