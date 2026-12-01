@@ -65,6 +65,12 @@ export interface Target {
   /** Battle royale: extra lives in hand, and whether it has been knocked out for good. */
   lives: number;
   out: boolean;
+  /** Simulation time until which its shots do double damage (a pickup). */
+  damageUntil: number;
+  /** skier: something worth going out of its way for, and where. */
+  seek: boolean;
+  seekX: number;
+  seekZ: number;
   pos: Vec3;
   /** Position at the previous tick, for render interpolation. */
   prev: Vec3;
@@ -180,6 +186,10 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
     lastHitWeapon: W_ROCKET,
     lives: 0,
     out: false,
+    damageUntil: -1,
+    seek: false,
+    seekX: 0,
+    seekZ: 0,
     pos: vec3(),
     prev: vec3(),
     vel: vec3(),
@@ -267,6 +277,8 @@ export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv, 
   t.alive = true;
   t.spawnTime = time;
   t.lastHitBy = NOBODY;
+  t.damageUntil = -1;
+  t.seek = false;
   vset(t.vel, 0, 0, 0);
   switch (def.kind) {
     case 'floater':
@@ -366,6 +378,12 @@ function updateSkier(t: Target, ctx: TargetCtx): void {
     pickGoal(t, ctx);
     gx = t.wander.x - o.x;
     gz = t.wander.z - o.z;
+    gd = Math.hypot(gx, gz) || 1;
+  }
+  if (t.seek) {
+    // Something has fallen from the sky nearby: straight for it, whatever else was planned.
+    gx = t.seekX - o.x;
+    gz = t.seekZ - o.z;
     gd = Math.hypot(gx, gz) || 1;
   }
   gx /= gd;

@@ -84,7 +84,7 @@ export class Menu {
 
     const header = el('div', 'menu-header');
     const titles = el('div');
-    titles.append(el('h1', '', 'BR ARENA'));
+    titles.append(el('h1', '', 'THE PIT'));
     this.subtitle = el('div', 'menu-sub', SUBTITLE);
     titles.append(this.subtitle);
     this.playButton = el('button', 'play', 'Loading…');

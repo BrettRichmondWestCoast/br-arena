@@ -1,4 +1,4 @@
-# BR Arena
+# The Pit
 
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
@@ -112,8 +112,22 @@ Everyone, you and the bots alike, has 200 health.
 
 Shooting the practice targets earns nothing: only the bots count as players.
 
+**Being shot down costs five seconds.** A screen says what got you and counts down, and then you are back: at
+a spawn point in a deathmatch, on lasting ground in a battle royale (if you had a life to spend).
+
 **An orb's brightness is its health.** Nothing has a health bar. A player at full health is a bright, solid
 ball; one that is nearly gone is dim. One whose maximum has been raised glows further out than the rest.
+
+## Drops from the sky
+
+Every minute and a half to two minutes a few pickups fall from the sky, in either mode: one for every four
+players still in it (at least one), so there are never enough to go round. A message at the top of the screen
+says they are coming, and each comes down under a tall streak of light and then waits just above the sand.
+Whoever gets within five metres first has it. The bots go out of their way for them too.
+
+- **Health** (green): 100 more maximum health, and 100 health with it.
+- **Double damage** (gold): your shots do twice the damage to other people for 15 seconds. Anyone carrying it
+  wears a gold ring around their orb, and your own shows as a timer above the bars.
 
 ## Deathmatch: targets, and bots that shoot back
 
@@ -133,8 +147,8 @@ rules you do, and fight:
   setting. Changing course is the defence.
 - Its shots do 40% of normal damage to you by default.
 
-Their shots are red. A red arc beside the crosshair points to where a hit came from. Being destroyed puts you at
-another spawn point. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
+Their shots are red. A red arc beside the crosshair points to where a hit came from. Being shot down puts you at
+another spawn point, five seconds later. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
 to turn the shooting off, and sliders for the bots' aim and damage.
 
 ## Battle royale
@@ -149,7 +163,7 @@ Pick **Battle Royale** at the top of the menu. There are no drifters or sentries
   hole for as long as your booster lasts, and if the ground goes from under you there is a moment in which to
   boost back. Anyone who gets fifty metres below where the sand used to be is gone.
 - **Lives.** Everyone starts with one spare life. Being shot down or going over the edge spends one, and puts
-  you back somewhere on ground that is going to last, with full health. With none left you are out, and watch
+  you back, five seconds later, somewhere on ground that is going to last, with full health. With none left you are out, and watch
   the rest from above. Shooting someone down banks you another life; so does knocking them over the edge, if
   you hurt them in the eight seconds before they fell.
 - **Fewer lives can be held as the match goes on.** The most spare lives anyone may bank is three while the
@@ -160,14 +174,14 @@ Pick **Battle Royale** at the top of the menu. There are no drifters or sentries
 - **Last one standing wins.** `Enter` starts the next match once yours is decided.
 
 The break is drawn as a hot orange line along the lip, with a veil of lit dust rising from it so that it can be
-seen from below and from across the arena. The HUD shows how many are left, your spare lives, how far away the
-edge is, and a running list of who got whom.
+seen from below and from across the arena. The HUD shows how many are left, your spare lives, and a running
+list of who got whom; it warns you only when you are actually over the edge.
 
 ## The HUD
 
 Deliberately little. Health and energy are two stacked bars along the bottom, half the width of the screen,
 with their figures small at the right-hand end. Speed is a column up the right-hand side with no figure. There
-is a crosshair, a bar under it while the blast orb recharges, a hit marker, damage numbers, and a red arc
+is a crosshair, a hit marker, damage numbers, and a red arc
 pointing at whoever just hit you. No weapon is drawn and there is nothing to pick.
 
 ## How the code is organised

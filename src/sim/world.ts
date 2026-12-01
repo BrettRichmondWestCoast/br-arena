@@ -22,6 +22,17 @@ import {
   MUZZLE_FORWARD,
   PLAYER_MAX_HEALTH,
   ROYALE_MAX_LIVES,
+  PICKUP_DAMAGE_FACTOR,
+  PICKUP_DAMAGE_TIME,
+  PICKUP_HEALTH,
+  PICKUP_REACH,
+  PLAYERS_PER_DROP,
+  RESPAWN_DELAY,
+  DROP_FALL_SPEED,
+  DROP_HEIGHT,
+  DROP_HOVER,
+  DROP_INTERVAL_MAX,
+  DROP_INTERVAL_MIN,
   ROYALE_START_LIVES,
   SELF_DAMAGE_SCALE,
   TICK_DT,
@@ -37,6 +48,7 @@ import {
   type GameMode,
   NOBODY,
   PLAYER,
+  type PickupKind,
   type PlayerState,
   type UserCmd,
   WEAPON_COUNT,
@@ -61,6 +73,18 @@ export interface Projectile {
   prev: Vec3;
   vel: Vec3;
   age: number;
+}
+
+/** Something to pick up, fallen (or falling) from the sky. */
+export interface Pickup {
+  id: number;
+  kind: PickupKind;
+  active: boolean;
+  pos: Vec3;
+  /** Position at the previous tick, for render interpolation. */
+  prev: Vec3;
+  /** Still on its way down. */
+  falling: boolean;
 }
 
 export interface WeaponStats {
@@ -125,6 +149,10 @@ export class World {
   readonly prevOrigin: Vec3 = vec3();
   readonly projectiles: Projectile[] = [];
   readonly targets: Target[] = [];
+  /** What has fallen from the sky and not yet been taken. */
+  readonly pickups: Pickup[] = [];
+  /** When the next batch falls. */
+  nextDropAt = 0;
   /** Appended to as things happen; the presentation layer drains it. */
   readonly events: GameEvent[] = [];
   readonly stats: WeaponStats[] = [];
@@ -201,6 +229,9 @@ export class World {
       maxHealth: PLAYER_MAX_HEALTH,
       lastDamageTime: -100,
       alive: true,
+      down: false,
+      respawnAt: 0,
+      damageUntil: -1,
       lives: 0,
     };
     this.glideEnv = {
@@ -215,6 +246,7 @@ export class World {
     this.targetCtx = { dt: TICK_DT, time: 0, rng: this.rng, speedScale: 1, glide: this.botEnv, safeRadius: map.playRadius };
     for (let i = 0; i < WEAPON_COUNT; i++) this.stats.push({ shots: 0, hits: 0, damage: 0, kills: 0 });
     map.targets.forEach((def, i) => this.targets.push(createTarget(i, def, this.rng, this.botEnv)));
+    this.nextDropAt = this.rng.range(DROP_INTERVAL_MIN, DROP_INTERVAL_MAX);
     if (map.royale) this.lineUp(map.royale.ring);
     else this.respawnPlayer(0);
   }
@@ -235,6 +267,11 @@ export class World {
     let n = 1;
     for (const t of this.targets) if (t.body) n++;
     return n;
+  }
+
+  /** The player is in the world and on their feet: not knocked out, and not waiting to come back. */
+  private get playerUp(): boolean {
+    return this.player.alive && !this.player.down;
   }
 
   /** Battle royale: how many of them have not been knocked out of the match. */
@@ -279,6 +316,8 @@ export class World {
     p.health = p.maxHealth;
     p.lastDamageTime = -100;
     p.alive = true;
+    p.down = false;
+    p.damageUntil = -1;
     this.playerSpawnTime = this.time;
     this.playerHitBy = NOBODY;
     this.events.push({ type: 'respawn', yaw });
@@ -330,7 +369,8 @@ export class World {
 
     p.yaw = cmd.yaw;
     p.pitch = cmd.pitch;
-    if (p.alive) {
+    if (p.down && p.alive && this.time >= p.respawnAt) this.revivePlayer();
+    if (this.playerUp) {
       glideMove(p, cmd, dt, this.glideEnv);
       // When you are flying, all of your speed counts.
       const speed = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z);
@@ -371,11 +411,12 @@ export class World {
     }
 
     if (royale && !this.over) this.updateFalls();
+    this.updatePickups(dt);
 
     // Health comes back by itself, slowly, for every player.
     const heal = this.healthRegen * dt;
     if (heal > 0) {
-      if (p.alive && p.health < p.maxHealth) p.health = Math.min(p.maxHealth, p.health + heal);
+      if (this.playerUp && p.health < p.maxHealth) p.health = Math.min(p.maxHealth, p.health + heal);
       for (const t of this.targets) {
         if (t.body && t.alive && t.health < t.maxHealth) t.health = Math.min(t.maxHealth, t.health + heal);
       }
@@ -449,7 +490,7 @@ export class World {
 
   /** Is this player (PLAYER, or a target's id) in the world right now? */
   private living(id: number): boolean {
-    if (id === PLAYER) return this.player.alive;
+    if (id === PLAYER) return this.playerUp;
     const t = this.targets[id];
     return t !== undefined && t.alive;
   }
@@ -507,7 +548,7 @@ export class World {
     const near: { t: Target; d: number }[] = [];
     for (const t of this.targets) {
       if (!t.body) continue;
-      const d = t.alive && p.alive && this.botsShoot ? Math.hypot(t.pos.x - o.x, t.pos.z - o.z) : Infinity;
+      const d = t.alive && this.playerUp && this.botsShoot ? Math.hypot(t.pos.x - o.x, t.pos.z - o.z) : Infinity;
       if (d < BOT_HUNT_RANGE) near.push({ t, d });
       else this.setPrey(t, NOBODY);
     }
@@ -527,7 +568,7 @@ export class World {
       let best = NOBODY;
       let bestD = BOT_HUNT_RANGE;
       let current = Infinity;
-      if (p.alive) {
+      if (this.playerUp) {
         const d = Math.hypot(p.origin.x - t.pos.x, p.origin.z - t.pos.z);
         if (t.prey === PLAYER) current = d;
         if (d < bestD) {
@@ -709,7 +750,7 @@ export class World {
           }
         }
       }
-      if (!mine && p.alive) {
+      if (!mine && this.playerUp) {
         const f = segmentSphere(
           pos.x,
           pos.y,
@@ -795,17 +836,25 @@ export class World {
     if (gain <= 0) return;
     if (attacker === PLAYER) {
       const p = this.player;
-      if (p.alive) p.maxHealth = Math.min(PLAYER_MAX_HEALTH + MAX_HEALTH_BONUS, p.maxHealth + gain);
+      const cap = PLAYER_MAX_HEALTH + MAX_HEALTH_BONUS;
+      if (p.alive && p.maxHealth < cap) p.maxHealth = Math.min(cap, p.maxHealth + gain);
     } else if (attacker >= 0) {
       const t = this.targets[attacker];
-      if (t.alive) t.maxHealth = Math.min(t.def.health + MAX_HEALTH_BONUS, t.maxHealth + gain);
+      const cap = t.def.health + MAX_HEALTH_BONUS;
+      if (t.alive && t.maxHealth < cap) t.maxHealth = Math.min(cap, t.maxHealth + gain);
     }
+  }
+
+  /** How many times the usual damage someone's shots do just now (a pickup doubles it for a while). */
+  private power(attacker: number): number {
+    const until = attacker === PLAYER ? this.player.damageUntil : attacker >= 0 ? this.targets[attacker].damageUntil : -1;
+    return this.time < until ? PICKUP_DAMAGE_FACTOR : 1;
   }
 
   /** Returns true if the target took damage. `attacker` is PLAYER or another target's id. */
   private damageTarget(t: Target, amount: number, attacker: number, weapon: WeaponId, at: Vec3, splash: boolean, pushDir: Vec3): boolean {
     if (!t.alive) return false;
-    const dmg = Math.max(1, Math.round(amount));
+    const dmg = Math.max(1, Math.round(amount * this.power(attacker)));
     t.health -= dmg;
     t.lastHitTime = this.time;
     t.lastHitBy = attacker;
@@ -854,7 +903,7 @@ export class World {
 
     // The player is an orb floating above their contact point.
     const p = this.player;
-    if (struckPlayer || !p.alive) return hitAny;
+    if (struckPlayer || !this.playerUp) return hitAny;
     const o = p.origin;
     const cx = o.x - origin.x;
     const cy = o.y + GLIDE_HOVER - origin.y;
@@ -886,8 +935,9 @@ export class World {
   private damagePlayer(amount: number, attacker: number, weapon: WeaponId, from: Vec3): void {
     const p = this.player;
     // (Once a battle royale is decided there is nothing left to lose.)
-    if (!p.alive || this.over) return;
-    const dmg = Math.round(amount);
+    if (!this.playerUp || this.over) return;
+    // (Double damage is for other people: your own blast under your feet stays what it was.)
+    const dmg = Math.round(attacker === PLAYER ? amount : amount * this.power(attacker));
     if (dmg <= 0) return;
     p.health -= dmg;
     p.lastDamageTime = this.time;
@@ -926,7 +976,7 @@ export class World {
     this.awardLife(killer);
     if (t.lives > 0 && this.zone.radius > LAST_GROUND) {
       t.lives--;
-      t.respawnAt = this.time + TARGET_RESPAWN_DELAY;
+      t.respawnAt = this.time + RESPAWN_DELAY;
     } else {
       t.lives = 0;
       t.out = true;
@@ -940,9 +990,16 @@ export class World {
   private downPlayer(killer: number, fell: boolean): void {
     const p = this.player;
     this.deaths++;
+    vset(p.velocity, 0, 0, 0);
+    p.boosting = false;
+    p.skiing = false;
+    p.damageUntil = -1;
     if (this.mode !== 'royale') {
+      // Down, and back at a spawn point in a few seconds.
+      p.down = true;
+      p.health = 0;
+      p.respawnAt = this.time + RESPAWN_DELAY;
       this.events.push({ type: 'playerDeath', attacker: killer, fell, eliminated: false });
-      this.respawnPlayer();
       return;
     }
     if (killer !== PLAYER) this.awardLife(killer);
@@ -951,8 +1008,9 @@ export class World {
     this.events.push({ type: 'playerDeath', attacker: killer, fell, eliminated });
     if (!eliminated) {
       p.lives--;
-      this.safeSpot(PLAYER);
-      this.placePlayer(spot.x, spot.z, Math.atan2(spot.x, spot.z));
+      p.down = true;
+      p.health = 0;
+      p.respawnAt = this.time + RESPAWN_DELAY;
       return;
     }
 
@@ -980,6 +1038,134 @@ export class World {
     this.checkOver();
   }
 
+  /** The wait is over: back on the ground, somewhere it is worth being. */
+  private revivePlayer(): void {
+    if (this.mode !== 'royale') {
+      this.player.down = false;
+      this.respawnPlayer();
+    } else if (this.zone.radius <= LAST_GROUND) {
+      // Nothing left to come back to: the life in hand is no use now.
+      this.player.down = false;
+      this.player.lives = 0;
+      this.downPlayer(NOBODY, true);
+    } else {
+      this.safeSpot(PLAYER);
+      this.placePlayer(spot.x, spot.z, Math.atan2(spot.x, spot.z));
+    }
+  }
+
+  // --- pickups ---------------------------------------------------------------
+
+  /** Now and then a few things fall from the sky: fewer than there are players, so they are worth a fight. */
+  private updatePickups(dt: number): void {
+    const time = this.time;
+    const rng = this.rng;
+    const p = this.player;
+    if (time >= this.nextDropAt && !this.over) {
+      this.nextDropAt = time + rng.range(DROP_INTERVAL_MIN, DROP_INTERVAL_MAX);
+      const players = this.mode === 'royale' ? this.standing : this.players;
+      const count = Math.max(1, Math.floor(players / PLAYERS_PER_DROP));
+      const reach = this.safeRadius() * 0.7;
+      let health = 0;
+      let damage = 0;
+      if (reach > 15) {
+        for (let i = 0; i < count; i++) {
+          const kind: PickupKind = rng.next() < 0.5 ? 'health' : 'damage';
+          const a = rng.range(0, Math.PI * 2);
+          const r = Math.sqrt(rng.next()) * reach;
+          let pk = this.pickups.find((q) => !q.active);
+          if (!pk) {
+            pk = { id: this.pickups.length, kind, active: false, pos: vec3(), prev: vec3(), falling: true };
+            this.pickups.push(pk);
+          }
+          pk.kind = kind;
+          pk.active = true;
+          pk.falling = true;
+          const x = Math.cos(a) * r;
+          const z = Math.sin(a) * r;
+          vset(pk.pos, x, this.terrain.height(x, z) + DROP_HEIGHT, z);
+          vcopy(pk.prev, pk.pos);
+          if (kind === 'health') health++;
+          else damage++;
+        }
+        this.events.push({ type: 'drop', health, damage });
+      }
+    }
+
+    for (const pk of this.pickups) {
+      if (!pk.active) continue;
+      vcopy(pk.prev, pk.pos);
+      // Down to just above the sand, and then wherever the sand goes.
+      const rest = this.terrain.height(pk.pos.x, pk.pos.z) + DROP_HOVER;
+      if (pk.falling) {
+        pk.pos.y -= DROP_FALL_SPEED * dt;
+        if (pk.pos.y <= rest) pk.falling = false;
+      }
+      if (!pk.falling) pk.pos.y = rest;
+      if (this.terrain.sunk(pk.pos.x, pk.pos.z) > VOID_DEPTH) {
+        // The ground it was lying on has gone, and it with it.
+        pk.active = false;
+        continue;
+      }
+      // Whoever gets to it first has it.
+      let who = NOBODY;
+      let best = PICKUP_REACH;
+      if (this.playerUp) {
+        const d = Math.hypot(p.origin.x - pk.pos.x, p.origin.y + GLIDE_HOVER - pk.pos.y, p.origin.z - pk.pos.z);
+        if (d < best) {
+          best = d;
+          who = PLAYER;
+        }
+      }
+      for (const t of this.targets) {
+        if (!t.body || !t.alive) continue;
+        const d = Math.hypot(t.pos.x - pk.pos.x, t.pos.y - pk.pos.y, t.pos.z - pk.pos.z);
+        if (d < best) {
+          best = d;
+          who = t.id;
+        }
+      }
+      if (who === NOBODY) continue;
+      pk.active = false;
+      if (who === PLAYER) {
+        if (pk.kind === 'health') {
+          p.maxHealth += PICKUP_HEALTH;
+          p.health += PICKUP_HEALTH;
+        } else {
+          p.damageUntil = time + PICKUP_DAMAGE_TIME;
+        }
+      } else {
+        const t = this.targets[who];
+        if (pk.kind === 'health') {
+          t.maxHealth += PICKUP_HEALTH;
+          t.health += PICKUP_HEALTH;
+        } else {
+          t.damageUntil = time + PICKUP_DAMAGE_TIME;
+        }
+      }
+      this.events.push({ type: 'pickup', kind: pk.kind, who, pos: vclone(pk.pos) });
+    }
+
+    // Bots go out of their way for one that is close.
+    if (this.tick % 30 === 0) {
+      for (const t of this.targets) {
+        if (!t.body || !t.alive) continue;
+        t.seek = false;
+        let near = 260;
+        for (const pk of this.pickups) {
+          if (!pk.active) continue;
+          const d = Math.hypot(pk.pos.x - t.pos.x, pk.pos.z - t.pos.z);
+          if (d < near) {
+            near = d;
+            t.seek = true;
+            t.seekX = pk.pos.x;
+            t.seekZ = pk.pos.z;
+          }
+        }
+      }
+    }
+  }
+
   /** Battle royale: is there only one left? */
   private checkOver(): void {
     if (this.over || this.standing > 1) return;
@@ -999,7 +1185,7 @@ export class World {
   private updateFalls(): void {
     const p = this.player;
     const time = this.time;
-    if (p.alive && this.fallen(p.origin)) {
+    if (this.playerUp && this.fallen(p.origin)) {
       this.downPlayer(time - this.playerHitTime < FALL_CREDIT_TIME ? this.playerHitBy : NOBODY, true);
     }
     for (const t of this.targets) {
@@ -1038,7 +1224,7 @@ export class World {
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       let nearest = 1e9;
-      if (self !== PLAYER && p.alive) nearest = Math.hypot(p.origin.x - x, p.origin.z - z);
+      if (self !== PLAYER && this.playerUp) nearest = Math.hypot(p.origin.x - x, p.origin.z - z);
       for (const t of this.targets) {
         if (!t.alive || !t.body || t.id === self) continue;
         const d = Math.hypot(t.pos.x - x, t.pos.z - z);

@@ -104,3 +104,23 @@ export const ROYALE_MAX_LIVES = 3;
 // --- Weapons ---------------------------------------------------------------
 /** Projectiles start this far in front of the eye. */
 export const MUZZLE_FORWARD = 0.4375;
+
+// --- Pickups -----------------------------------------------------------------
+/** A batch falls from the sky this often (seconds, somewhere between the two)... */
+export const DROP_INTERVAL_MIN = 90;
+export const DROP_INTERVAL_MAX = 120;
+/** ...of one pickup for every this many players still in it (at least one): few enough to be fought over. */
+export const PLAYERS_PER_DROP = 4;
+/** They appear this far up and come down at this speed, to hang this far above the sand. */
+export const DROP_HEIGHT = 320;
+export const DROP_FALL_SPEED = 32;
+export const DROP_HOVER = 2.5;
+/** Getting this close to one takes it. */
+export const PICKUP_REACH = 5;
+/** What they give: this much more maximum health (and that much health with it)... */
+export const PICKUP_HEALTH = 100;
+/** ...or shots that do this many times the damage, for this long. */
+export const PICKUP_DAMAGE_FACTOR = 2;
+export const PICKUP_DAMAGE_TIME = 15;
+/** How long anyone shot down waits before coming back. */
+export const RESPAWN_DELAY = 5;

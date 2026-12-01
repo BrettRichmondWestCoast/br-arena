@@ -11,6 +11,13 @@ export const PLAYER = -1;
 /** In place of either: nobody did (the ground gave way, say). */
 export const NOBODY = -2;
 
+// --- Pickups ---------------------------------------------------------------
+/**
+ * health - raises maximum health by a hundred, and fills it
+ * damage - double damage for a while
+ */
+export type PickupKind = 'health' | 'damage';
+
 // --- Modes -----------------------------------------------------------------
 /**
  * deathmatch - the open arena: practice targets, bots, and you come back whenever you are shot down
@@ -83,6 +90,11 @@ export interface PlayerState {
   lastDamageTime: number;
   /** False once knocked out of a battle royale for good: a spectator from then on. */
   alive: boolean;
+  /** Shot down (or fallen) and waiting to come back, which happens at `respawnAt`. */
+  down: boolean;
+  respawnAt: number;
+  /** Simulation time until which their shots do double damage (a pickup). */
+  damageUntil: number;
   /** Battle royale: extra lives in hand. */
   lives: number;
 }
@@ -160,6 +172,10 @@ export type GameEvent =
       /** The victim had no lives left and is out of the match. */
       eliminated: boolean;
     }
+  /** Things to pick up have started to fall from the sky: how many of each. */
+  | { type: 'drop'; health: number; damage: number }
+  /** Somebody (PLAYER or a target id) reached one. */
+  | { type: 'pickup'; kind: PickupKind; who: number; pos: Vec3 }
   /** The ground has started to fall away. */
   | { type: 'zone' }
   /** The most spare lives anyone may hold has dropped (it does as the match goes on). */

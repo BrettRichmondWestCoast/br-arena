@@ -6,7 +6,11 @@ import {
   MAX_HEALTH_BONUS,
   MAX_HEALTH_GAIN,
   MAX_HEALTH_LOSS,
+  PICKUP_DAMAGE_TIME,
+  PICKUP_HEALTH,
+  PLAYERS_PER_DROP,
   PLAYER_MAX_HEALTH,
+  RESPAWN_DELAY,
   ROYALE_MAX_LIVES,
   ROYALE_START_LIVES,
   TICK_RATE,
@@ -469,7 +473,22 @@ describe('battle royale', () => {
     expect(death).toMatchObject({ fell: true, eliminated: false, attacker: NOBODY });
     expect(p.lives).toBe(0);
     expect(p.alive).toBe(true);
-    expect(p.health).toBe(PLAYER_MAX_HEALTH);
+    // Down, for five seconds: nothing moves you, you fire nothing, and nobody can hurt you.
+    expect(p.down).toBe(true);
+    expect(RESPAWN_DELAY).toBe(5);
+    const lying = { ...p.origin };
+    cmd.forward = 1;
+    cmd.attack = true;
+    events = run(w, cmd, RESPAWN_DELAY - 0.2);
+    expect(p.down).toBe(true);
+    expect(p.origin).toEqual(lying);
+    expect(events.some((e) => e.type === 'fire' || e.type === 'respawn' || e.type === 'playerDeath')).toBe(false);
+    cmd.forward = 0;
+    cmd.attack = false;
+    // Then back, whole, on ground that is still there.
+    events = run(w, cmd, 0.4);
+    expect(p.down).toBe(false);
+    expect(p.health).toBeGreaterThan(PLAYER_MAX_HEALTH - 1);
     expect(Math.hypot(p.origin.x, p.origin.z)).toBeLessThan(w.zone.radius);
     expect(w.terrain.sunk(p.origin.x, p.origin.z)).toBe(0);
     expect(events.some((e) => e.type === 'respawn')).toBe(true);
@@ -546,7 +565,7 @@ describe('battle royale', () => {
     expect(events.find((e) => e.type === 'kill')).toMatchObject({ killer: PLAYER, victim: t.id, eliminated: false, fell: false });
     expect(t.out).toBe(false);
     expect(w.standing).toBe(3);
-    events.push(...run(w, emptyCmd(), 2.5));
+    events.push(...run(w, emptyCmd(), RESPAWN_DELAY + 0.5));
     expect(events.some((e) => e.type === 'targetSpawn' && e.targetId === t.id)).toBe(true);
     expect(t.alive).toBe(true);
     expect(t.lives).toBe(0);
@@ -641,4 +660,98 @@ describe('battle royale', () => {
     expect(new Set(out.map((s) => s.split('>')[1])).size).toBe(out.length);
     expect(play().log).toBe(a.log);
   }, 60000);
+});
+
+describe('drops from the sky', () => {
+  /** Run until the first batch has fallen out of the sky, and return the events. */
+  const untilDrop = (w: World): GameEvent[] => {
+    const events: GameEvent[] = [];
+    while (!events.some((e) => e.type === 'drop') && w.time < 200) events.push(...run(w, emptyCmd(), 0.5));
+    return events;
+  };
+
+  it('come every minute and a half to two minutes, fewer than there are players', () => {
+    const w = new World(testMap([bot(100, 0), bot(-100, 0), bot(0, 100), bot(0, -100), bot(150, 150), bot(-150, 150), bot(150, -150)]));
+    w.botsShoot = false;
+    expect(w.pickups.filter((p) => p.active).length).toBe(0);
+    const first = untilDrop(w);
+    expect(w.time).toBeGreaterThanOrEqual(90);
+    expect(w.time).toBeLessThanOrEqual(120.5);
+    const drop = first.find((e) => e.type === 'drop')!;
+    const count = drop.type === 'drop' ? drop.health + drop.damage : 0;
+    // Eight players: two of them.
+    expect(count).toBe(Math.floor(8 / PLAYERS_PER_DROP));
+    expect(count).toBeLessThan(w.players);
+    const then = w.time;
+    const next = w.nextDropAt - then;
+    expect(next).toBeGreaterThan(89);
+    expect(next).toBeLessThan(121);
+  });
+
+  it('fall to just above the sand and wait there', () => {
+    const w = new World(testMap([]));
+    untilDrop(w);
+    const pk = w.pickups.find((p) => p.active)!;
+    expect(pk.falling).toBe(true);
+    expect(pk.pos.y).toBeGreaterThan(200);
+    const from = pk.pos.y;
+    run(w, emptyCmd(), 2);
+    expect(pk.pos.y).toBeLessThan(from - 30);
+    run(w, emptyCmd(), 15);
+    expect(pk.falling).toBe(false);
+    expect(pk.pos.y).toBeGreaterThan(0.5);
+    expect(pk.pos.y).toBeLessThan(5);
+    expect(pk.active).toBe(true);
+  });
+
+  it('give whoever reaches one a hundred more health, or double damage for fifteen seconds', () => {
+    const w = new World(testMap([sentry(-30, 2, 100000)]));
+    untilDrop(w);
+    run(w, emptyCmd(), 15);
+    const p = w.player;
+    const pk = w.pickups.find((q) => q.active)!;
+    const stand = (): void => {
+      p.origin.x = pk.pos.x;
+      p.origin.z = pk.pos.z;
+      p.origin.y = 0;
+    };
+
+    pk.kind = 'health';
+    p.health = 120;
+    stand();
+    let events = run(w, emptyCmd(), 1 / TICK_RATE);
+    expect(events.find((e) => e.type === 'pickup')).toMatchObject({ kind: 'health', who: PLAYER });
+    expect(pk.active).toBe(false);
+    expect(p.maxHealth).toBe(PLAYER_MAX_HEALTH + PICKUP_HEALTH);
+    expect(p.health).toBeCloseTo(120 + PICKUP_HEALTH, 0);
+
+    // Double damage: twice what a hit did before, for fifteen seconds and no longer.
+    p.origin.x = 0;
+    p.origin.z = 0;
+    const before = hits(shoot(w, W_ORB, 1))[0].damage;
+    pk.active = true;
+    pk.kind = 'damage';
+    stand();
+    events = run(w, emptyCmd(), 1 / TICK_RATE);
+    expect(events.find((e) => e.type === 'pickup')).toMatchObject({ kind: 'damage', who: PLAYER });
+    expect(p.damageUntil).toBeCloseTo(w.time + PICKUP_DAMAGE_TIME, 1);
+    p.origin.x = 0;
+    p.origin.z = 0;
+    expect(hits(shoot(w, W_ORB, 1))[0].damage).toBe(before * 2);
+    run(w, emptyCmd(), PICKUP_DAMAGE_TIME);
+    expect(hits(shoot(w, W_ORB, 1))[0].damage).toBe(before);
+  });
+
+  it('are worth a detour to a bot, and work for it the same way', () => {
+    const w = new World(testMap([bot(60, 60)]));
+    w.botsShoot = false;
+    const events = untilDrop(w);
+    const t = w.targets[0];
+    events.push(...run(w, emptyCmd(), 60));
+    const got = events.filter((e) => e.type === 'pickup' && e.who === t.id);
+    expect(got.length).toBe(1);
+    const e = got[0];
+    if (e.type === 'pickup' && e.kind === 'health') expect(t.maxHealth).toBeGreaterThanOrEqual(PLAYER_MAX_HEALTH + PICKUP_HEALTH - 1);
+    else expect(t.damageUntil).toBeGreaterThan(0);
+  });
 });

@@ -537,17 +537,35 @@ export class Game {
         this.kickRoll += Math.min(0.05, e.damage * 0.0012) * (Math.random() < 0.5 ? -1 : 1);
         break;
       case 'playerDeath': {
-        if (this.state !== 'playing') break;
-        if (world.mode !== 'royale') {
-          // The respawn that follows is what moves the view; this says why.
-          hud.toast(e.attacker === PLAYER ? 'Caught in your own blast — back at a spawn point' : 'Shot down by a bot — back at a spawn point', 3.5);
-          break;
-        }
-        sfx.down();
+        if (this.state === 'playing') sfx.down();
         if (e.eliminated) break; // the banner says it
-        const how = e.fell ? 'Over the edge' : e.attacker === PLAYER ? 'Caught in your own blast' : `Shot down by ${botName(e.attacker)}`;
-        const left = world.player.lives;
-        hud.toast(`${how}  ·  ${left === 0 ? 'no spare lives left' : left === 1 ? '1 spare life left' : `${left} spare lives left`}`, 4);
+        const how = e.fell ? 'OVER THE EDGE' : e.attacker === PLAYER ? 'YOUR OWN BLAST' : 'SHOT DOWN';
+        let sub = e.fell || e.attacker < 0 ? '' : `by ${world.mode === 'royale' ? botName(e.attacker) : 'a bot'}`;
+        if (world.mode === 'royale') {
+          const left = world.player.lives;
+          sub += `${sub ? '  ·  ' : ''}${left === 0 ? 'no spare lives left' : left === 1 ? '1 spare life left' : `${left} spare lives left`}`;
+        }
+        hud.setDeath(how, sub);
+        break;
+      }
+      case 'drop': {
+        if (this.state !== 'playing') break;
+        const parts: string[] = [];
+        if (e.health > 0) parts.push(e.health === 1 ? '1 health' : `${e.health} health`);
+        if (e.damage > 0) parts.push(e.damage === 1 ? '1 double damage' : `${e.damage} double damage`);
+        hud.toast(`Incoming from the sky  ·  ${parts.join(', ')}  ·  look for the lights`, 6);
+        sfx.life();
+        break;
+      }
+      case 'pickup': {
+        const gold = e.kind === 'damage';
+        effects.addLight(e.pos.x, e.pos.y, e.pos.z, gold ? 1.6 : 0.5, gold ? 1.2 : 1.6, gold ? 0.3 : 0.6, 16, 0.4);
+        if (e.who === PLAYER) {
+          if (this.state === 'playing') sfx.life();
+          hud.toast(gold ? 'Double damage for 15 seconds' : '+100 health, and room for it', 3.5);
+        } else if (world.mode === 'royale') {
+          hud.feedLine(`${botName(e.who)} took ${gold ? 'double damage' : 'health'}`);
+        }
         break;
       }
       case 'kill': {
@@ -693,6 +711,25 @@ export class Game {
     this.presentGlide(fxDt, running);
 
     this.targets.update(world, alpha, fxDt, cam);
+    // What has fallen from the sky: an orb of its colour under a tall streak of light, to be seen from afar.
+    const glows = this.effects.additive;
+    for (const pk of world.pickups) {
+      if (!pk.active) continue;
+      const x = pk.pos.x;
+      const y = pk.prev.y + (pk.pos.y - pk.prev.y) * alpha;
+      const z = pk.pos.z;
+      const gold = pk.kind === 'damage';
+      const r = gold ? 1.0 : 0.3;
+      const g = gold ? 0.8 : 1.0;
+      const b = gold ? 0.2 : 0.45;
+      const dist = Math.hypot(x - cam.position.x, y - cam.position.y, z - cam.position.z);
+      const pulse = 1 + Math.sin(world.time * 5 + pk.id) * 0.12;
+      glows.sprite(x, y, z, Math.max(9, dist * 0.03) * pulse, r, g, b, 0.55);
+      glows.disc(x, y, z, Math.max(2.4, dist * 0.008), r, g, b, 1);
+      glows.ring(x, y, z, Math.max(5, dist * 0.016) * pulse, r, g, b, 0.9);
+      for (let k = 1; k <= 7; k++) glows.sprite(x, y + k * k * 2.6, z, Math.max(3.2, dist * 0.012), r, g, b, 0.5 / k + 0.06);
+      this.effects.frameLight(x, y, z, r * 0.8, g * 0.8, b * 0.8, 14);
+    }
     this.projectiles.update(alpha, fxDt, cam.position);
     this.effects.update(fxDt, cam.position);
     if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);

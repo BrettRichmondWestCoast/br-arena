@@ -48,7 +48,11 @@ varying vec2 vUv;
 varying vec4 vColor;
 void main() {
   float d = length(vUv);
-  if (vColor.a > 1.0) {
+  if (vColor.a > 3.0) {
+    // A thin ring (asked for with an alpha above 3): a band of colour near the rim and nothing inside it.
+    float band = smoothstep(0.74, 0.84, d) * (1.0 - smoothstep(0.9, 1.0, d));
+    gl_FragColor = vec4(vColor.rgb, (vColor.a - 3.0) * band);
+  } else if (vColor.a > 1.0) {
     float edge = 1.0 - smoothstep(0.8, 1.0, d);
     gl_FragColor = vec4(mix(vec3(1.0), vColor.rgb, d * d), (vColor.a - 1.0) * edge);
   } else {
@@ -150,6 +154,11 @@ export class ParticleSystem {
    * Draw one solid ball of light this frame, `size` across: bright white in
    * the middle, the given colour at its rim, with a definite edge. `a` is 0..1.
    */
+  /** A thin ring of colour, for this frame only. */
+  ring(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number): void {
+    this.frame.push(x, y, z, size, r, g, b, 3 + (a > 1 ? 1 : a));
+  }
+
   disc(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number): void {
     this.frame.push(x, y, z, size, r, g, b, 1 + (a > 1 ? 1 : a));
   }

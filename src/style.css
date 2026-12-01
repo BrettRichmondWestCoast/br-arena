@@ -160,28 +160,52 @@ body {
   transform: rotate(45deg);
 }
 
-/* refire bar under the crosshair */
-.cooldown {
+/* shot down: what happened and how long until you are back */
+.death {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  background: radial-gradient(ellipse at center, rgba(40, 6, 8, 0.5), rgba(10, 4, 8, 0.86));
+}
+.death-title {
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #ff6a5c;
+}
+.death-sub {
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: #e3e7ee;
+}
+.death-count {
+  margin-top: 14px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* what you are carrying, just above the bars */
+.buff {
   position: absolute;
   left: 50%;
-  top: calc(50% + 30px);
-  width: 54px;
-  height: 4px;
-  margin-left: -27px;
-  background: rgba(0, 0, 0, 0.55);
-  border-radius: 2px;
-  overflow: hidden;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.cooldown.show {
-  opacity: 1;
-}
-.cooldown-fill {
-  width: 100%;
-  height: 100%;
-  background: var(--wcolor, #fff);
-  transform-origin: left center;
+  bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  color: #1a1304;
+  background: #ffd040;
+  border-radius: 4px;
+  box-shadow: 0 0 14px rgba(255, 208, 64, 0.6);
+  font-variant-numeric: tabular-nums;
 }
 
 /* vitals: two stacked bars along the bottom, half the width of the screen */
@@ -465,7 +489,6 @@ body {
 
 /* Out of the match and watching: nothing to aim, nothing to fire. */
 .hud.spectating .crosshair,
-.hud.spectating .cooldown,
 .hud.spectating .hitmarker {
   display: none;
 }

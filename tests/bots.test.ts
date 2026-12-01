@@ -119,9 +119,11 @@ describe('bots that shoot back', () => {
     const deaths = events.filter((e) => e.type === 'playerDeath');
     expect(deaths.length).toBeGreaterThan(0);
     expect(w.deaths).toBe(deaths.length);
-    // Each death is followed by a fresh start somewhere else (the first respawn is the world starting).
-    expect(events.filter((e) => e.type === 'respawn').length).toBe(deaths.length + 1);
-    expect(w.player.health).toBeGreaterThan(0);
+    // Each death is followed, after a wait, by a fresh start somewhere else (the first respawn is the world starting).
+    events.push(...run(w, cmd, 6));
+    const again = events.filter((e) => e.type === 'playerDeath').length;
+    expect(events.filter((e) => e.type === 'respawn').length).toBeGreaterThanOrEqual(again);
+    expect(events.filter((e) => e.type === 'respawn').length).toBeLessThanOrEqual(again + 1);
   });
 
   it('does scaled-down damage by default: a standing player survives a good while', () => {

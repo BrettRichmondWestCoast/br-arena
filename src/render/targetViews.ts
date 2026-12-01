@@ -154,6 +154,12 @@ export class TargetViews {
       const k = 0.35 + 0.65 * hp;
       glows.disc(x, y, z, Math.max(R * 2, dist * 0.006) * (1 + f * 0.15), v.r * k + (1 - v.r * k) * f, v.g * k + (1 - v.g * k) * f, v.b * k + (1 - v.b * k) * f, haze * (0.45 + 0.55 * hp));
 
+      // Double damage shows: a ring of gold standing off from the orb, turning slowly brighter and dimmer.
+      if (t.damageUntil > time) {
+        const size = Math.max(R * 3.6, dist * 0.011);
+        glows.ring(x, y, z, size, 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);
+      }
+
       // Pool of light on the sand underneath.
       world.terrain.sample(x, z, surf);
       const height = y - surf.y - t.radius;

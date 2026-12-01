@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { ENERGY_MAX, PLAYER_MAX_HEALTH, ROYALE_MAX_LIVES } from '../sim/constants';
-import { W_ROCKET, type WeaponId } from '../sim/types';
+import type { WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
 import type { World } from '../sim/world';
@@ -64,8 +64,13 @@ export class Hud {
   private readonly settings: Settings;
   private readonly crosshair: HTMLDivElement;
   private readonly hitmarker: HTMLDivElement;
-  private readonly cooldown: HTMLDivElement;
-  private readonly cooldownFill: HTMLDivElement;
+  private readonly death: HTMLDivElement;
+  private readonly deathTitle: HTMLDivElement;
+  private readonly deathSub: HTMLDivElement;
+  private readonly deathCount: HTMLDivElement;
+  private readonly buff: HTMLDivElement;
+  private lastBuff = -1;
+  private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
   private readonly healthFill: HTMLDivElement;
   private readonly speedFill: HTMLDivElement;
@@ -110,9 +115,14 @@ export class Hud {
     this.crosshair = el('div', 'crosshair');
     this.hitmarker = el('div', 'hitmarker');
     for (let i = 0; i < 4; i++) this.hitmarker.append(el('i'));
-    this.cooldown = el('div', 'cooldown');
-    this.cooldownFill = el('div', 'cooldown-fill');
-    this.cooldown.append(this.cooldownFill);
+    // Shot down: what happened, and how long until you are back.
+    this.death = el('div', 'death hidden');
+    this.deathTitle = el('div', 'death-title');
+    this.deathSub = el('div', 'death-sub');
+    this.deathCount = el('div', 'death-count');
+    this.death.append(this.deathTitle, this.deathSub, this.deathCount);
+    // Above the bars: what you are carrying.
+    this.buff = el('div', 'buff hidden');
 
     // Along the bottom: health over energy, each a bar half the width of the
     // screen with its figure, small, at the right-hand end.
@@ -178,7 +188,8 @@ export class Hud {
       this.damageLayer,
       this.crosshair,
       this.hitmarker,
-      this.cooldown,
+      this.buff,
+      this.death,
       vitals,
       speed,
       this.fps,
@@ -291,6 +302,8 @@ export class Hud {
     }
     this.lastAlive = -1;
     this.lastLives = -1;
+    this.lastCount = -2;
+    this.lastBuff = -1;
     this.lastCap = -1;
     this.lastZone = '';
     this.zoneTimer = 0;
@@ -313,6 +326,12 @@ export class Hud {
     this.bannerSub.textContent = sub;
     this.banner.classList.toggle('won', won);
     this.banner.classList.remove('hidden');
+  }
+
+  /** Say what brought the player down. The screen itself shows for as long as they are down. */
+  setDeath(title: string, sub: string): void {
+    this.deathTitle.textContent = title;
+    this.deathSub.textContent = sub;
   }
 
   /** Out of the match and watching: no crosshair, no weapons. */
@@ -356,13 +375,22 @@ export class Hud {
       this.speedFill.classList.toggle('fast', speed > 56);
     }
 
-    // --- the blast orb's cooldown, under the crosshair ---
-    const wait = p.refire[W_ROCKET];
-    this.cooldown.classList.toggle('show', wait > 0);
-    if (wait > 0) {
-      const def = world.weapons[W_ROCKET];
-      this.cooldownFill.style.transform = `scaleX(${1 - Math.min(1, wait / def.refire)})`;
-      this.cooldown.style.setProperty('--wcolor', cssColor(def.color));
+    // --- double damage, while it lasts ---
+    const boost = Math.ceil(Math.max(0, p.damageUntil - world.time));
+    if (boost !== this.lastBuff) {
+      this.lastBuff = boost;
+      this.buff.classList.toggle('hidden', boost <= 0);
+      this.buff.textContent = `DOUBLE DAMAGE  ${boost}`;
+    }
+
+    // --- shot down: count the seconds until you are back ---
+    const waiting = p.down && p.alive;
+    const count = waiting ? Math.ceil(Math.max(0, p.respawnAt - world.time)) : -1;
+    if (count !== this.lastCount) {
+      this.lastCount = count;
+      this.death.classList.toggle('hidden', !waiting);
+      this.root.classList.toggle('spectating', waiting || !p.alive);
+      if (waiting) this.deathCount.textContent = `Back in ${count}`;
     }
 
     if (world.mode === 'royale') this.updateRoyale(dt, world);
@@ -465,9 +493,9 @@ export class Hud {
         text = 'Over the edge — get back in';
         alarm = true;
       } else {
-        text = `The edge is closing  ·  ${Math.round(edge / 5) * 5} m away`;
-        alarm = edge < 60;
+        text = '';
       }
+      this.zoneLine.classList.toggle('hidden', text === '');
       if (text !== this.lastZone) {
         this.lastZone = text;
         this.zoneLine.textContent = text;
