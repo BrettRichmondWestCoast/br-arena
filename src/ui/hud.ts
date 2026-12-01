@@ -102,6 +102,8 @@ export class Hud {
   private toastTimer = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
+  /** The longest gap between two frames since the readout last changed: a hitch shows here and nowhere else. */
+  private fpsWorst = 0;
   /** Script time per frame (smoothed) and the fraction of full resolution in use, for the FPS readout. */
   frameMs = 0;
   renderScale = 1;
@@ -421,9 +423,11 @@ export class Hud {
     if (this.settings.showFps) {
       this.fpsAccum += dt;
       this.fpsFrames++;
+      this.fpsWorst = Math.max(this.fpsWorst, dt);
       if (this.fpsAccum >= 0.5) {
         const scale = this.renderScale < 0.995 ? `  ·  ${Math.round(this.renderScale * 100)}% res` : '';
-        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps  ·  ${this.frameMs.toFixed(1)} ms${scale}`;
+        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps  ·  ${this.frameMs.toFixed(1)} ms  ·  worst ${Math.round(this.fpsWorst * 1000)} ms${scale}`;
+        this.fpsWorst = 0;
         this.fpsAccum = 0;
         this.fpsFrames = 0;
       }

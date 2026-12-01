@@ -6,6 +6,15 @@ import type { Vec3 } from '../sim/vec';
 
 type Ctx = AudioContext;
 
+/** Sounds out in the world further off than this are not played at all. */
+const EARSHOT = 170;
+/** How many sounds out in the world may be going at once; past that, only ones this close are let in. */
+const VOICES = 14;
+const VOICES_NEAR = 45;
+const VOICES_HARD = 28;
+/** Roughly how long one of them lasts, for the count. */
+const VOICE_TIME = 0.35;
+
 /** Sources keep running this many times their nominal duration so the decay finishes. */
 const TAIL = 1.6;
 
@@ -14,6 +23,9 @@ export class Sfx {
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private volume = 0.7;
+  /** Where the listener is, and when each sound now playing out in the world will be done. */
+  private readonly ear = { x: 0, y: 0, z: 0 };
+  private readonly voices: number[] = [];
   /** Continuous layers for gliding: rushing air, ski hiss, booster. */
   private ambience: {
     wind: GainNode;
@@ -71,6 +83,10 @@ export class Sfx {
   setListener(pos: { x: number; y: number; z: number }, fwd: { x: number; y: number; z: number }): void {
     const ctx = this.ctx;
     if (!ctx) return;
+    if (!Number.isFinite(pos.x + pos.y + pos.z + fwd.x + fwd.y + fwd.z)) return;
+    this.ear.x = pos.x;
+    this.ear.y = pos.y;
+    this.ear.z = pos.z;
     const l = ctx.listener;
     if (l.positionX) {
       // Plain assignments: scheduling an automation event every frame would
@@ -144,6 +160,16 @@ export class Sfx {
     const ctx = this.ctx;
     if (!ctx || !this.master) return null;
     if (!at) return this.master;
+    // A match can have dozens of repeaters going at once. Every shot is several sound sources, and enough of
+    // them together overwhelm the sound thread until nothing comes out at all. So: nothing that is too far off
+    // to matter, and only so many at a time, the near ones first.
+    const far = Math.hypot(at.x - this.ear.x, at.y - this.ear.y, at.z - this.ear.z);
+    if (!(far < EARSHOT)) return null;
+    const now = ctx.currentTime;
+    const voices = this.voices;
+    while (voices.length && voices[0] <= now) voices.shift();
+    if (voices.length >= VOICES_HARD || (voices.length >= VOICES && far > VOICES_NEAR)) return null;
+    voices.push(now + VOICE_TIME);
     const p = ctx.createPanner();
     p.panningModel = 'equalpower';
     p.distanceModel = 'inverse';

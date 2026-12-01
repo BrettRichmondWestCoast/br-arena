@@ -239,7 +239,10 @@ repeater (RMB). A tile you can use is lit orange; one you cannot is dark. The bu
 seconds while a shadow sweeps off it. The repeater's shadow grows as it heats, and when it overheats the tile
 goes dark with a red edge and counts the seconds until it is back. Top left is how many players (or teams) are left, and
 in teams your team mates' names and health. Speed is not shown, and nothing is said about the edge: watch for
-it. There is a crosshair, a hit marker, and damage numbers; nothing points at who hit you. Nothing rolls, shakes or dips the
+it. There is a crosshair, a hit marker, and damage numbers; nothing points at who hit you. The readout top right is frames per second, the milliseconds the game's own code
+spends on a frame, and the longest gap between two frames in the last half second (a hitch shows there). Sounds
+out in the world are capped: only so many at once, the near ones first, and none from too far off to matter.
+Nothing rolls, shakes or dips the
 view: where the mouse points is all that moves it. No weapon is drawn and there is nothing to pick.
 
 ## How the code is organised
