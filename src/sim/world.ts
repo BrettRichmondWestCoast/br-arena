@@ -92,6 +92,8 @@ export class World {
   readonly weapons: WeaponDef[] = WEAPONS.map((w) => ({ ...w }));
   /** Multiplier on all knockback the player receives. */
   knockbackScale = 1;
+  /** Multiplier on how fast the training targets travel. */
+  targetSpeed = 1;
 
   private readonly rng: Rng;
   private readonly env: MoveEnv;
@@ -206,7 +208,8 @@ export class World {
     this.updateProjectiles(dt);
 
     for (const t of this.targets) {
-      if (updateTarget(t, dt, this.time, this.col, this.rng, this.map.killY, this.tuning.gravity) === 'spawned') {
+      const spawned = updateTarget(t, dt, this.time, this.col, this.rng, this.map.killY, this.tuning.gravity, this.targetSpeed);
+      if (spawned === 'spawned') {
         this.events.push({ type: 'targetSpawn', targetId: t.id });
       }
     }

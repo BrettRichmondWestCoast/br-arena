@@ -198,6 +198,7 @@ export class Game {
       jumpVelocity: t.jumpSpeed * U,
     });
     world.knockbackScale = t.knockback;
+    world.targetSpeed = t.targetSpeed;
     const [rocket, orb, laser] = world.weapons;
     rocket.speed = t.rocketSpeed * U;
     rocket.refire = t.rocketRefire;

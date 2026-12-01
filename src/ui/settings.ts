@@ -19,6 +19,8 @@ export interface Tuning {
   orbRefire: number;
   laserSpeed: number;
   laserRefire: number;
+  /** Multiplier on how fast the training targets move. */
+  targetSpeed: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -33,6 +35,7 @@ export const DEFAULT_TUNING: Tuning = {
   orbRefire: 0.1,
   laserSpeed: 9000,
   laserRefire: 1.5,
+  targetSpeed: 1,
 };
 
 export interface Settings {

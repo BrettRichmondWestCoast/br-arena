@@ -221,8 +221,8 @@ export function knockTarget(t: Target, dir: Vec3, points: number): void {
   vma(t.vel, t.vel, dir, points * KNOCKBACK_PER_POINT);
 }
 
-function updateStrafer(t: Target, dt: number, time: number, rng: Rng): void {
-  const speed = t.def.speed ?? 8;
+function updateStrafer(t: Target, dt: number, time: number, rng: Rng, speedScale: number): void {
+  const speed = (t.def.speed ?? 8) * speedScale;
   if (time >= t.nextChange) {
     t.want = -t.want;
     t.nextChange = time + rng.range(0.3, 1.3);
@@ -247,8 +247,8 @@ function updateStrafer(t: Target, dt: number, time: number, rng: Rng): void {
   vset(t.vel, t.laneDir.x * t.v1, t.laneDir.y * t.v1, t.laneDir.z * t.v1);
 }
 
-function updateFloater(t: Target, dt: number): void {
-  const speed = t.def.speed ?? 8;
+function updateFloater(t: Target, dt: number, speedScale: number): void {
+  const speed = (t.def.speed ?? 8) * speedScale;
   t.s += speed * dt;
   if (t.s >= t.pathLen) {
     t.s -= t.pathLen;
@@ -261,7 +261,15 @@ function updateFloater(t: Target, dt: number): void {
   vset(t.vel, (t.pos.x - px) / dt, (t.pos.y - py) / dt, (t.pos.z - pz) / dt);
 }
 
-function updateHopper(t: Target, dt: number, col: CollisionWorld, rng: Rng, killY: number, gravity: number): boolean {
+function updateHopper(
+  t: Target,
+  dt: number,
+  col: CollisionWorld,
+  rng: Rng,
+  killY: number,
+  gravity: number,
+  speedScale: number,
+): boolean {
   const def = t.def;
   const v = t.vel;
   v.y -= gravity * dt;
@@ -287,7 +295,7 @@ function updateHopper(t: Target, dt: number, col: CollisionWorld, rng: Rng, kill
         dz = t.wander.z - t.pos.z;
         d = Math.hypot(dx, dz);
       }
-      const speed = (def.speed ?? 7) * rng.range(0.75, 1.15);
+      const speed = (def.speed ?? 7) * speedScale * rng.range(0.75, 1.15);
       if (d > 1e-3) {
         v.x = (dx / d) * speed;
         v.z = (dz / d) * speed;
@@ -336,6 +344,7 @@ export function updateTarget(
   rng: Rng,
   killY: number,
   gravity: number,
+  speedScale = 1,
 ): 'spawned' | null {
   if (!t.alive) {
     if (time >= t.respawnAt) {
@@ -346,13 +355,13 @@ export function updateTarget(
   }
   switch (t.kind) {
     case 'strafer':
-      updateStrafer(t, dt, time, rng);
+      updateStrafer(t, dt, time, rng, speedScale);
       break;
     case 'floater':
-      updateFloater(t, dt);
+      updateFloater(t, dt, speedScale);
       break;
     case 'hopper':
-      if (!updateHopper(t, dt, col, rng, killY, gravity)) {
+      if (!updateHopper(t, dt, col, rng, killY, gravity, speedScale)) {
         placeTarget(t, rng, time);
         return 'spawned';
       }

@@ -251,6 +251,7 @@ export class Menu {
       ['Bolt speed', 'laserSpeed', 2500, 25000, 500, units],
       ['Time between shots', 'laserRefire', 0.4, 3, 0.1, secs],
     ]);
+    group('Targets', [['Target speed', 'targetSpeed', 0.25, 2.5, 0.05, (v) => `×${v.toFixed(2)}`]]);
 
     // The current values as text, so a set-up that feels right can be shared or made the default.
     const out = el('input', 'tuning-out');
