@@ -95,20 +95,38 @@ const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
 type RGBA = readonly [number, number, number, number];
 
+/** A colour to recast an effect in (display rgb, 0..1), or null to leave it as designed. */
+export type Tint = readonly [number, number, number] | null;
+
+let tr = 1;
+let tg = 1;
+let tb = 1;
 /**
- * The same light, in the colour of something that is trying to hurt you.
- * Saturated colours go to a hot red; whites stay white, so cores still read
- * as bright.
+ * The same light in somebody's own colour. Saturated colours go to theirs;
+ * whites stay white, so cores still read as bright.
  */
-function hostileTint(c: RGBA): RGBA {
+function recast(c: RGBA): RGBA {
   const max = Math.max(c[0], c[1], c[2]);
   const min = Math.min(c[0], c[1], c[2]);
   const k = max > 0 ? Math.sqrt((max - min) / max) : 0;
-  return [c[0] + (max - c[0]) * k, c[1] + (max * 0.14 - c[1]) * k, c[2] + (max * 0.26 - c[2]) * k, c[3]];
+  return [c[0] + (max * tr - c[0]) * k, c[1] + (max * tg - c[1]) * k, c[2] + (max * tb - c[2]) * k, c[3]];
 }
 const asIs = (c: RGBA): RGBA => c;
+/** The function that recasts colours in `color` (until the next call), or leaves them alone. */
+function tintWith(color: Tint): (c: RGBA) => RGBA {
+  if (!color) return asIs;
+  const m = Math.max(color[0], color[1], color[2], 1e-3);
+  tr = color[0] / m;
+  tg = color[1] / m;
+  tb = color[2] / m;
+  return recast;
+}
+/** `color` as a hex number, or the fallback if there is none. */
+function hexOf(color: Tint, fallback: number): number {
+  if (!color) return fallback;
+  return (Math.round(color[0] * 255) << 16) | (Math.round(color[1] * 255) << 8) | Math.round(color[2] * 255);
+}
 /** Ring and shell colour for hostile bursts. */
-const HOSTILE_HEX = 0xff3a52;
 
 export class Effects {
   readonly additive = new ParticleSystem(4000, true);
@@ -288,8 +306,8 @@ export class Effects {
    * area is readable. Every burst and wake takes `hostile`: shots that were
    * fired at you are drawn in red.
    */
-  blast(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number, hostile = false): void {
-    const tint = hostile ? hostileTint : asIs;
+  blast(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number, color: Tint = null): void {
+    const tint = tintWith(color);
     const { x, y, z } = pos;
     const nx = normal.x;
     const ny = normal.y;
@@ -345,12 +363,12 @@ export class Effects {
       });
     }
 
-    this.shell({ x: cx, y: cy, z: cz }, splashRadius * 0.25, splashRadius, 0.32, hostile ? HOSTILE_HEX : 0xffb060, 0.55);
-    if (onSurface) this.groundRing(pos, 0.4, splashRadius, 0.36, hostile ? HOSTILE_HEX : 0xffb868, 0.9);
+    this.shell({ x: cx, y: cy, z: cz }, splashRadius * 0.25, splashRadius, 0.32, hexOf(color, 0xffb060), 0.55);
+    if (onSurface) this.groundRing(pos, 0.4, splashRadius, 0.36, hexOf(color, 0xffb868), 0.9);
   }
 
-  pulseImpact(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number, hostile = false): void {
-    const tint = hostile ? hostileTint : asIs;
+  pulseImpact(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number, color: Tint = null): void {
+    const tint = tintWith(color);
     const { x, y, z } = pos;
     const glow = tint([0.35, 1.1, 1.3, 1]);
     this.addLight(x + normal.x * 0.2, y + normal.y * 0.2, z + normal.z * 0.2, glow[0], glow[1], glow[2], 5, 0.18);
@@ -373,7 +391,7 @@ export class Effects {
         drag: 4,
       });
     }
-    if (onSurface) this.groundRing(pos, 0.12, Math.max(splashRadius, 0.7), 0.18, hostile ? HOSTILE_HEX : 0x58e8ff, 0.8);
+    if (onSurface) this.groundRing(pos, 0.12, Math.max(splashRadius, 0.7), 0.18, hexOf(color, 0x58e8ff), 0.8);
   }
 
   /** A target going out: a burst of its own light. */
@@ -409,8 +427,8 @@ export class Effects {
   }
 
   /** The wake a blast orb leaves; called at even spacing along its path. */
-  blastTrail(x: number, y: number, z: number, hostile = false): void {
-    const tint = hostile ? hostileTint : asIs;
+  blastTrail(x: number, y: number, z: number, color: Tint = null): void {
+    const tint = tintWith(color);
     this.additive.spawn({
       x: x + rand(-0.05, 0.05),
       y: y + rand(-0.05, 0.05),
@@ -423,8 +441,8 @@ export class Effects {
     });
   }
 
-  orbTrail(x: number, y: number, z: number, hostile = false): void {
-    const tint = hostile ? hostileTint : asIs;
+  orbTrail(x: number, y: number, z: number, color: Tint = null): void {
+    const tint = tintWith(color);
     this.additive.spawn({
       x,
       y,

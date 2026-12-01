@@ -30,6 +30,8 @@ interface TView {
   /** 1 right after a hit, decaying to 0. */
   flash: number;
   phase: number;
+  /** Which polygon its body is (see SHAPES), or -1 for a plain round orb. */
+  shape: number;
 }
 
 const surf: SurfaceSample = { y: 0, nx: 0, ny: 1, nz: 0 };
@@ -54,13 +56,22 @@ export class TargetViews {
   /** Distance over which haze dims far-off orbs. */
   private readonly hazeDistance: number;
 
-  constructor(scene: THREE.Scene, world: World, glowTex: THREE.Texture, glows: ParticleSystem, hazeDistance: number) {
+  /** `looks` gives each player among the targets (by id) their own colour and shape; the rest are coloured by kind. */
+  constructor(
+    scene: THREE.Scene,
+    world: World,
+    glowTex: THREE.Texture,
+    glows: ParticleSystem,
+    hazeDistance: number,
+    looks: ReadonlyMap<number, { color: number; shape: number }>,
+  ) {
     this.scene = scene;
     this.glows = glows;
     this.hazeDistance = hazeDistance;
 
     for (const t of world.targets) {
-      const hex = KIND_COLORS[styleOf(t)];
+      const look = looks.get(t.id);
+      const hex = look ? look.color : KIND_COLORS[styleOf(t)];
       this.views.push({
         color: new THREE.Color(hex),
         r: ((hex >> 16) & 255) / 255,
@@ -68,6 +79,7 @@ export class TargetViews {
         b: (hex & 255) / 255,
         flash: 0,
         phase: t.id * 1.7,
+        shape: look ? look.shape : -1,
       });
     }
     this.pools = new THREE.InstancedMesh(
@@ -152,7 +164,14 @@ export class TargetViews {
       glows.sprite(x, y, z, Math.max(R * 7, dist * 0.024) * breathe * reach, v.r, v.g, v.b, (0.26 * hp + f * 0.3) * haze);
       glows.sprite(x, y, z, Math.max(R * 4.4, dist * 0.012) * breathe * (1 + f * 0.5) * reach, v.r, v.g, v.b, 0.9 * lit);
       const k = 0.35 + 0.65 * hp;
-      glows.disc(x, y, z, Math.max(R * 2, dist * 0.006) * (1 + f * 0.15), v.r * k + (1 - v.r * k) * f, v.g * k + (1 - v.g * k) * f, v.b * k + (1 - v.b * k) * f, haze * (0.45 + 0.55 * hp));
+      const br = v.r * k + (1 - v.r * k) * f;
+      const bg = v.g * k + (1 - v.g * k) * f;
+      const bb = v.b * k + (1 - v.b * k) * f;
+      const size = Math.max(R * 2, dist * 0.006) * (1 + f * 0.15);
+      // Players are polygons, each their own; everything else is round. (A
+      // polygon is drawn a little over size, so that it covers what a shot has to hit.)
+      if (v.shape >= 0) glows.poly(x, y, z, size * 1.22, br, bg, bb, haze * (0.45 + 0.55 * hp), v.shape);
+      else glows.disc(x, y, z, size, br, bg, bb, haze * (0.45 + 0.55 * hp));
 
       // Double damage shows: a ring of gold standing off from the orb, turning slowly brighter and dimmer.
       if (t.damageUntil > time) {

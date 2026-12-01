@@ -9,6 +9,7 @@ import { AutoScale } from './render/autoScale';
 import { Dust } from './render/dust';
 import { Effects } from './render/effects';
 import { Gfx, quakeFovToVertical } from './render/gfx';
+import { SHAPES } from './render/particles';
 import { ProjectileViews } from './render/projectileViews';
 import { Sky } from './render/sky';
 import { TargetViews } from './render/targetViews';
@@ -27,7 +28,6 @@ import type { MapData } from './sim/mapdef';
 import { buildDuneSea } from './sim/maps/duneSea';
 import { type GameEvent, type GameMode, NOBODY, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
-import { WEAPONS } from './sim/weapons';
 import { World } from './sim/world';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -45,6 +45,8 @@ const rightV = vec3();
 const upV = vec3();
 const muzzle = new THREE.Vector3();
 const camFwd = new THREE.Vector3();
+
+const WHITE: readonly [number, number, number] = [1, 1, 1];
 
 /** What the bots are called, in the order they join a battle royale. */
 const BOT_NAMES = ['Vega', 'Orion', 'Lyra', 'Rigel', 'Altair', 'Sirius', 'Deneb', 'Mira', 'Atlas', 'Nova', 'Zenith', 'Halo', 'Ember', 'Quill', 'Onyx'];
@@ -82,6 +84,8 @@ export class Game {
   private ground!: Ground;
   private groundUniforms!: TerrainUniforms;
   private glow!: THREE.Texture;
+  /** Everyone's own colour, by who they are (PLAYER or a target id): what their shots are drawn in. */
+  private readonly colors = new Map<number, [number, number, number]>();
   /** Battle royale: the lit dust over the edge of the ground. */
   private veil!: THREE.Mesh;
   /** The deathmatch map. Its ground is the ground of every match, whatever the mode. */
@@ -221,7 +225,7 @@ export class Game {
     this.dust = new Dust();
     gfx.scene.add(this.dust.lines);
     this.effects = new Effects(gfx.scene, uniforms);
-    this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive, 1 / uniforms.fogDensity.value);
+    this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive, 1 / uniforms.fogDensity.value, this.assignLooks());
     this.projectiles = new ProjectileViews(gfx.scene, this.effects);
 
     // Compile every shader up front so the first burst of effects doesn't hitch.
@@ -384,7 +388,7 @@ export class Game {
     // Every battle royale is a different one; the practice arena is always the same.
     this.world = new World(map, royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
     this.targets.dispose();
-    this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, 1 / this.groundUniforms.fogDensity.value);
+    this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
     this.projectiles.clear();
     this.applyTuning();
     this.hud.newMatch(this.world);
@@ -434,6 +438,45 @@ export class Game {
     );
   }
 
+  /**
+   * Give everyone in the match a colour and a shape of their own: the bots,
+   * which wear theirs, and you, whose shots are yours. Colours are spread
+   * evenly round the wheel so that no two are close; who gets which, and
+   * which polygon, is chance. Returns the bots' looks by target id.
+   */
+  private assignLooks(): Map<number, { color: number; shape: number }> {
+    const bots = this.world.targets.filter((t) => t.body);
+    const n = bots.length + 1;
+    const turn = Math.random();
+    const order = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const tone = new THREE.Color();
+    const looks = new Map<number, { color: number; shape: number }>();
+    this.colors.clear();
+    for (let i = 0; i < n; i++) {
+      // (Display values: everything that glows here is written straight to the screen.)
+      tone.setHSL((turn + order[i] / n) % 1, 0.95, 0.58, THREE.SRGBColorSpace);
+      const hex = tone.getHex(THREE.SRGBColorSpace);
+      const rgb: [number, number, number] = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+      if (i === 0) {
+        this.colors.set(PLAYER, rgb);
+      } else {
+        const t = bots[i - 1];
+        this.colors.set(t.id, rgb);
+        looks.set(t.id, { color: hex, shape: Math.floor(Math.random() * SHAPES.length) });
+      }
+    }
+    return looks;
+  }
+
+  /** The colour of whoever fired a shot: PLAYER, or a target's id. */
+  private colorOf(owner: number): readonly [number, number, number] {
+    return this.colors.get(owner) ?? WHITE;
+  }
+
   private drainEvents(): void {
     const events = this.world.events;
     for (let i = 0; i < events.length; i++) {
@@ -460,10 +503,11 @@ export class Game {
         break;
       case 'fire': {
         if (e.owner !== PLAYER) {
-          // Someone else's shot: it starts where the simulation says, in red.
+          // Someone else's shot: it starts where the simulation says, in their colour.
+          const c = this.colorOf(e.owner);
           sfx.fire(e.weapon, e.pos);
-          this.projectiles.spawn(world, e.projId, e.weapon, null, true);
-          effects.addLight(e.pos.x, e.pos.y, e.pos.z, 1.3, 0.25, 0.35, e.weapon === W_ORB ? 4 : 7, 0.1);
+          this.projectiles.spawn(world, e.projId, e.weapon, null, c);
+          effects.addLight(e.pos.x, e.pos.y, e.pos.z, c[0] * 1.3, c[1] * 1.3, c[2] * 1.3, e.weapon === W_ORB ? 4 : 7, 0.1);
           break;
         }
         if (e.weapon === W_ROCKET) this.input.consumeAttack();
@@ -476,24 +520,15 @@ export class Game {
           this.cmd.pitch,
           e.weapon === W_ROCKET ? -1 : 1,
         );
-        this.projectiles.spawn(world, e.projId, e.weapon, muzzle, false);
-        const c = WEAPONS[e.weapon].color;
-        effects.addLight(
-          muzzle.x,
-          muzzle.y,
-          muzzle.z,
-          (((c >> 16) & 255) / 255) * 0.8,
-          (((c >> 8) & 255) / 255) * 0.8,
-          ((c & 255) / 255) * 0.8,
-          e.weapon === W_ORB ? 3 : 4.5,
-          e.weapon === W_ORB ? 0.06 : 0.1,
-        );
+        const c = this.colorOf(PLAYER);
+        this.projectiles.spawn(world, e.projId, e.weapon, muzzle, c);
+        effects.addLight(muzzle.x, muzzle.y, muzzle.z, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, e.weapon === W_ORB ? 3 : 4.5, e.weapon === W_ORB ? 0.06 : 0.1);
         break;
       }
       case 'impact': {
         this.projectiles.end(e.projId);
         const def = world.weapons[e.weapon];
-        const hostile = e.owner !== PLAYER;
+        const hostile = this.colorOf(e.owner);
         if (e.weapon === W_ROCKET) {
           effects.blast(e.pos, e.normal, !e.direct, def.splashRadius, hostile);
           // Nearby blasts rattle the view a little.

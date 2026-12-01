@@ -6,6 +6,9 @@
 
 import * as THREE from 'three';
 
+/** The polygons poly() can draw, in the order it numbers them. */
+export const SHAPES = ['triangle', 'square', 'diamond', 'pentagon', 'hexagon', 'octagon'] as const;
+
 export interface ParticleSpawn {
   x: number;
   y: number;
@@ -48,7 +51,17 @@ varying vec2 vUv;
 varying vec4 vColor;
 void main() {
   float d = length(vUv);
-  if (vColor.a > 3.0) {
+  if (vColor.a > 9.0) {
+    // A solid polygon (asked for with an alpha above 10, which also says which): white-hot in the
+    // middle, its own colour towards the rim, like a disc with corners.
+    float kind = floor((vColor.a - 10.0) * 0.5);
+    float sides = kind < 0.5 ? 3.0 : kind < 2.5 ? 4.0 : kind < 3.5 ? 5.0 : kind < 4.5 ? 6.0 : 8.0;
+    float seg = 6.2831853 / sides;
+    // (A corner points straight up, except on the square, which sits flat.)
+    float ang = atan(vUv.x, vUv.y) + (kind > 0.5 && kind < 1.5 ? 0.7853982 : 0.0);
+    float q = d * cos(mod(ang, seg) - seg * 0.5) / cos(seg * 0.5);
+    gl_FragColor = vec4(mix(vec3(1.0), vColor.rgb, 0.3 + 0.7 * q), (vColor.a - 10.0 - kind * 2.0) * (1.0 - smoothstep(0.84, 0.97, q)));
+  } else if (vColor.a > 3.0) {
     // A thin ring (asked for with an alpha above 3): a band of colour near the rim and nothing inside it.
     float band = smoothstep(0.74, 0.84, d) * (1.0 - smoothstep(0.9, 1.0, d));
     gl_FragColor = vec4(vColor.rgb, (vColor.a - 3.0) * band);
@@ -154,6 +167,14 @@ export class ParticleSystem {
    * Draw one solid ball of light this frame, `size` across: bright white in
    * the middle, the given colour at its rim, with a definite edge. `a` is 0..1.
    */
+  /**
+   * Draw one solid polygon of light this frame, `size` from corner to
+   * opposite corner. `shape` is one of SHAPES, by index.
+   */
+  poly(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number, shape: number): void {
+    this.frame.push(x, y, z, size, r, g, b, 10 + shape * 2 + (a > 0.999 ? 0.999 : a));
+  }
+
   /** A thin ring of colour, for this frame only. */
   ring(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number): void {
     this.frame.push(x, y, z, size, r, g, b, 3 + (a > 1 ? 1 : a));

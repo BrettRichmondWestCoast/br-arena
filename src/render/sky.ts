@@ -43,16 +43,10 @@ void main() {
   vec3 col = mix(horizon, midColor, smoothstep(0.0, 0.3, up));
   col = mix(col, zenithColor, smoothstep(0.18, 0.85, up));
 
-  // The sun itself, low and large, and the glow around it. (Powers by
-  // repeated squaring: sd^6 and sd^64.)
+  // No sun in the sky: only the warmth of the dusk on the side the light comes from.
   float sd = max(dot(d, sunDir), 0.0);
   float sd2 = sd * sd;
-  float sd4 = sd2 * sd2;
-  float sd16 = sd4 * sd4;
-  sd16 *= sd16;
-  col += vec3(1.0, 0.5, 0.22) * (sd4 * sd2 * 0.3);
-  col += vec3(1.0, 0.66, 0.36) * (sd16 * sd16 * sd16 * sd16 * 0.5);
-  col += vec3(1.0, 0.86, 0.6) * smoothstep(0.99962, 0.99985, sd);
+  col += vec3(1.0, 0.5, 0.22) * (sd2 * sd2 * sd2 * 0.22);
 
   // A scattering of stars high up.
   if (h > 0.12) {

@@ -68,15 +68,16 @@ const LOOKS: Record<number, Look> = {
   },
 };
 
-/** Shots fired at you: one hot red, whatever the weapon. */
-const HOSTILE = { halo: [1.0, 0.16, 0.28] as RGB, core: [1.0, 0.86, 0.84] as RGB, light: [1.6, 0.3, 0.4] as RGB };
 /** The most wake motes one shot may leave in one frame. */
 const WAKE_PER_FRAME = 12;
 
 interface View {
   active: boolean;
   weapon: WeaponId;
-  hostile: boolean;
+  /** Whose shot it is, as their colour: halo, a paler core, and the light it throws. */
+  halo: RGB;
+  core: RGB;
+  light: RGB;
   proj: Projectile | null;
   projId: number;
   /** Visual offset from the true path at launch (world space). */
@@ -251,19 +252,21 @@ export class ProjectileViews {
    * is where the weapon mote is on screen, in world space; anyone else's start
    * exactly where the simulation says (pass null).
    */
-  spawn(world: World, projId: number, weapon: WeaponId, from: THREE.Vector3 | null, hostile: boolean): void {
+  spawn(world: World, projId: number, weapon: WeaponId, from: THREE.Vector3 | null, color: RGB): void {
     // A point-blank shot can already have hit by the time we hear about it.
     const proj = world.projectiles.find((p) => p.active && p.id === projId);
     if (!proj) return;
     let v = this.views.find((q) => !q.active);
     if (!v) {
-      v = { active: false, weapon, hostile, proj: null, projId: 0, ox: 0, oy: 0, oz: 0, sx: 0, sy: 0, sz: 0, tx: 0, ty: 0, tz: 0, spin: 0 };
+      v = { active: false, weapon, halo: [1, 1, 1], core: [1, 1, 1], light: [1, 1, 1], proj: null, projId: 0, ox: 0, oy: 0, oz: 0, sx: 0, sy: 0, sz: 0, tx: 0, ty: 0, tz: 0, spin: 0 };
       this.views.push(v);
     }
     const start = proj.prev;
     v.active = true;
     v.weapon = weapon;
-    v.hostile = hostile;
+    v.halo = color;
+    v.core = [color[0] * 0.25 + 0.75, color[1] * 0.25 + 0.75, color[2] * 0.25 + 0.75];
+    v.light = [color[0] * 1.6, color[1] * 1.6, color[2] * 1.6];
     v.proj = proj;
     v.projId = projId;
     v.ox = from ? from.x - start.x : 0;
@@ -312,9 +315,7 @@ export class ProjectileViews {
         continue;
       }
       const look = LOOKS[v.weapon];
-      const halo = v.hostile ? HOSTILE.halo : look.halo;
-      const core = v.hostile ? HOSTILE.core : look.core;
-      const light = v.hostile ? HOSTILE.light : look.light;
+      const { halo, core, light } = v;
 
       // True position this frame, eased over from where it appeared to leave.
       const x = p.prev.x + (p.pos.x - p.prev.x) * alpha;
@@ -371,8 +372,8 @@ export class ProjectileViews {
         v.tx += (dx / d) * spacing;
         v.ty += (dy / d) * spacing;
         v.tz += (dz / d) * spacing;
-        if (v.weapon === W_ROCKET) fx.blastTrail(v.tx, v.ty, v.tz, v.hostile);
-        else fx.orbTrail(v.tx, v.ty, v.tz, v.hostile);
+        if (v.weapon === W_ROCKET) fx.blastTrail(v.tx, v.ty, v.tz, v.halo);
+        else fx.orbTrail(v.tx, v.ty, v.tz, v.halo);
         dx = vx - v.tx;
         dy = vy - v.ty;
         dz = vz - v.tz;

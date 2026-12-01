@@ -51,7 +51,7 @@ const TIPS: string[] = [
   'Landing is where speed is won or lost. Come down on a slope that falls away in the direction you are travelling and you keep it all; land flat or into a rise and you lose what was aimed at the ground.',
   'Shots carry half of your own velocity, so lead less when chasing and more when crossing. The blast orb also throws you: fire at your feet to jump, at a price in health, which comes back only slowly.',
   'Both weapons are always to hand, one on each mouse button, and you can fire them together. Both hit hardest up close, the blast orb out to further than the repeater. Hurting other players raises your maximum health a little; getting hurt takes that back.',
-  'The pink orbs are bots, and they shoot back: the nearest three come after you. Their shots are red, and a red arc by the crosshair shows where a hit came from. They aim at where you will be if you carry on as you are, so do not. The Tuning tab sets how good they are, or turns them off.',
+  'The glowing polygons are bots, each with its own colour and shape, and they shoot back in that colour. In a deathmatch the nearest three come after you. A red arc by the crosshair shows where a hit came from. They aim at where you will be if you carry on as you are, so do not. The Tuning tab sets how good they are, or turns them off.',
   'The pillars of light mark the centre and the rim. The wall is a ramp: ski up it to turn round.',
   'In a battle royale the edge never stops closing in, and the number of spare lives you can hold drops as it does: three, then two, then one. An orb\'s brightness is its health: go for the dim ones. You can fly out over the drop for as long as your booster lasts, and a blast can knock someone else into it.',
 ];

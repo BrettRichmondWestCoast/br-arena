@@ -119,6 +119,11 @@ Shooting the practice targets earns nothing: only the bots count as players.
 **Being shot down costs five seconds.** A screen says what got you and counts down, and then you are back: at
 a spawn point in a deathmatch, on lasting ground in a battle royale (if you had a life to spend).
 
+**Every player has a colour and a shape of their own.** Each bot is a glowing polygon (a triangle, square,
+diamond, pentagon, hexagon or octagon) in its own colour, dealt out afresh each match and spread round the
+colour wheel so that no two are alike. Everyone's shots, wakes and blasts are in their colour too, yours
+included, so you can tell at a glance whose fire it is. The practice targets in a deathmatch stay round.
+
 **An orb's brightness is its health.** Nothing has a health bar. A player at full health is a bright, solid
 ball; one that is nearly gone is dim. One whose maximum has been raised glows further out than the rest.
 
@@ -140,7 +145,7 @@ beneath it (which is how you judge its height): drifters circling low over the d
 overhead, still sentries from close to very far, one big slow orb for sustained fire. They respawn shortly after
 being destroyed.
 
-The six big pink ones are the other players: bots the same size as you, which ski and boost by exactly the
+The six polygons are the other players: bots the same size as you, which ski and boost by exactly the
 rules you do, and fight:
 
 - The nearest three come after you, circling in; the rest wander.
@@ -151,7 +156,7 @@ rules you do, and fight:
   setting. Changing course is the defence.
 - Its shots do 40% of normal damage to you by default.
 
-Their shots are red. A red arc beside the crosshair points to where a hit came from. Being shot down puts you at
+Their shots are in their own colours. A red arc beside the crosshair points to where a hit came from. Being shot down puts you at
 another spawn point, five seconds later. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
 to turn the shooting off, and sliders for the bots' aim and damage.
 
