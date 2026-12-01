@@ -120,7 +120,9 @@ export class Menu {
       const b = el('button', 'mode');
       b.type = 'button';
       b.dataset.value = value;
-      b.append(el('span', 'mode-name', name), el('span', 'mode-about', about));
+      // (What each mode is, for anyone who hovers over it.)
+      b.title = about;
+      b.append(el('span', 'mode-name', name));
       b.addEventListener('click', () => {
         this.settings.mode = value;
         showMode();

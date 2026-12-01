@@ -694,8 +694,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px 16px 18px;
-  text-align: left;
+  padding: 18px 16px;
+  text-align: center;
+  align-items: center;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--panel-edge);
   border-radius: 8px;

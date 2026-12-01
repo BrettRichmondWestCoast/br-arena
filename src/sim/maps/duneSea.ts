@@ -275,8 +275,8 @@ export function buildDuneSea(
   if (royale) {
     targets.length = 0;
     // In teams: whole teams only, the player among them, as near to the number asked for as that allows.
-    // (Twice as many teams as that number of players would make: the bowl is big enough for them.)
-    const count = teams ? Math.min(7, Math.max(2, Math.round((bots + 1) / TEAM_SIZE) * 2)) * TEAM_SIZE - 1 : bots;
+    // (Four times as many teams as that number of players would make: the bowl is big enough for them.)
+    const count = teams ? Math.min(16, Math.max(2, Math.round((bots + 1) / TEAM_SIZE) * 4)) * TEAM_SIZE - 1 : bots;
     for (let i = 0; i < count; i++) targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: PLAYER_MAX_HEALTH, home: vec3(0, 0, 0) });
   }
 

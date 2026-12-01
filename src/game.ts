@@ -54,6 +54,18 @@ const WHITE: readonly [number, number, number] = [1, 1, 1];
 const OURS = 0xff7a2a;
 const OURS_RGB: [number, number, number] = [1, 0x7a / 255, 0x2a / 255];
 
+/** What to call a colour, by its hue in degrees: each name covers hues up to the number beside it. */
+const HUE_NAMES: [number, string][] = [
+  [95, 'lime'],
+  [150, 'green'],
+  [195, 'teal'],
+  [225, 'sky'],
+  [260, 'blue'],
+  [290, 'violet'],
+  [325, 'pink'],
+  [361, 'red'],
+];
+
 /** What the bots are called, in the order they join a battle royale. */
 const BOT_NAMES = ['Vega', 'Orion', 'Lyra', 'Rigel', 'Altair', 'Sirius', 'Deneb', 'Mira', 'Atlas', 'Nova', 'Zenith', 'Halo', 'Ember', 'Quill', 'Onyx'];
 
@@ -92,6 +104,8 @@ export class Game {
   private glow!: THREE.Texture;
   /** Everyone's own colour, by who they are (PLAYER or a target id): what their shots are drawn in. */
   private readonly colors = new Map<number, [number, number, number]>();
+  /** Team mode: each other team's hue, in degrees, for naming it. */
+  private readonly hues = new Map<number, number>();
   /** And their shape (an index into SHAPES); the practice targets, which are round, have none. */
   private readonly shapes = new Map<number, number>();
   /** Battle royale: the lit dust over the edge of the ground. */
@@ -509,6 +523,7 @@ export class Game {
       // (From yellow-green round to crimson: the stretch of the wheel either side of orange is left out.)
       tone.setHSL((70 + ((turn + order[i - 1] / Math.max(1, n)) % 1) * 275) / 360, 0.95, 0.58, THREE.SRGBColorSpace);
       const hex = tone.getHex(THREE.SRGBColorSpace);
+      this.hues.set(i, 70 + ((turn + order[i - 1] / Math.max(1, n)) % 1) * 275);
       const rgb: [number, number, number] = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
       const shape = world.teams.length ? shapes[(i - 1) % shapes.length] : Math.floor(Math.random() * SHAPES.length);
       for (const id of members) {
@@ -524,7 +539,11 @@ export class Game {
   private teamName(id: number): string {
     if (id === 0) return 'your team';
     const shape = this.shapes.get(this.world.teams[id]?.members[0] ?? -99);
-    return shape === undefined ? 'another team' : `the ${SHAPES[shape]}s`;
+    if (shape === undefined) return 'another team';
+    // With many teams the shapes come round again, so the colour is part of the name.
+    const hue = this.hues.get(id) ?? 0;
+    const colour = HUE_NAMES.find(([upTo]) => hue < upTo)?.[1] ?? 'red';
+    return `the ${colour} ${SHAPES[shape]}s`;
   }
 
   /** The colour of whoever fired a shot: PLAYER, or a target's id. */

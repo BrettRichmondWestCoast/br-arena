@@ -205,7 +205,7 @@ list of who got whom; it warns you only when you are actually over the edge.
 
 Pick **Teams** on the home page: a battle royale between teams of three, on a bowl half as wide again as the
 usual one (2.7 km from rim to rim, with the same size of dune, so there are simply more of them). There are
-six teams with the usual number of bots; the *Opponents* slider changes that, up to seven. You are with two
+twelve teams (36 players) with the usual number of bots; the *Opponents* slider changes that, up to sixteen. You are with two
 bots. The edge has further to come here and takes seven and a half minutes over it.
 
 - **Your own health**, exactly as in the solo battle royale. There is no hurting your own side. Your two team
@@ -219,8 +219,8 @@ bots. The edge has further to come here and takes seven and a half minutes over 
   one for the kill.
 - **Last team standing wins.**
 
-Each other team shares a colour and a shape, and no two teams have the same shape, so the kill feed calls
-teams by theirs ("the hexagons").
+Each other team shares a colour and a shape. No two teams have the same colour (with this many, shapes come
+round again), so the kill feed calls teams by both ("the teal hexagons").
 
 ## The HUD
 
