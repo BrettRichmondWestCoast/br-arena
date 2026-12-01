@@ -92,6 +92,7 @@ export class Game {
   private nextSpawn = 1;
   private footDist = 0;
   private padTimer = 0;
+  private idleTime = 0;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.gfx = new Gfx(canvas);
@@ -414,7 +415,15 @@ export class Game {
     this.last = now;
     if (!(dt > 0)) dt = 0;
     if (dt > 0.1) dt = 0.1; // tab was in the background, or a long hitch
-    if (!this.manualStepping) this.step(dt);
+    if (this.manualStepping) return;
+    if (this.state === 'menu' && !this.attract) {
+      // Paused: nothing is moving, so redraw only a few times a second
+      // (enough to follow setting changes and resizes) and spare the GPU.
+      this.idleTime += dt;
+      if (this.idleTime < 0.12) return;
+      this.idleTime = 0;
+    }
+    this.step(dt);
   };
 
   /** Advance by `dt` seconds of real time and draw. */
