@@ -2,6 +2,8 @@
 
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
+There are two ways to play it: an open **deathmatch** arena to practise in, and a **battle royale** against bots
+in which the ground itself falls away until one player is left.
 
 ![Cresting a dune at 189 km/h as a lance bolt reaches a bot](docs/dune-sea.jpg)
 
@@ -46,8 +48,9 @@ each frame, and the resolution in use.
 | Right click (or `Z`) | Zoom |
 | `1` `2` `3` | Blast Orb / Pulse Repeater / Light Lance |
 | Mouse wheel, `Q` | Cycle weapons, last weapon |
-| `K` | Respawn |
-| `Esc`, `P` | Menu, settings and tuning |
+| `K` | Respawn (deathmatch) |
+| `Enter` | New match, once a battle royale is over for you |
+| `Esc`, `P` | Menu, mode, settings and tuning |
 
 ## The arena
 
@@ -74,24 +77,42 @@ slow you, but never adds to the speed you have.
 
 While you stay on the surface your speed is conserved through dips and over crests, apart from a little air
 drag. It is lost on landing: whatever part of your velocity points into the ground when you touch down is gone,
-so coming down on a slope that falls away under you keeps everything and landing flat does not. A simple
-autopilot that just skis and boosts over rises averages around 155 km/h here and touches 285.
+so coming down on a slope that falls away under you keeps everything and landing flat does not.
 
 ## Weapons
 
 All three are balls of light, fired from the eye so they start exactly on the crosshair.
 
-| Weapon | Speed | Damage | Refire | Notes |
-| --- | --- | --- | --- | --- |
-| Blast Orb | 75 m/s | 100 direct, up to 100 splash | 1.0 s | 6.5 m splash, and knockback you can jump with |
-| Pulse Repeater | 150 m/s | 20 (+15 splash) | 0.1 s | Rapid stream for tracking |
-| Light Lance | 450 m/s | 100 | 1.5 s | One very fast bolt; no splash |
+| Weapon | Speed | Damage | Refire | Full damage to | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Blast Orb | 150 m/s | 100 direct, up to 100 splash | 1.0 s | 140 m | 10 m splash, and knockback you can jump with |
+| Pulse Repeater | 200 m/s | 20 (+15 splash) | 0.1 s | 60 m | Rapid stream for tracking |
+| Light Lance | 700 m/s | 100 | 1.5 s | 350 m | One very fast bolt; no splash |
 
 The two orb weapons carry half of your own velocity, so you do not outrun your shots but must allow for your
 own motion; the lance carries none and goes exactly where the crosshair is. The refire cooldown is shared across
 weapons, and switching (0.15 s) runs alongside it.
 
-## Targets, and bots that shoot back
+**Damage falls off with distance.** A shot does its full damage out to the range in the table, measured from
+where it was fired. Beyond that it loses damage steadily with every metre, down to a floor at three times that
+range (40% for the blast and the lance, 30% for the repeater), where it stays. Splash is scaled the same way.
+The lance is the long-range weapon, the blast the mid-range one, and the repeater is for close work.
+
+## Health
+
+Everyone, you and the bots alike, has 200 health.
+
+- It comes back by itself, all the time, but only at one point a second. A blast jump costs a quarter of your
+  health and you will be a while getting it back.
+- Hurting another player raises your **maximum** health: by 5% of the damage you do, up to 100 over the usual
+  200. Your health does not jump with it; it has to grow into the room at the usual trickle. The HUD shows the
+  current maximum under the health figure.
+- Being hurt takes that extra back, a quarter of a point for every point of damage taken, down to the usual 200
+  and no further.
+
+Shooting the practice targets earns nothing: only the bots count as players.
+
+## Deathmatch: targets, and bots that shoot back
 
 Everything to shoot at is an orb of light, coloured by how it moves, with a pool of its light on the sand
 beneath it (which is how you judge its height): drifters circling low over the dunes, soarers arcing high
@@ -109,13 +130,37 @@ rules you do, and fight:
   far off.
 - It aims at where you will be if you carry on as you are, and then misses by an amount that depends on its aim
   setting. Changing course is the defence.
-- Its shots do 40% of normal damage by default. Standing still in the open gets you killed about once a minute;
-  skiing keeps you alive.
+- Its shots do 40% of normal damage to you by default.
 
-Their shots are red. A red arc beside the crosshair points to where a hit came from. Health comes back after a
-few seconds without being hit, and being destroyed puts you at another spawn point. Nobody is fired on for the
-first moments after appearing. The **Tuning** tab has a switch to turn the shooting off, and sliders for the
-bots' aim and damage.
+Their shots are red. A red arc beside the crosshair points to where a hit came from. Being destroyed puts you at
+another spawn point. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
+to turn the shooting off, and sliders for the bots' aim and damage.
+
+## Battle royale
+
+Pick **Battle Royale** at the top of the menu. There are no drifters or sentries here: only you and nine bots
+(the number is a tuning slider), all of whom start evenly spaced round the rim of the bowl, facing in.
+
+![Mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
+
+- **The ground falls away from the outside in.** After twenty seconds the open desert beyond the rim goes, in a
+  rush. Then the bowl itself goes a ring at a time: the edge holds for a while, closes in to a smaller circle,
+  holds, and closes again, until about six and a half minutes in there is no ground left at all.
+- **The edge is a drop, not a wall.** Past it the sand has sunk three hundred metres. You can fly out over the
+  hole for as long as your booster lasts, and if the ground goes from under you there is a moment in which to
+  boost back. Anyone who gets fifty metres below where the sand used to be is gone.
+- **Lives.** Everyone starts with one spare life. Being shot down or going over the edge spends one, and puts
+  you back somewhere on ground that is going to last, with full health. With none left you are out, and watch
+  the rest from above. Shooting someone down banks you another life, up to three; so does knocking them over
+  the edge, if you hurt them in the eight seconds before they fell.
+- **It is every bot for itself.** Each goes after whoever is nearest, you or another bot, and their shots hurt
+  each other at full strength (and you at the bots' damage setting). They keep off ground that is about to go.
+- **Last one standing wins.** `Enter` starts the next match once yours is decided.
+
+The break is drawn as a hot orange line along the lip, with a veil of lit dust rising from it so that it can be
+seen from below and from across the arena, and a thin pale-blue line on the sand marks where the edge will stop
+next. The HUD shows how many are left, your spare lives, what the edge is doing and how far away it is, a map
+(orange: the edge; dashed: where it stops next; pink: bots), and a running list of who got whom.
 
 ## How the code is organised
 
@@ -124,17 +169,19 @@ src/
   sim/        The game simulation. No DOM, no three.js, no wall-clock time.
     terrain.ts     Heightfield: smooth sampling, normals, ray casts, the noise the dunes are made from
     glide.ts       Movement: skiing, boosting, the arena's edge and roof
-    world.ts       Weapons, projectiles, damage, bot fire control; advances everything one tick
-    targets.ts     Target behaviours, including how the skier bots ski and hunt
+    world.ts       Weapons, projectiles, damage, health, lives, bot fire control; advances everything one tick
+    zone.ts        Battle royale: the timetable by which the ground falls away
+    targets.ts     Target behaviours, including how the skier bots ski, hunt and keep off doomed ground
     aim.ts         Leading a moving target
-    maps/          duneSea.ts: the shape of the dunes and what is in them
+    maps/          duneSea.ts: the shape of the dunes and what is in them, for either mode
   render/     three.js presentation: the ground mesh and its baked lighting, sky, shots, effects, weapon
               motes, and the controller that picks the resolution
   audio/      Synthesised sound effects and the wind / ski / booster layers
   input/      Keyboard and mouse -> per-tick commands
   ui/         HUD, menu, settings
   game.ts     Fixed-tick loop, interpolation, and turning sim events into sights and sounds
-tests/        Tests: movement, terrain, weapons, bots, randomised stress tests; ground culling; auto resolution
+tests/        Tests: movement, terrain, weapons, bots, damage over distance, health, battle royale (including
+              whole matches played out), randomised stress tests; ground culling; auto resolution
 ```
 
 A few decisions that matter for where this is going:
@@ -146,8 +193,13 @@ A few decisions that matter for where this is going:
   dunes are generated from seeded noise, so every machine builds the identical ground from the code alone, and
   the bots draw their randomness from the world's own seeded generator.
 - **Bots are players in all but input.** A skier bot is a body moved by the same `glideMove` the player uses,
-  fed inputs by a few lines of AI, firing the same projectiles with an owner attached. Replacing one with a
-  networked human is a matter of where its inputs come from.
+  fed inputs by a few lines of AI, firing the same projectiles with an owner attached, with a player's health
+  and, in a battle royale, a player's lives. Replacing one with a networked human is a matter of where its
+  inputs come from.
+- **The collapse is one formula in two places.** What is left of the ground is a radius. The heightfield lowers
+  everything beyond it by a smooth step, so movement, shots and lines of sight all go by the ground as it now
+  is; the ground's vertex shader applies the same step to the same heights, so what is drawn is what is stood
+  on. Each battle royale works on its own view of the heights, so a match never disturbs the map.
 - **Collision is exact and cheap rather than a physics engine.** The ground is a heightfield sampled
   bicubically, so the surface and its normals are smooth and the skiing code can treat contact analytically
   (which is what lets it conserve speed). A full simulation tick, bots and all, costs under twenty microseconds.
@@ -168,11 +220,14 @@ A few decisions that matter for where this is going:
 
 The menu has a **Tuning** tab with live sliders for the numbers that most affect feel: gravity, boost power,
 how long a tank lasts and how long it takes to refill, carving, hover-walk speed and knockback; each weapon's
-speed and fire rate; how much of your velocity shots inherit; how fast the targets move; and whether the bots
-shoot, how well, and how hard. Changes apply immediately and are remembered by the browser; *Copy values* gives
-the current set as text, which is the easy way to hand a set-up that feels right back for it to become the
-default.
+speed, fire rate and full-damage range; how much of your velocity shots inherit; how fast health comes back and
+how much damage dealt adds to your maximum; how fast the targets move; whether the bots shoot in a deathmatch,
+how well, and how hard; and for a battle royale, how many opponents there are and how fast the ground goes.
+Changes apply immediately (the number of opponents, from the next match) and are remembered by the browser;
+*Copy values* gives the current set as text, which is the easy way to hand a set-up that feels right back for it
+to become the default.
 
-The defaults themselves live in `src/sim/constants.ts` (`TUNING_GLIDE`), `src/sim/weapons.ts` and
-`src/ui/settings.ts` (`DEFAULT_TUNING`). The shape of the dunes and where things start are in
-`src/sim/maps/duneSea.ts`; how the bots fight is at the top of `src/sim/world.ts`.
+The defaults themselves live in `src/sim/constants.ts` (`TUNING_GLIDE`, and the health and lives rules),
+`src/sim/weapons.ts` and `src/ui/settings.ts` (`DEFAULT_TUNING`). The shape of the dunes and where things start
+are in `src/sim/maps/duneSea.ts`; the collapse's timetable is in `src/sim/zone.ts`; how the bots fight is at the
+top of `src/sim/world.ts`.

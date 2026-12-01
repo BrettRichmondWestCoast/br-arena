@@ -1,5 +1,7 @@
 // Player-adjustable options, persisted in localStorage.
 
+import type { GameMode } from '../sim/types';
+
 export type CrosshairStyle = 'cross' | 'dot' | 'circle';
 
 /**
@@ -33,29 +35,47 @@ export interface Tuning {
   targetSpeed: number;
   /** 0..1: how well the bots aim. */
   botAim: number;
-  /** Multiplier on the damage their shots do. */
+  /** Multiplier on the damage their shots do to you. */
   botDamage: number;
+  /** Each weapon does its full damage out to this distance, and less beyond it. */
+  blastRange: number;
+  pulseRange: number;
+  lanceRange: number;
+  /** Health everyone regains, points per second. */
+  healthRegen: number;
+  /** Fraction of the damage you do to other players that is added to your maximum health. */
+  healthGain: number;
+  /** Battle royale: how many bots you are up against, and how fast the ground goes. */
+  royaleBots: number;
+  zonePace: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
   gravity: 18,
-  boostPower: 27,
+  boostPower: 30,
   boostTime: 3,
   refillTime: 6.5,
-  runSpeed: 9,
+  runSpeed: 18,
   carve: 13,
   knockback: 1,
-  blastSpeed: 75,
+  blastSpeed: 150,
   blastRefire: 1,
-  blastSplash: 6.5,
-  pulseSpeed: 150,
+  blastSplash: 10,
+  pulseSpeed: 200,
   pulseRefire: 0.1,
-  lanceSpeed: 450,
+  lanceSpeed: 700,
   lanceRefire: 1.5,
   inherit: 0.5,
   targetSpeed: 1,
   botAim: 0.5,
   botDamage: 0.4,
+  blastRange: 140,
+  pulseRange: 60,
+  lanceRange: 350,
+  healthRegen: 1,
+  healthGain: 0.05,
+  royaleBots: 9,
+  zonePace: 1,
 };
 
 type Range = readonly [min: number, max: number, step: number];
@@ -80,6 +100,13 @@ export const TUNING_RANGE: Record<keyof Tuning, Range> = {
   targetSpeed: [0.25, 2.5, 0.05],
   botAim: [0, 1, 0.05],
   botDamage: [0.1, 1.5, 0.05],
+  blastRange: [20, 600, 10],
+  pulseRange: [10, 400, 5],
+  lanceRange: [50, 1500, 25],
+  healthRegen: [0, 10, 0.25],
+  healthGain: [0, 0.5, 0.01],
+  royaleBots: [1, 15, 1],
+  zonePace: [0.5, 3, 0.1],
 };
 
 /** Allowed range and slider step for the numeric settings. */
@@ -93,6 +120,8 @@ export const SETTING_RANGE = {
 } as const satisfies Record<string, Range>;
 
 export interface Settings {
+  /** Which game the Play button starts. */
+  mode: GameMode;
   /** Quake-style: degrees turned = mouse counts x 0.022 x sensitivity. */
   sensitivity: number;
   invertY: boolean;
@@ -118,6 +147,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  mode: 'deathmatch',
   sensitivity: 2.2,
   invertY: false,
   fov: 100,
@@ -181,6 +211,8 @@ export function loadSettings(): Settings {
   for (const k of Object.keys(SETTING_RANGE) as (keyof typeof SETTING_RANGE)[]) s[k] = clamp(s[k], SETTING_RANGE[k]);
   for (const k of Object.keys(TUNING_RANGE) as (keyof Tuning)[]) s.tuning[k] = clamp(s.tuning[k], TUNING_RANGE[k]);
   if (!['cross', 'dot', 'circle'].includes(s.crosshairStyle)) s.crosshairStyle = DEFAULT_SETTINGS.crosshairStyle;
+  if (s.mode !== 'deathmatch' && s.mode !== 'royale') s.mode = DEFAULT_SETTINGS.mode;
+  s.tuning.royaleBots = Math.round(s.tuning.royaleBots);
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = DEFAULT_SETTINGS.crosshairColor;
   return s;
 }

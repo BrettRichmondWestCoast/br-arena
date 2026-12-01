@@ -32,8 +32,8 @@ export class Input {
 
   onLockChange?: (locked: boolean) => void;
   onLockError?: () => void;
-  /** Keys that aren't gameplay state: 'pause', 'respawn'. */
-  onAction?: (action: 'pause' | 'respawn') => void;
+  /** Keys that aren't gameplay state. */
+  onAction?: (action: 'pause' | 'respawn' | 'restart') => void;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly settings: Settings;
@@ -281,6 +281,10 @@ export class Input {
         break;
       case 'KeyK':
         this.onAction?.('respawn');
+        break;
+      case 'Enter':
+      case 'NumpadEnter':
+        this.onAction?.('restart');
         break;
       case 'KeyP':
         this.onAction?.('pause');

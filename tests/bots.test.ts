@@ -178,6 +178,8 @@ describe('bots that shoot back', () => {
   it('sends the nearest few after the player and leaves the rest to wander', () => {
     const map = buildDuneSea();
     const w = new World(map, 4);
+    // (Their shots do nothing here, so that the player is still standing where they were at the end.)
+    w.botDamage = 0;
     const cmd = emptyCmd();
     run(w, cmd, 20);
     const skiers = w.targets.filter((t) => t.kind === 'skier');

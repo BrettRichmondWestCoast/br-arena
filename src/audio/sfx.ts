@@ -331,4 +331,39 @@ export class Sfx {
     this.tone(o, 'sine', 300, 900, 0.25, 0.25, 0, 0.03);
     this.burst(o, 'bandpass', 800, 2400, 0.3, 0.14, 1, 0, 0.05);
   }
+
+  // --- battle royale -------------------------------------------------------------------
+
+  /** The ground has started to go: a low horn over a long rumble. */
+  collapse(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'sawtooth', 196, 185, 0.7, 0.22, 0, 0.04);
+    this.tone(o, 'sawtooth', 147, 139, 0.9, 0.22, 0.32, 0.04);
+    this.burst(o, 'lowpass', 220, 60, 2.6, 0.7, 0.7, 0, 0.3);
+  }
+
+  /** A life gained. */
+  life(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'triangle', 880, 880, 0.12, 0.3, 0.16);
+    this.tone(o, 'triangle', 1320, 1320, 0.22, 0.34, 0.26);
+  }
+
+  /** Shot down, or over the edge. */
+  down(): void {
+    const o = this.out();
+    if (!o) return;
+    this.tone(o, 'sawtooth', 320, 60, 0.7, 0.4);
+    this.burst(o, 'lowpass', 900, 120, 0.8, 0.5, 0.7);
+  }
+
+  victory(): void {
+    const o = this.out();
+    if (!o) return;
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((f, i) => this.tone(o, 'triangle', f, f, i === 3 ? 0.9 : 0.22, 0.42, i * 0.14, 0.01));
+    this.tone(o, 'sine', 1568, 1568, 0.9, 0.16, 0.42, 0.01);
+  }
 }

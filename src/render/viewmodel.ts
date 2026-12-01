@@ -40,6 +40,11 @@ export class ViewModel {
   private spin = 0;
   private clock = 0;
 
+  /** Show or hide the weapon altogether (a spectator has none). */
+  setVisible(v: boolean): void {
+    this.root.visible = v;
+  }
+
   constructor(scene: THREE.Scene, glowTex: THREE.Texture) {
     scene.add(this.root);
     const ball = new THREE.SphereGeometry(1, 16, 12);

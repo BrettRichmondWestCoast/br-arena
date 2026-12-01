@@ -13,6 +13,10 @@
 // load into one texture laid over the whole map. The fragment shader looks
 // that up, adds whichever dynamic lights are on and a faint ripple near the
 // camera so speed is readable, and fades to haze worked out per vertex.
+//
+// In a battle royale the ground beyond a shrinking circle has fallen away.
+// The vertex shader lowers it by the same formula the simulation uses, and
+// the fragment shader draws the break: dark below, a hot line along the lip.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -38,6 +42,15 @@ export const DUSK = {
 
 const SAND_LIGHT: RGB = [0.9, 0.77, 0.6];
 const SAND_DARK: RGB = [0.8, 0.64, 0.5];
+/** Fallen ground, the glow along the break, and the line where the break will stop next. */
+const ABYSS: RGB = [0.05, 0.03, 0.1];
+const EDGE_GLOW: RGB = [1.0, 0.4, 0.1];
+const NEXT_RING: RGB = [0.4, 0.82, 1.0];
+/** In place of a radius: nothing has collapsed. */
+export const NO_COLLAPSE = 1e9;
+/** A veil of lit dust hangs over the break, this high, so the edge can be seen from below and from afar. */
+const VEIL_HEIGHT = 45;
+const VEIL_SEGMENTS = 768;
 
 /** Cells along one side of each ring of the ground mesh, and how many rings there are. */
 const RING_CELLS = 128;
@@ -62,6 +75,14 @@ export interface TerrainUniforms {
   mapSize: { value: number };
   /** Where the ground mesh is centred this frame: the camera, snapped to the coarsest ring's spacing. */
   clipCentre: { value: THREE.Vector2 };
+  /**
+   * Battle royale: how far from the centre the ground now ends, one over the
+   * width of the drop beyond that, its depth, and where the edge will stop
+   * next. The radius is NO_COLLAPSE when nothing has fallen.
+   */
+  collapse: { value: THREE.Vector4 };
+  /** Seconds of play, for the few things here that move by themselves. */
+  time: { value: number };
   /**
    * Baked light for the whole terrain, one texel per height sample: surface
    * normal (x, z), how much sun reaches it, and how strongly a beacon lights it.
@@ -103,6 +124,8 @@ export function createTerrainUniforms(map: MapData): TerrainUniforms {
     mapInvCell: { value: 1 / t.cellSize },
     mapSize: { value: n },
     clipCentre: { value: new THREE.Vector2() },
+    collapse: { value: new THREE.Vector4(NO_COLLAPSE, 1 / t.collapseWidth, t.collapseDepth, 0) },
+    time: { value: 0 },
     lightTex: { value: null },
     poolTex: { value: null },
     // Texel centres sit exactly on the height samples.
@@ -130,7 +153,9 @@ export function createTerrainUniforms(map: MapData): TerrainUniforms {
  * Where a vertex of the ground mesh is in the world. `position` holds its
  * offset from the mesh's centre in x and z, and in y how far a skirt vertex
  * hangs below the surface (0 for the surface itself). Beyond the edge of the
- * map the outermost samples carry on for ever, and those are level.
+ * map the outermost samples carry on for ever, and those are level. Beyond
+ * the edge of what is left of the ground, it has sunk: the same smooth step
+ * down as Heightfield.sunk(), so what is drawn is what is stood on.
  *
  * Shared by the depth and colour passes, which must agree to the last bit.
  */
@@ -140,10 +165,13 @@ uniform float mapOrigin;
 uniform float mapInvCell;
 uniform float mapSize;
 uniform vec2 clipCentre;
+uniform vec4 collapse;
 vec4 groundPosition() {
   vec2 xz = position.xz + clipCentre;
   ivec2 cell = ivec2(clamp(floor((xz - mapOrigin) * mapInvCell + 0.5), 0.0, mapSize - 1.0));
-  return vec4(xz.x, texelFetch(heightTex, cell, 0).r - position.y, xz.y, 1.0);
+  float k = clamp((length(xz) - collapse.x) * collapse.y, 0.0, 1.0);
+  float h = texelFetch(heightTex, cell, 0).r - collapse.z * k * k * (3.0 - 2.0 * k);
+  return vec4(xz.x, h - position.y, xz.y, 1.0);
 }
 `;
 
@@ -161,15 +189,20 @@ uniform float fogDensity;
 varying vec3 vWorld;
 varying vec4 vHaze;
 varying float vNear;
+varying float vDist;
+varying float vOut;
 void main() {
   vec4 wp = groundPosition();
   vWorld = wp.xyz;
+  // How far from the middle of the map: what the edge of the ground is measured by.
+  vOut = length(wp.xz);
   // Haze towards the horizon, warm on the sunward side.
   vec3 toVert = wp.xyz - camPos;
   float dist = length(toVert);
   float s = dot(toVert.xz, sunAz) / max(length(toVert.xz), 1e-4) * 0.5 + 0.5;
   vHaze = vec4(mix(fogCool, fogWarm, s * s), 1.0 - exp(-pow(dist * fogDensity, 1.5)));
   vNear = max(1.0 - dist / 75.0, 0.0);
+  vDist = dist;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -192,10 +225,24 @@ uniform int lightCount;
 uniform vec4 ringPos[${TERRAIN_RINGS}];
 uniform vec4 ringCol[${TERRAIN_RINGS}];
 uniform int ringCount;
+uniform vec4 collapse;
 varying vec3 vWorld;
 varying vec4 vHaze;
 varying float vNear;
+varying float vDist;
+varying float vOut;
 void main() {
+  // Battle royale: how far past the edge of the ground this is (hugely negative when there is no edge).
+  float past = vOut - collapse.x;
+  if (past * collapse.y > 0.3) {
+    // Well down into what has fallen: dark, with faint bands across the
+    // face of it to fall past, and the glow of the break dying away from the
+    // lip. None of the lighting below applies, so these pixels cost almost nothing.
+    vec3 deep = vec3(${ABYSS.join(', ')}) * (0.82 + 0.18 * sin(vWorld.y * 0.55));
+    if (past < 90.0) deep += vec3(${EDGE_GLOW.join(', ')}) * (0.64 * exp(-past / (12.9 + vDist * 0.0135)));
+    gl_FragColor = vec4(mix(deep, vHaze.rgb, vHaze.a), 1.0);
+    return;
+  }
   vec2 uv = vWorld.xz * texScale + texOffset;
   vec4 baked = texture2D(lightTex, uv);
   vec2 nxz = baked.rg * 2.0 - 1.0;
@@ -217,9 +264,29 @@ void main() {
     c *= 1.0 + r * 0.04 * vNear * vNear;
   }
 
+  // The break itself, and the line where it will stop next. Nearly every
+  // pixel is nowhere near either and leaves by the first test of each.
+  vec3 l = vec3(0.0);
+  if (collapse.x < ${(NO_COLLAPSE / 10).toExponential(1)}) {
+    // Lines keep some width on screen however far off they are.
+    float w = 1.3 + vDist * 0.0045;
+    if (past > -3.0 * w) {
+      if (past > 0.0) {
+        // Just over the lip: the sand darkening into the drop (see above), under the glow.
+        c = mix(c, vec3(${ABYSS.join(', ')}), smoothstep(0.0, 0.3, past * collapse.y)) * (0.82 + 0.18 * sin(vWorld.y * 0.55));
+        l += vec3(${EDGE_GLOW.join(', ')}) * (0.75 * exp(-past / (9.0 + w * 3.0)));
+      }
+      if (past < 3.0 * w) {
+        float e = past / w;
+        l += vec3(${EDGE_GLOW.join(', ')}) * (1.7 * exp(-e * e));
+      }
+    }
+    float n = (vOut - collapse.w) / (w * 0.55);
+    if (abs(n) < 3.0) l += vec3(${NEXT_RING.join(', ')}) * (0.42 * exp(-n * n));
+  }
+
   // Dynamic lights: shots and orbs light the sand as they pass. Only the ones
   // in use this frame are looked at, which is usually one or two.
-  vec3 l = vec3(0.0);
   for (int i = 0; i < ${TERRAIN_DLIGHTS}; i++) {
     if (i >= lightCount) break;
     vec3 d = dlPos[i].xyz - vWorld;
@@ -639,17 +706,103 @@ export async function buildTerrainMesh(map: MapData, uniforms: TerrainUniforms, 
   return { ground, bakeMs: performance.now() - t0 };
 }
 
+const VEIL_VERT = /* glsl */ `
+uniform sampler2D heightTex;
+uniform float mapOrigin;
+uniform float mapInvCell;
+uniform float mapSize;
+uniform vec4 collapse;
+uniform vec3 camPos;
+uniform float fogDensity;
+uniform float time;
+varying float vUp;
+varying float vThick;
+varying float vPhase;
+varying float vFade;
+void main() {
+  // A unit circle, scaled out to the edge, standing on the lip of the break.
+  vec2 xz = position.xz * collapse.x;
+  ivec2 cell = ivec2(clamp(floor((xz - mapOrigin) * mapInvCell + 0.5), 0.0, mapSize - 1.0));
+  vec3 wp = vec3(xz.x, texelFetch(heightTex, cell, 0).r - 4.0 + position.y * ${VEIL_HEIGHT.toFixed(1)}, xz.y);
+  vUp = position.y;
+  // Thicker here, thinner there along the break (in metres round it), and drifting upwards.
+  float along = uv.x * collapse.x;
+  vThick = 0.4 * sin(along * 0.19 + sin(along * 0.043) * 4.0);
+  vPhase = along * 0.07 - time * 1.2;
+  vFade = 0.5 * exp(-pow(distance(wp, camPos) * fogDensity, 1.5));
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const VEIL_FRAG = /* glsl */ `
+varying float vUp;
+varying float vThick;
+varying float vPhase;
+varying float vFade;
+void main() {
+  float body = (1.0 - vUp) * (1.0 - vUp);
+  gl_FragColor = vec4(vec3(${EDGE_GLOW.join(', ')}) * (body * vFade * (0.6 + vThick * sin(vUp * 6.0 + vPhase))), 1.0);
+}
+`;
+
+/**
+ * Battle royale: the veil of dust over the break. One strip round the whole
+ * edge, whose vertices find the ground for themselves, so it costs a draw
+ * call and almost nothing else. Hidden until something has collapsed.
+ */
+export function buildVeil(uniforms: TerrainUniforms): THREE.Mesh {
+  const positions = new Float32Array((VEIL_SEGMENTS + 1) * 2 * 3);
+  const uvs = new Float32Array((VEIL_SEGMENTS + 1) * 2 * 2);
+  const index: number[] = [];
+  for (let i = 0; i <= VEIL_SEGMENTS; i++) {
+    const a = (i / VEIL_SEGMENTS) * Math.PI * 2;
+    for (let row = 0; row < 2; row++) {
+      const k = i * 2 + row;
+      positions[k * 3] = Math.cos(a);
+      positions[k * 3 + 1] = row;
+      positions[k * 3 + 2] = Math.sin(a);
+      uvs[k * 2] = a;
+      uvs[k * 2 + 1] = row;
+    }
+    if (i < VEIL_SEGMENTS) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      vertexShader: VEIL_VERT,
+      fragmentShader: VEIL_FRAG,
+      uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  mesh.name = 'veil';
+  mesh.renderOrder = 2;
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.visible = false;
+  return mesh;
+}
+
 const BEACON_VERT = /* glsl */ `
 attribute vec3 color;
+uniform vec4 collapse;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying vec3 vView;
 varying float vUp;
 void main() {
-  vColor = color;
   vUp = uv.y;
   vNormal = normal;
   vec4 wp = modelMatrix * vec4(position, 1.0);
+  // A pillar goes out when the ground it stands on goes.
+  vColor = color * (1.0 - smoothstep(collapse.x - 6.0, collapse.x + 6.0, length(wp.xz)));
   vView = cameraPosition - wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
@@ -674,7 +827,7 @@ void main() {
 `;
 
 /** Landmark pillars of light. Purely additive and all in one mesh, so they cost almost nothing. */
-export function buildBeacons(map: MapData): THREE.Group {
+export function buildBeacons(map: MapData, uniforms: Pick<TerrainUniforms, 'collapse'>): THREE.Group {
   const group = new THREE.Group();
   group.name = 'beacons';
   if (map.beacons.length === 0) return group;
@@ -701,6 +854,7 @@ export function buildBeacons(map: MapData): THREE.Group {
     new THREE.ShaderMaterial({
       vertexShader: BEACON_VERT,
       fragmentShader: BEACON_FRAG,
+      uniforms: { collapse: uniforms.collapse },
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,

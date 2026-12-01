@@ -12,12 +12,21 @@ import { Gfx, quakeFovToVertical } from './render/gfx';
 import { ProjectileViews } from './render/projectileViews';
 import { Sky } from './render/sky';
 import { TargetViews } from './render/targetViews';
-import { type Ground, type TerrainUniforms, buildBeacons, buildTerrainMesh, createTerrainUniforms } from './render/terrainMesh';
+import {
+  type Ground,
+  NO_COLLAPSE,
+  type TerrainUniforms,
+  buildBeacons,
+  buildTerrainMesh,
+  buildVeil,
+  createTerrainUniforms,
+} from './render/terrainMesh';
 import { createGlowTexture } from './render/textures';
 import { ViewModel } from './render/viewmodel';
 import { ENERGY_MAX, GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
+import type { MapData } from './sim/mapdef';
 import { buildDuneSea } from './sim/maps/duneSea';
-import { type GameEvent, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
+import { type GameEvent, type GameMode, NOBODY, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
 import { WEAPONS } from './sim/weapons';
 import { World } from './sim/world';
@@ -38,6 +47,20 @@ const upV = vec3();
 const muzzle = new THREE.Vector3();
 const camFwd = new THREE.Vector3();
 
+/** What the bots are called, in the order they join a battle royale. */
+const BOT_NAMES = ['Vega', 'Orion', 'Lyra', 'Rigel', 'Altair', 'Sirius', 'Deneb', 'Mira', 'Atlas', 'Nova', 'Zenith', 'Halo', 'Ember', 'Quill', 'Onyx'];
+
+function botName(id: number): string {
+  return BOT_NAMES[id % BOT_NAMES.length];
+}
+
+/** 1st, 2nd, 3rd, 4th... */
+function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${suffix}`;
+}
+
 /** Sand kicked up by skiing glows this colour; boosters burn this one. */
 const SPRAY: readonly [number, number, number] = [1.0, 0.8, 0.55];
 const EXHAUST: readonly [number, number, number] = [0.55, 0.88, 1.0];
@@ -45,7 +68,8 @@ const EXHAUST: readonly [number, number, number] = [0.55, 0.88, 1.0];
 export class Game {
   readonly settings = loadSettings();
   readonly gfx: Gfx;
-  readonly world: World;
+  /** The match in progress. A new one replaces it. */
+  world: World;
   readonly input: Input;
   readonly sfx = new Sfx();
   readonly hud: Hud;
@@ -59,6 +83,13 @@ export class Game {
   /** The ground, and its shader's inputs: both are told where the eye is every frame. */
   private ground!: Ground;
   private groundUniforms!: TerrainUniforms;
+  private glow!: THREE.Texture;
+  /** Battle royale: the lit dust over the edge of the ground. */
+  private veil!: THREE.Mesh;
+  /** The deathmatch map. Its ground is the ground of every match, whatever the mode. */
+  private readonly baseMap: MapData;
+  /** Play was asked for by way of "New match": start over rather than carry on. */
+  private wantNewMatch = false;
 
   private state: State = 'loading';
   /** Until the first Play, the arena runs in the background behind the menu. */
@@ -71,6 +102,8 @@ export class Game {
 
   /** When set, the frame loop idles and time only advances through step(). Used by automated checks. */
   manualStepping = false;
+  /** When set, every battle royale is this one, rather than a new one each time. Used by automated checks. */
+  matchSeed: number | null = null;
 
   private readonly cmd = emptyCmd();
   private acc = 0;
@@ -101,7 +134,9 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.gfx = new Gfx(canvas, this.settings.antialias);
     this.fovV = quakeFovToVertical(this.settings.fov);
-    this.world = new World(buildDuneSea());
+    this.baseMap = buildDuneSea();
+    // Behind the start menu it is always the open arena, with nobody shooting.
+    this.world = new World(this.baseMap);
     this.input = new Input(canvas, this.settings);
     this.hud = new Hud(ui, this.settings);
     this.hud.setVisible(false);
@@ -113,9 +148,14 @@ export class Game {
         this.menu.setNote('Stats reset.');
       },
       onRespawn: () => {
+        if (this.world.mode === 'royale') return;
         this.world.respawnPlayer(this.nextSpawn++);
         this.drainEvents();
         this.menu.setNote('Moved to a spawn point.');
+      },
+      onNewMatch: () => {
+        this.wantNewMatch = true;
+        void this.play();
       },
       onRestart: () => {
         this.menu.setNote('Restarting…');
@@ -146,9 +186,16 @@ export class Game {
         // Without one there is nothing to release, so pause directly.
         if (this.freeLook || !this.input.pointerLocked) this.pause();
         else this.input.releaseLock();
-      } else if (action === 'respawn' && this.state === 'playing') {
+      } else if (this.state !== 'playing') {
+        // Nothing else means anything behind the menu.
+      } else if (action === 'respawn') {
         // Step through the spawn points in turn, so the key always takes you somewhere new.
-        this.world.respawnPlayer(this.nextSpawn++);
+        if (this.world.mode === 'royale') this.hud.toast('No respawning in a battle royale: lives are what bring you back', 2.5);
+        else this.world.respawnPlayer(this.nextSpawn++);
+      } else if (action === 'restart') {
+        // Once a battle royale is decided for you, Enter starts the next.
+        const w = this.world;
+        if (w.mode === 'royale' && (w.over || !w.player.alive)) this.beginMatch('royale', false);
       }
     };
     window.addEventListener('blur', () => {
@@ -167,6 +214,7 @@ export class Game {
 
     const map = world.map;
     const glow = createGlowTexture();
+    this.glow = glow;
     // Open terrain: a long view, so push the far plane right out.
     gfx.camera.near = 0.1;
     gfx.camera.far = 6000;
@@ -176,7 +224,8 @@ export class Game {
     const terrain = await buildTerrainMesh(map, uniforms, (f) => this.menu.setLoading(f));
     this.ground = terrain.ground;
     gfx.terrainDepth = this.ground.depthMaterial;
-    gfx.scene.add(this.ground.group, buildBeacons(map), new Sky(map.sunDir).mesh);
+    this.veil = buildVeil(uniforms);
+    gfx.scene.add(this.ground.group, buildBeacons(map, uniforms), this.veil, new Sky(map.sunDir).mesh);
     this.dust = new Dust();
     gfx.scene.add(this.dust.lines);
     this.effects = new Effects(gfx.scene, uniforms);
@@ -203,6 +252,16 @@ export class Game {
 
   private applySettings(): void {
     const s = this.settings;
+    this.applyTuning();
+    this.sfx.setVolume(s.volume);
+    this.hud.applySettings();
+    this.gfx.resize(this.renderScale());
+    this.redraw();
+  }
+
+  /** Hand the current match the numbers from the Tuning tab. */
+  private applyTuning(): void {
+    const s = this.settings;
     const t = s.tuning;
     const world = this.world;
     const [blast, pulse, lance] = world.weapons;
@@ -216,23 +275,26 @@ export class Game {
     g.skiTurn = t.carve;
     world.knockbackScale = t.knockback;
     world.targetSpeed = t.targetSpeed;
-    // Nobody shoots at the view behind the start menu.
-    world.botsShoot = s.botsShoot && !this.attract;
+    // Nobody shoots at the view behind the start menu. In a battle royale
+    // everybody shoots, whatever the deathmatch's practice setting says.
+    world.botsShoot = (s.botsShoot || world.mode === 'royale') && !this.attract;
     world.botAccuracy = t.botAim;
     world.botDamage = t.botDamage;
+    world.healthRegen = t.healthRegen;
+    world.healthGain = t.healthGain;
+    world.zonePace = t.zonePace;
     blast.speed = t.blastSpeed;
     blast.refire = t.blastRefire;
     blast.splashRadius = t.blastSplash;
     blast.inherit = t.inherit;
+    blast.range = t.blastRange;
     pulse.speed = t.pulseSpeed;
     pulse.refire = t.pulseRefire;
     pulse.inherit = t.inherit;
+    pulse.range = t.pulseRange;
     lance.speed = t.lanceSpeed;
     lance.refire = t.lanceRefire;
-    this.sfx.setVolume(s.volume);
-    this.hud.applySettings();
-    this.gfx.resize(this.renderScale());
-    this.redraw();
+    lance.range = t.lanceRange;
   }
 
   /** The fraction of full resolution to draw at right now. */
@@ -302,20 +364,12 @@ export class Game {
 
   private enterPlaying(): void {
     if (this.state === 'loading') return;
-    if (this.attract) {
-      // First start: begin from a clean slate rather than wherever attract mode left things.
-      this.attract = false;
-      this.world.resetStats();
-      this.world.botsShoot = this.settings.botsShoot;
-      // Start from the first spawn point as if newly arrived, which also
-      // buys a moment before any bot may open fire. The view drifted round
-      // while the menu was up: the respawn faces it the way the spawn does.
-      this.world.respawnPlayer(0);
-      this.drainEvents();
-      this.input.setView(this.spawnYaw, 0);
-      if (!this.freeLook) {
-        this.hud.toast('Hold Space to ski downhill  ·  hold Shift to boost up the next rise  ·  1  2  3 weapons', 7);
-      }
+    const mode = this.settings.mode;
+    const w = this.world;
+    // Carry on with the match behind the menu, unless there is none yet, it
+    // is over, or a different game (or a fresh one) has been asked for.
+    if (this.attract || this.wantNewMatch || mode !== w.mode || (w.mode === 'royale' && (w.over || !w.player.alive))) {
+      this.beginMatch(mode, this.attract);
     }
     this.state = 'playing';
     this.input.active = true;
@@ -328,13 +382,47 @@ export class Game {
     this.last = performance.now();
   }
 
+  /**
+   * Throw away the match in progress and start another: a new world, and
+   * new views of everything in it. The ground itself, and what draws it,
+   * is the same for every match.
+   */
+  private beginMatch(mode: GameMode, first: boolean): void {
+    this.attract = false;
+    this.wantNewMatch = false;
+    const royale = mode === 'royale';
+    const map = royale ? buildDuneSea('royale', this.baseMap.terrain, this.settings.tuning.royaleBots) : this.baseMap;
+    // Every battle royale is a different one; the practice arena is always the same.
+    this.world = new World(map, royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
+    this.targets.dispose();
+    this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, 1 / this.groundUniforms.fogDensity.value);
+    this.projectiles.clear();
+    this.applyTuning();
+    this.hud.newMatch(this.world);
+    this.viewmodel.setVisible(true);
+    this.acc = 0;
+    this.nextSpawn = 1;
+    this.warnedBounds = false;
+    // The world announced where the player starts: face the way that says.
+    this.drainEvents();
+    this.input.setView(this.spawnYaw, 0);
+    if (royale) {
+      this.hud.toast('Battle royale  ·  the ground falls away from the outside in  ·  last one standing wins', 7);
+    } else if (!first) {
+      this.hud.toast('Deathmatch  ·  the open arena', 3);
+    } else if (!this.freeLook) {
+      this.hud.toast('Hold Space to ski downhill  ·  hold Shift to boost up the next rise  ·  1  2  3 weapons', 7);
+    }
+  }
+
   private pause(): void {
     if (this.state !== 'playing') return;
     this.state = 'menu';
     this.input.active = false;
     this.input.releaseAll();
     this.sfx.setAmbience(0, false, false);
-    this.menu.show(true);
+    const w = this.world;
+    this.menu.show(true, w.mode, w.mode === 'royale' && (w.over || !w.player.alive));
     document.body.classList.remove('free-look');
   }
 
@@ -440,12 +528,15 @@ export class Game {
         break;
       case 'hit': {
         const t = world.targets[e.targetId];
-        hud.hit(e.killed);
-        hud.damage(e.targetId, t.pos, e.damage, e.weapon, e.killed);
-        sfx.hit(e.damage);
         this.targets.onHit(e.targetId);
+        // Marks, numbers and the sound of a hit are for your own shots; bots fighting each other get none.
+        if (e.attacker === PLAYER) {
+          hud.hit(e.killed);
+          hud.damage(e.targetId, t.pos, e.damage, e.weapon, e.killed);
+          sfx.hit(e.damage);
+          if (e.killed) sfx.kill();
+        }
         if (e.killed) {
-          sfx.kill();
           sfx.targetPop(t.pos);
           effects.targetBurst(t.pos, this.targets.colorOf(e.targetId), t.radius);
         }
@@ -462,12 +553,56 @@ export class Game {
         sfx.pain();
         this.kickRoll += Math.min(0.05, e.damage * 0.0012) * (Math.random() < 0.5 ? -1 : 1);
         break;
-      case 'playerDeath':
-        // The respawn that follows is what moves the view; this says why.
-        if (this.state === 'playing') {
+      case 'playerDeath': {
+        if (this.state !== 'playing') break;
+        if (world.mode !== 'royale') {
+          // The respawn that follows is what moves the view; this says why.
           hud.toast(e.attacker === PLAYER ? 'Caught in your own blast — back at a spawn point' : 'Shot down by a bot — back at a spawn point', 3.5);
+          break;
+        }
+        sfx.down();
+        if (e.eliminated) break; // the banner says it
+        const how = e.fell ? 'Over the edge' : e.attacker === PLAYER ? 'Caught in your own blast' : `Shot down by ${botName(e.attacker)}`;
+        const left = world.player.lives;
+        hud.toast(`${how}  ·  ${left === 0 ? 'no spare lives left' : left === 1 ? '1 spare life left' : `${left} spare lives left`}`, 4);
+        break;
+      }
+      case 'kill': {
+        const victim = e.victim === PLAYER ? 'You' : botName(e.victim);
+        const tail = e.eliminated ? '  ·  out' : '';
+        if (e.killer === PLAYER && e.victim !== PLAYER) {
+          hud.feedLine(`You ▸ ${victim}${e.fell ? ' (over the edge)' : ''}${tail}`, 'you');
+          if (this.state === 'playing') {
+            sfx.life();
+            const lives = world.player.lives;
+            hud.toast(`${e.eliminated ? 'Knocked out' : 'Shot down'} ${victim}  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'} banked`, 3);
+          }
+        } else if (e.killer === NOBODY || e.killer === e.victim) {
+          hud.feedLine(`${victim} ${e.fell ? 'went over the edge' : 'blew up'}${tail}`, e.victim === PLAYER ? 'me' : e.eliminated ? 'out' : '');
+        } else {
+          hud.feedLine(`${botName(e.killer)} ▸ ${victim}${e.fell ? ' (over the edge)' : ''}${tail}`, e.victim === PLAYER ? 'me' : e.eliminated ? 'out' : '');
         }
         break;
+      }
+      case 'zone':
+        if (this.state !== 'playing' || !e.shrinking) break;
+        sfx.collapse();
+        if (world.player.alive) hud.toast(e.phase === 0 ? 'The desert is falling away' : e.to > 0 ? 'The edge is closing in' : 'The last of the ground is going', 3.5);
+        break;
+      case 'royaleOver': {
+        let kills = 0;
+        for (const st of world.stats) kills += st.kills;
+        const tally = `${kills} ${kills === 1 ? 'kill' : 'kills'}`;
+        if (e.won) {
+          hud.showBanner('VICTORY', `Last one standing of ${e.of}  ·  ${tally}`, true);
+          if (this.state === 'playing') sfx.victory();
+        } else {
+          hud.showBanner('KNOCKED OUT', `${ordinal(e.place)} of ${e.of}  ·  ${tally}`, false);
+          hud.setSpectating(true);
+          this.viewmodel.setVisible(false);
+        }
+        break;
+      }
       case 'respawn':
         this.input.setView(e.yaw, 0);
         this.spawnYaw = e.yaw;
@@ -585,7 +720,7 @@ export class Game {
       world.weapons[p.weapon].refire,
     );
     this.effects.update(fxDt, cam.position);
-    if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);
+    if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height, input.yaw);
 
     cam.getWorldDirection(camFwd);
     this.sfx.setListener(cam.position, camFwd);
@@ -677,6 +812,16 @@ export class Game {
       prev.z + (p.origin.z - prev.z) * alpha,
     );
     this.groundUniforms.camPos.value.copy(cam.position);
+    // What is left of the ground, in a battle royale.
+    const fallen = this.groundUniforms.collapse.value;
+    if (world.mode === 'royale') {
+      fallen.x = world.zone.radius;
+      fallen.w = world.zone.to;
+    } else {
+      fallen.x = NO_COLLAPSE;
+    }
+    this.veil.visible = fallen.x < NO_COLLAPSE && fallen.x > 0;
+    this.groundUniforms.time.value += dt;
     // The ground mesh is centred on the eye, in whole steps so its vertices never slide over the heights.
     const snap = this.ground.snap;
     this.groundUniforms.clipCentre.value.set(Math.round(cam.position.x / snap) * snap, Math.round(cam.position.z / snap) * snap);

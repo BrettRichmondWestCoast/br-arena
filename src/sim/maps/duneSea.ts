@@ -9,12 +9,16 @@
 //
 // The ground is generated from deterministic noise, so every client and a
 // future server build the identical surface from this code alone.
+//
+// The same ground serves both modes. A deathmatch fills it with practice
+// targets and a few bots; a battle royale has nothing in it but players,
+// who all start on the rim.
 
-import { GLIDE_RADIUS } from '../constants';
+import { GLIDE_RADIUS, PLAYER_MAX_HEALTH } from '../constants';
 import type { Beacon, MapData } from '../mapdef';
 import type { TargetDef } from '../targets';
 import { Heightfield, fbm2, noise2 } from '../terrain';
-import type { SpawnPoint } from '../types';
+import type { GameMode, SpawnPoint } from '../types';
 import { type Vec3, vec3, vnormalize } from '../vec';
 
 const CELLS = 640;
@@ -33,6 +37,10 @@ const OUTER_FLAT_END = 1250;
 const OUTER_LEVEL = 24 + RIM_HEIGHT - 110;
 /** Skier bots begin at least this far from the first spawn point. */
 const BOT_START_DISTANCE = 300;
+/** Battle royale: everyone starts on a circle this far out, just under the crest of the rim. */
+const ROYALE_RING = 835;
+/** ...and this many bots start there with you, unless told otherwise. */
+export const ROYALE_BOTS = 9;
 
 function smooth(t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -124,8 +132,12 @@ function downhillYaw(t: Heightfield, x: number, z: number): number {
   return yaw;
 }
 
-export function buildDuneSea(): MapData {
-  const terrain = buildTerrain();
+/**
+ * Build the map for a mode. The ground takes a moment to generate, so pass
+ * the `terrain` of a map built earlier to share it. `bots` is how many
+ * opponents a battle royale has.
+ */
+export function buildDuneSea(mode: GameMode = 'deathmatch', terrain: Heightfield = buildTerrain(), bots = ROYALE_BOTS): MapData {
   const polar = (r: number, degrees: number): [number, number] => {
     const a = (degrees * Math.PI) / 180;
     return [Math.cos(a) * r, Math.sin(a) * r];
@@ -238,7 +250,14 @@ export function buildDuneSea(): MapData {
       x = home.x + (dx / d) * BOT_START_DISTANCE;
       z = home.z + (dz / d) * BOT_START_DISTANCE;
     }
-    targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: 100, home: vec3(x, 0, z) });
+    targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: PLAYER_MAX_HEALTH, home: vec3(x, 0, z) });
+  }
+
+  // A battle royale has none of that: only players. (The world lines them up round the rim.)
+  const royale = mode === 'royale';
+  if (royale) {
+    targets.length = 0;
+    for (let i = 0; i < bots; i++) targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: PLAYER_MAX_HEALTH, home: vec3(0, 0, 0) });
   }
 
   // --- landmarks: pillars of light at the centre and around the rim ---
@@ -260,8 +279,10 @@ export function buildDuneSea(): MapData {
     ceiling: terrain.maxY + 250,
     spawns,
     targets,
-    boundsMin: vec3(-extent, terrain.minY - 60, -extent),
+    // (Deeper in a battle royale, where the ground can fall away from under a shot.)
+    boundsMin: vec3(-extent, terrain.minY - 60 - (royale ? terrain.collapseDepth : 0), -extent),
     boundsMax: vec3(extent, terrain.maxY + 800, extent),
+    royale: royale ? { ring: ROYALE_RING } : undefined,
     sunDir,
     sunColor: [1.25, 0.62, 0.34],
     skyColor: [0.25, 0.27, 0.48],

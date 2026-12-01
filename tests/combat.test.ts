@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GLIDE_HOVER, TICK_RATE } from '../src/sim/constants';
+import { GLIDE_HOVER, PLAYER_MAX_HEALTH, TICK_RATE } from '../src/sim/constants';
 import type { MapData } from '../src/sim/mapdef';
 import type { TargetDef } from '../src/sim/targets';
 import { Heightfield } from '../src/sim/terrain';
@@ -136,7 +136,7 @@ describe('weapons', () => {
     expect(hidden.health).toBe(500);
     expect(w.stats[W_ROCKET].hits).toBe(1);
     // The player, 30 m away, is untouched.
-    expect(w.player.health).toBe(100);
+    expect(w.player.health).toBe(PLAYER_MAX_HEALTH);
   });
 
   it('pulse orbs hit a moving target when led, and miss when not', () => {

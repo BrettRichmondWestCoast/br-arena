@@ -108,6 +108,11 @@ class BarBatch {
     col[i * 4 + 3] = a;
   }
 
+  dispose(): void {
+    this.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+
   end(): void {
     this.geometry.instanceCount = this.count;
     this.mesh.visible = this.count > 0;
@@ -135,6 +140,7 @@ function styleOf(t: Target): string {
 
 export class TargetViews {
   private readonly views: TView[] = [];
+  private readonly scene: THREE.Scene;
   private readonly glows: ParticleSystem;
   private readonly pools: THREE.InstancedMesh;
   private readonly bars: BarBatch;
@@ -142,6 +148,7 @@ export class TargetViews {
   private readonly hazeDistance: number;
 
   constructor(scene: THREE.Scene, world: World, glowTex: THREE.Texture, glows: ParticleSystem, hazeDistance: number) {
+    this.scene = scene;
     this.glows = glows;
     this.hazeDistance = hazeDistance;
 
@@ -180,6 +187,15 @@ export class TargetViews {
     this.pools.frustumCulled = false;
     this.pools.renderOrder = 4;
     scene.add(this.pools);
+  }
+
+  /** Take everything this put in the scene back out (a new match gets views of its own). */
+  dispose(): void {
+    this.scene.remove(this.bars.mesh, this.pools);
+    this.bars.dispose();
+    this.pools.geometry.dispose();
+    (this.pools.material as THREE.Material).dispose();
+    this.pools.dispose();
   }
 
   colorOf(id: number): THREE.Color {
@@ -231,9 +247,10 @@ export class TargetViews {
       glows.disc(x, y, z, Math.max(R * 2, dist * 0.006) * (1 + f * 0.15), v.r + (1 - v.r) * f, v.g + (1 - v.g) * f, v.b + (1 - v.b) * f, haze);
 
       // Health bar, only while damaged: a dark backing, and a fill that
-      // shrinks towards its left end and turns from green to red.
+      // shrinks towards its left end and turns from green to red. (A bot
+      // whose maximum has grown, but which nobody has touched, is not damaged.)
       const frac = t.health / t.maxHealth;
-      if (frac < 1) {
+      if (frac < 0.995 && t.lastHitTime >= t.spawnTime) {
         const bw = Math.max(1.1, t.radius * 2.2, dist * 0.02);
         const bh = bw * 0.11;
         const by = y + t.radius + Math.max(0.45, dist * 0.008);

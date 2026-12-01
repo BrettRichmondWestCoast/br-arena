@@ -9,6 +9,15 @@ export type WeaponId = 0 | 1 | 2;
 
 /** In place of a target id: the player fired this shot, or did this damage. */
 export const PLAYER = -1;
+/** In place of either: nobody did (the ground gave way, say). */
+export const NOBODY = -2;
+
+// --- Modes -----------------------------------------------------------------
+/**
+ * deathmatch - the open arena: practice targets, bots, and you come back whenever you are shot down
+ * royale     - everyone starts on the rim, the ground falls away from the outside in, last one standing wins
+ */
+export type GameMode = 'deathmatch' | 'royale';
 
 export const WS_READY = 0;
 export const WS_DROPPING = 1;
@@ -76,8 +85,17 @@ export interface PlayerState {
   refireTime: number;
 
   health: number;
+  /**
+   * The most health they can have just now: more than the usual after hurting
+   * other players, and back down towards it on being hurt.
+   */
+  maxHealth: number;
   /** Simulation time of the last damage taken. */
   lastDamageTime: number;
+  /** False once knocked out of a battle royale for good: a spectator from then on. */
+  alive: boolean;
+  /** Battle royale: extra lives in hand. */
+  lives: number;
 }
 
 // --- Map entities ------------------------------------------------------------
@@ -117,6 +135,8 @@ export type GameEvent =
       type: 'hit';
       weapon: WeaponId;
       targetId: number;
+      /** Who did it: PLAYER, or the id of another target. */
+      attacker: number;
       damage: number;
       pos: Vec3;
       killed: boolean;
@@ -132,5 +152,38 @@ export type GameEvent =
       /** Where the shot was fired from. */
       from: Vec3;
     }
-  | { type: 'playerDeath'; attacker: number }
-  | { type: 'respawn'; yaw: number };
+  | {
+      type: 'playerDeath';
+      /** PLAYER (your own blast), the id of a target, or NOBODY. */
+      attacker: number;
+      /** Went over the edge rather than being shot down. */
+      fell: boolean;
+      /** Battle royale: that was the last life. */
+      eliminated: boolean;
+    }
+  | { type: 'respawn'; yaw: number }
+  // --- battle royale ---
+  | {
+      /** Somebody was shot down or fell: `killer` and `victim` are PLAYER or target ids (the killer may be NOBODY). */
+      type: 'kill';
+      killer: number;
+      victim: number;
+      fell: boolean;
+      /** The victim had no lives left and is out of the match. */
+      eliminated: boolean;
+    }
+  | {
+      /** The edge of the ground started moving in, or came to rest. */
+      type: 'zone';
+      shrinking: boolean;
+      phase: number;
+      /** Where the edge is headed (while shrinking) or will head next. */
+      to: number;
+    }
+  | {
+      /** The player's match is decided: out, or the last one standing. */
+      type: 'royaleOver';
+      won: boolean;
+      place: number;
+      of: number;
+    };

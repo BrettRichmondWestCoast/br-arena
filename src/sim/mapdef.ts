@@ -27,6 +27,11 @@ export interface MapData {
   /** Projectiles leaving this box are removed. */
   boundsMin: Vec3;
   boundsMax: Vec3;
+  /**
+   * Present on a battle royale map: everyone (the player and every skier in
+   * `targets`) starts evenly spaced round a circle of this radius, facing in.
+   */
+  royale?: { ring: number };
 
   // --- lighting and look (consumed by the renderer; the simulation ignores these) ---
   /** Unit vector pointing towards the sun. */

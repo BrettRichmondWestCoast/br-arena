@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Browser shooter prototype: skiing and boosting over sand mountains, projectile weapons, bots that shoot back.",
+  "description": "Browser shooter prototype: skiing and boosting over sand mountains, projectile weapons, bots that shoot back, and a battle royale in which the ground falls away.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

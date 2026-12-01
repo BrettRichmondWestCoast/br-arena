@@ -4,6 +4,12 @@
 // interpolation so the surface and its slope are continuous everywhere. That
 // matters for skiing: a faceted surface would bleed a little speed at every
 // crease. Rendering uses the same grid, so what you see is what you ride.
+//
+// The ground can also give way from the outside in (battle royale): beyond
+// `collapseRadius` of the centre it has sunk, a little just past the edge and
+// by the full `collapseDepth` a short way further out. Everything here that
+// answers a question about the surface answers it for the surface as it now
+// is, and the renderer applies the same formula to the same numbers.
 
 import type { Trace } from './collision';
 import type { Vec3 } from './vec';
@@ -17,6 +23,14 @@ export interface SurfaceSample {
   nz: number;
 }
 
+/**
+ * The shape of the drop at the edge of collapsed ground. Wide enough that
+ * the coarser levels of the ground mesh, far from the camera, can still
+ * follow it without gaps opening between them.
+ */
+export const COLLAPSE_WIDTH = 120;
+export const COLLAPSE_DEPTH = 300;
+
 export class Heightfield {
   /** Cells per side; there are (cells + 1)^2 height samples. */
   readonly cells: number;
@@ -27,6 +41,11 @@ export class Heightfield {
   readonly heights: Float32Array;
   readonly minY: number;
   readonly maxY: number;
+  /** The ground further than this from the centre has fallen away (Infinity: none has). */
+  collapseRadius = Infinity;
+  /** How far beyond that edge the ground takes to reach its full drop, and how deep that is. */
+  collapseWidth = COLLAPSE_WIDTH;
+  collapseDepth = COLLAPSE_DEPTH;
   private readonly stride: number;
 
   constructor(cells: number, cellSize: number, heights: Float32Array) {
@@ -60,8 +79,23 @@ export class Heightfield {
     return this.heights[cj * this.stride + ci];
   }
 
+  /** How far the ground at a world position has sunk from where it was built. */
+  sunk(x: number, z: number): number {
+    const R = this.collapseRadius;
+    const r2 = x * x + z * z;
+    if (r2 <= R * R) return 0;
+    const k = (Math.sqrt(r2) - R) / this.collapseWidth;
+    return k >= 1 ? this.collapseDepth : this.collapseDepth * k * k * (3 - 2 * k);
+  }
+
   /** Height of the surface at a world position. */
   height(x: number, z: number): number {
+    const h = this.built(x, z);
+    return this.collapseRadius === Infinity ? h : h - this.sunk(x, z);
+  }
+
+  /** Height of the surface as it was built, whatever has happened to it since. */
+  built(x: number, z: number): number {
     const gx = (x - this.origin) / this.cellSize;
     const gz = (z - this.origin) / this.cellSize;
     const i = Math.floor(gx);
@@ -156,6 +190,21 @@ export class Heightfield {
     }
     hx *= inv;
     hz *= inv;
+    const R = this.collapseRadius;
+    const r2 = x * x + z * z;
+    if (r2 > R * R) {
+      // Past the edge: lower, and (on the way down) tilted outwards.
+      const r = Math.sqrt(r2);
+      const k = (r - R) / this.collapseWidth;
+      if (k >= 1) {
+        h -= this.collapseDepth;
+      } else {
+        h -= this.collapseDepth * k * k * (3 - 2 * k);
+        const slope = (this.collapseDepth * 6 * k * (1 - k)) / (this.collapseWidth * r);
+        hx -= slope * x;
+        hz -= slope * z;
+      }
+    }
     // Normal of y = h(x, z) is (-dh/dx, 1, -dh/dz), normalised.
     const l = 1 / Math.sqrt(hx * hx + 1 + hz * hz);
     out.y = h;

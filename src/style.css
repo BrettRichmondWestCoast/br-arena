@@ -245,13 +245,16 @@ body {
 .speed-fill.fast {
   background: linear-gradient(90deg, #ffd24a, #ff7a2a);
 }
-/* run speed (320) marker on the speed bar */
 .vital .sub {
   grid-column: 1 / -1;
   margin-top: 5px;
   font-size: 10.5px;
   color: var(--dim);
   letter-spacing: 0.06em;
+}
+/* maximum health, while it is above the usual */
+.vital .sub.raised {
+  color: #ffd76a;
 }
 
 /* weapons */
@@ -391,6 +394,158 @@ body {
   opacity: 1;
 }
 
+/* ------------------------------------------------- HUD: battle royale */
+
+.royale {
+  position: absolute;
+  left: 50%;
+  top: calc(18px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  padding: 9px 18px 10px;
+  text-align: center;
+  white-space: nowrap;
+}
+.royale-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 26px;
+}
+.royale-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.royale .label {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+.royale-value {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1;
+}
+.lives {
+  display: inline-flex;
+  gap: 5px;
+}
+.lives i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  box-sizing: border-box;
+}
+.lives i.on {
+  border-color: #7dff8a;
+  background: #7dff8a;
+  box-shadow: 0 0 8px rgba(125, 255, 138, 0.7);
+}
+.royale-zone {
+  margin-top: 7px;
+  font-size: 12.5px;
+  letter-spacing: 0.05em;
+  color: #d8dde6;
+}
+.royale-zone.alarm {
+  color: #ffb066;
+  animation: zone-alarm 0.9s ease-in-out infinite;
+}
+@keyframes zone-alarm {
+  50% {
+    color: #ff5647;
+  }
+}
+
+.minimap {
+  position: absolute;
+  right: calc(22px + env(safe-area-inset-right, 0px));
+  top: calc(46px + env(safe-area-inset-top, 0px));
+  width: 150px;
+  height: 150px;
+}
+.feed {
+  position: absolute;
+  right: calc(22px + env(safe-area-inset-right, 0px));
+  top: calc(206px + env(safe-area-inset-top, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+.feed-line {
+  padding: 3px 9px;
+  color: #c3cad6;
+  background: rgba(14, 16, 22, 0.5);
+  border-radius: 4px;
+  animation: feed-fade 7s linear forwards;
+}
+.feed-line.you {
+  color: #9dffa8;
+}
+.feed-line.me {
+  color: #ff8d80;
+}
+.feed-line.out {
+  color: #ffe27a;
+}
+@keyframes feed-fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  padding: 20px 44px 18px;
+  text-align: center;
+  background: rgba(12, 13, 19, 0.78);
+  border: 1px solid rgba(255, 86, 71, 0.55);
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.banner.won {
+  border-color: rgba(255, 215, 106, 0.7);
+}
+.banner-title {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #ff6a5c;
+}
+.banner.won .banner-title {
+  color: #ffd76a;
+}
+.banner-sub {
+  margin-top: 6px;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+}
+.banner-hint {
+  margin-top: 12px;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+/* Out of the match and watching: nothing to aim, nothing to fire. */
+.hud.spectating .crosshair,
+.hud.spectating .cooldown,
+.hud.spectating .hitmarker,
+.hud.spectating .weapons {
+  display: none;
+}
+
 .damage-layer {
   position: absolute;
   inset: 0;
@@ -498,6 +653,28 @@ body {
   letter-spacing: 0.04em;
   text-transform: none;
   font-weight: 500 !important;
+}
+.mode-row {
+  display: flex;
+  align-items: center;
+  gap: 14px 18px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.mode-pick {
+  flex: none;
+}
+.mode-pick button {
+  padding: 7px 16px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em;
+}
+.mode-note {
+  flex: 1 1 320px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #c3cad6;
 }
 .menu-note {
   display: none;
@@ -695,8 +872,9 @@ body {
   border: 1px solid var(--panel-edge);
   border-radius: 5px;
 }
-/* Only meaningful once a session is under way. */
-.menu-buttons:not(.in-session) .session-only {
+/* Only meaningful once a session is under way (and some only in a deathmatch). */
+.menu-buttons:not(.in-session) .session-only,
+.menu-buttons.in-royale .deathmatch-only {
   display: none;
 }
 .ghost:hover {

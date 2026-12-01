@@ -58,17 +58,17 @@ export interface GlideTuning {
 
 export const TUNING_GLIDE: GlideTuning = {
   gravity: 18,
-  runSpeed: 9,
+  runSpeed: 18,
   groundAccel: 70,
   groundFriction: 3,
-  skiPushSpeed: 9,
+  skiPushSpeed: 18,
   skiStartAccel: 30,
   skiAccel: 3.5,
   skiTurn: 13,
   skiBrake: 5,
   airPushSpeed: 8,
   airAccel: 8,
-  boostUp: 27,
+  boostUp: 30,
   boostLateral: 13,
   boostLateralMaxSpeed: 30,
   boostDrain: 33,
@@ -78,14 +78,25 @@ export const TUNING_GLIDE: GlideTuning = {
   drag: 0.00012,
 };
 
-// --- Damage ----------------------------------------------------------------
-export const PLAYER_MAX_HEALTH = 100;
+// --- Damage and health ---------------------------------------------------------
+/** What every player starts with, and what their maximum settles back to. */
+export const PLAYER_MAX_HEALTH = 200;
 /** Velocity (m/s) added per point of knockback. */
 export const KNOCKBACK_PER_POINT = 0.15625;
 export const SELF_DAMAGE_SCALE = 0.5;
-/** Seconds without taking damage before health regenerates (training convenience). */
-export const HEALTH_REGEN_DELAY = 3;
-export const HEALTH_REGEN_RATE = 25;
+/** Health comes back all the time, but only at a trickle (points per second). */
+export const HEALTH_REGEN_RATE = 1;
+/** Hurting another player raises your maximum health by this fraction of the damage done... */
+export const MAX_HEALTH_GAIN = 0.05;
+/** ...to at most this much over the usual maximum... */
+export const MAX_HEALTH_BONUS = 100;
+/** ...and being hurt yourself takes it back down, by this fraction of the damage taken. */
+export const MAX_HEALTH_LOSS = 0.25;
+
+// --- Battle royale -------------------------------------------------------------
+/** Extra lives everyone starts a match with, and the most that can be banked. */
+export const ROYALE_START_LIVES = 1;
+export const ROYALE_MAX_LIVES = 3;
 
 // --- Weapons ---------------------------------------------------------------
 export const WEAPON_DROP_TIME = 0.06;

@@ -292,6 +292,14 @@ export class ProjectileViews {
     v.spin = 0;
   }
 
+  /** Forget every shot being drawn (the world they belonged to is gone). */
+  clear(): void {
+    for (const v of this.views) {
+      v.active = false;
+      v.proj = null;
+    }
+  }
+
   /** The projectile hit something or timed out. */
   end(projId: number): void {
     for (const v of this.views) {

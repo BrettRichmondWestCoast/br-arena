@@ -249,14 +249,18 @@ describe('glide movement', () => {
     input.boost = true;
     let peak = 0;
     let emptyAt = -1;
-    run(8, (i) => {
+    run(10, (i) => {
       peak = Math.max(peak, body.origin.y);
       if (emptyAt < 0 && body.energy <= 0) emptyAt = i / TICK_RATE;
     });
     expect(emptyAt).toBeGreaterThan(ENERGY_MAX / TUNING_GLIDE.boostDrain - 0.1);
     expect(emptyAt).toBeLessThan(ENERGY_MAX / TUNING_GLIDE.boostDrain + 0.1);
-    expect(peak).toBeGreaterThan(30);
-    expect(peak).toBeLessThan(90);
+    // Lift while the tank lasts, then coasting up on the speed that built.
+    const net = TUNING_GLIDE.boostUp - TUNING_GLIDE.gravity;
+    const burn = ENERGY_MAX / TUNING_GLIDE.boostDrain;
+    const expected = 0.5 * net * burn * burn + (net * burn) ** 2 / (2 * TUNING_GLIDE.gravity);
+    expect(peak).toBeGreaterThan(expected * 0.9);
+    expect(peak).toBeLessThan(expected * 1.02);
     // Still holding the key with an empty tank: back on the ground, no thrust.
     expect(body.onGround).toBe(true);
     expect(body.boosting).toBe(false);
@@ -284,7 +288,7 @@ describe('glide movement', () => {
     const { body, input, run } = setup(() => 0, { drag: 0 });
     input.ski = true;
     input.forward = 1;
-    run(0.5);
+    run((TUNING_GLIDE.skiPushSpeed / TUNING_GLIDE.skiStartAccel) * 1.2);
     expect(speedOf(body)).toBeGreaterThan(TUNING_GLIDE.skiPushSpeed * 0.95);
     // ...and no further: on the flat there is nothing else to accelerate you.
     run(3);
