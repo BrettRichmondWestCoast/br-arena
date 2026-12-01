@@ -28,10 +28,13 @@ export interface Zone {
   progress: number;
   /** There is no ground left. */
   done: boolean;
+  /** Where the steady closing starts from (the rim of this map's bowl), and how long it takes. */
+  rim: number;
+  close: number;
 }
 
-export function createZone(): Zone {
-  return { radius: ZONE_START, elapsed: 0, moving: false, progress: 0, done: false };
+export function createZone(rim = ZONE_RIM, close = ZONE_CLOSE): Zone {
+  return { radius: ZONE_START, elapsed: 0, moving: false, progress: 0, done: false, rim, close };
 }
 
 /** Advance the edge by `dt` seconds. Returns 'begin' on the tick it starts to move, otherwise null. */
@@ -43,10 +46,10 @@ export function advanceZone(z: Zone, dt: number): 'begin' | null {
   const began = !z.moving;
   z.moving = true;
   if (t < ZONE_SWEEP) {
-    z.radius = ZONE_START + (ZONE_RIM - ZONE_START) * (t / ZONE_SWEEP);
+    z.radius = ZONE_START + (z.rim - ZONE_START) * (t / ZONE_SWEEP);
   } else {
-    z.progress = Math.min(1, (t - ZONE_SWEEP) / ZONE_CLOSE);
-    z.radius = ZONE_RIM * (1 - z.progress);
+    z.progress = Math.min(1, (t - ZONE_SWEEP) / z.close);
+    z.radius = z.rim * (1 - z.progress);
     if (z.progress >= 1) z.done = true;
   }
   return began ? 'begin' : null;

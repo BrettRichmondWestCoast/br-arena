@@ -17,8 +17,11 @@ import {
   type Ground,
   NO_COLLAPSE,
   type TerrainUniforms,
+  type TerrainSet,
+  bakeTerrainSet,
   buildBeacons,
   buildTerrainMesh,
+  useTerrainSet,
   buildVeil,
   createTerrainUniforms,
 } from './render/terrainMesh';
@@ -95,6 +98,12 @@ export class Game {
   private veil!: THREE.Mesh;
   /** The deathmatch map. Its ground is the ground of every match, whatever the mode. */
   private readonly baseMap: MapData;
+  /** The bigger bowl the team game is played on, and what each ground needs to be drawn: its textures and its landmarks. */
+  private teamsMap!: MapData;
+  private baseSet!: TerrainSet;
+  private teamsSet!: TerrainSet;
+  private baseBeacons!: THREE.Group;
+  private teamsBeacons!: THREE.Group;
   /** Play was asked for by way of "New match": start over rather than carry on. */
   private wantNewMatch = false;
 
@@ -216,11 +225,19 @@ export class Game {
     gfx.camera.updateProjectionMatrix();
     const uniforms = createTerrainUniforms(map);
     this.groundUniforms = uniforms;
-    const terrain = await buildTerrainMesh(map, uniforms, (f) => this.menu.setLoading(f));
+    const terrain = await buildTerrainMesh(map, uniforms, (f) => this.menu.setLoading(f * 0.4));
+    this.baseSet = terrain.set;
+    // The team game's bigger bowl: built and lit now, so that starting a match later is instant.
+    this.teamsMap = buildDuneSea('teams');
+    this.teamsSet = await bakeTerrainSet(this.teamsMap, (f) => this.menu.setLoading(0.4 + f * 0.6));
+    this.menu.setLoading(1);
     this.ground = terrain.ground;
     gfx.terrainDepth = this.ground.depthMaterial;
     this.veil = buildVeil(uniforms);
-    gfx.scene.add(this.ground.group, buildBeacons(map, uniforms), this.veil, new Sky(map.sunDir).mesh);
+    this.baseBeacons = buildBeacons(map, uniforms);
+    this.teamsBeacons = buildBeacons(this.teamsMap, uniforms);
+    this.teamsBeacons.visible = false;
+    gfx.scene.add(this.ground.group, this.baseBeacons, this.teamsBeacons, this.veil, new Sky(map.sunDir).mesh);
     this.dust = new Dust();
     gfx.scene.add(this.dust.lines);
     this.effects = new Effects(gfx.scene, uniforms);
@@ -384,7 +401,12 @@ export class Game {
     this.attract = false;
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
-    const map = royale ? buildDuneSea(mode, this.baseMap.terrain, this.settings.tuning.royaleBots) : this.baseMap;
+    const big = mode === 'teams';
+    const map = royale ? buildDuneSea(mode, (big ? this.teamsMap : this.baseMap).terrain, this.settings.tuning.royaleBots) : this.baseMap;
+    // Draw the ground this match is on.
+    useTerrainSet(this.groundUniforms, big ? this.teamsSet : this.baseSet);
+    this.baseBeacons.visible = !big;
+    this.teamsBeacons.visible = big;
     // Every battle royale is a different one; the practice arena is always the same.
     this.world = new World(map, royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
     this.targets.dispose();

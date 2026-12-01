@@ -46,7 +46,7 @@ const MODES: [GameMode, string, string][] = [
   [
     'teams',
     'Teams',
-    'Battle royale in teams of three, sharing one stock of lives. You and yours are the orange circles. Last team standing wins.',
+    'Battle royale in teams of three on a bigger bowl, each team sharing one stock of lives. You and yours are the orange circles. Last team standing wins.',
   ],
 ];
 

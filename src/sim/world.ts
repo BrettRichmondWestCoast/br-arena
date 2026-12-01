@@ -183,7 +183,7 @@ export class World {
   readonly events: GameEvent[] = [];
   readonly stats: WeaponStats[] = [];
   /** Battle royale: where the edge of the ground is, and what it is doing. */
-  readonly zone: Zone = createZone();
+  readonly zone: Zone;
 
   tick = 0;
   time = 0;
@@ -236,6 +236,7 @@ export class World {
 
   constructor(map: MapData, seed = 1337) {
     this.map = map;
+    this.zone = createZone(map.royale?.rim, map.royale?.close);
     const size = map.royale?.teamSize ?? 1;
     this.mode = !map.royale ? 'deathmatch' : size > 1 ? 'teams' : 'royale';
     this.royale = !!map.royale;

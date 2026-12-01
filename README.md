@@ -203,8 +203,10 @@ list of who got whom; it warns you only when you are actually over the edge.
 
 ## Teams
 
-Pick **Teams** on the home page: a battle royale between teams of three (three teams with the usual number of
-bots; the *Opponents* slider sets how many). You are with two bots.
+Pick **Teams** on the home page: a battle royale between teams of three, on a bowl half as wide again as the
+usual one (2.7 km from rim to rim, with the same size of dune, so there are simply more of them). There are
+six teams with the usual number of bots; the *Opponents* slider changes that, up to seven. You are with two
+bots. The edge has further to come here and takes seven and a half minutes over it.
 
 - **Your own health**, exactly as in the solo battle royale. There is no hurting your own side. Your two team
   mates' health shows top left, a slim bar under each name.

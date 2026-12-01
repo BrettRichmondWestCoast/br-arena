@@ -687,19 +687,55 @@ export class Ground {
 
 export interface TerrainMesh {
   ground: Ground;
+  set: TerrainSet;
   bakeMs: number;
+}
+
+/** Everything the ground's shaders need to know about one terrain: its heights, its baked light, and how it is laid out. */
+export interface TerrainSet {
+  heightTex: THREE.Texture;
+  lightTex: THREE.Texture;
+  poolTex: THREE.Texture;
+  mapOrigin: number;
+  mapSize: number;
+  texScale: number;
+  texOffset: number;
+}
+
+/** Bake a terrain's lighting and wrap it up for the shaders. Takes a moment; reports progress as it goes. */
+export async function bakeTerrainSet(map: MapData, onProgress?: (f: number) => void): Promise<TerrainSet> {
+  const t = map.terrain;
+  const n = t.cells + 1;
+  const light = await bake(t, map, onProgress);
+  return {
+    heightTex: heightTexture(t),
+    lightTex: lightTexture(light, n),
+    poolTex: poolColorTexture(t, map),
+    mapOrigin: t.origin,
+    mapSize: n,
+    texScale: 1 / (n * t.cellSize),
+    texOffset: (0.5 - t.origin / t.cellSize) / n,
+  };
+}
+
+/** Draw this terrain from now on. (The ground mesh itself is the same for all of them.) */
+export function useTerrainSet(uniforms: TerrainUniforms, set: TerrainSet): void {
+  uniforms.heightTex.value = set.heightTex;
+  uniforms.lightTex.value = set.lightTex;
+  uniforms.poolTex.value = set.poolTex;
+  uniforms.mapOrigin.value = set.mapOrigin;
+  uniforms.mapSize.value = set.mapSize;
+  uniforms.texScale.value = set.texScale;
+  uniforms.texOffset.value = set.texOffset;
 }
 
 export async function buildTerrainMesh(map: MapData, uniforms: TerrainUniforms, onProgress?: (f: number) => void): Promise<TerrainMesh> {
   const t0 = performance.now();
-  const t = map.terrain;
-  const light = await bake(t, map, onProgress);
-  uniforms.lightTex.value = lightTexture(light, t.cells + 1);
-  uniforms.poolTex.value = poolColorTexture(t, map);
-  uniforms.heightTex.value = heightTexture(t);
-  const ground = new Ground(t.cellSize, uniforms);
+  const set = await bakeTerrainSet(map, onProgress);
+  useTerrainSet(uniforms, set);
+  const ground = new Ground(map.terrain.cellSize, uniforms);
   onProgress?.(1);
-  return { ground, bakeMs: performance.now() - t0 };
+  return { ground, set, bakeMs: performance.now() - t0 };
 }
 
 const VEIL_VERT = /* glsl */ `

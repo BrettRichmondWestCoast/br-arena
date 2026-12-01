@@ -21,7 +21,7 @@ import { Heightfield, fbm2, noise2 } from '../terrain';
 import type { GameMode, SpawnPoint } from '../types';
 import { type Vec3, vec3, vnormalize } from '../vec';
 
-const CELLS = 640;
+const BASE_CELLS = 640;
 const CELL_SIZE = 4;
 const SEED = 20;
 
@@ -47,9 +47,18 @@ function smooth(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
-/** Height of the sand at a world position. */
-export function duneHeight(x: number, z: number): number {
-  const r = Math.hypot(x, z);
+/**
+ * The team game is played on a bigger bowl: every radius this many times
+ * the usual, with dunes of the same size, so there are simply more of them.
+ */
+export const TEAMS_SCALE = 1.5;
+
+/**
+ * Height of the sand at a world position. `k` scales the bowl (see
+ * TEAMS_SCALE): the dunes are measured against a bowl of the usual size.
+ */
+export function duneHeight(x: number, z: number, k = 1): number {
+  const r = Math.hypot(x, z) / k;
 
   // The pit: a shallow dish, then the wall, then the open desert beyond the rim.
   const dish = 24 * Math.min(r / PIT_RADIUS, 1) ** 2;
@@ -84,13 +93,14 @@ export function duneHeight(x: number, z: number): number {
   return h + (OUTER_LEVEL - h) * flat;
 }
 
-function buildTerrain(): Heightfield {
+export function buildTerrain(k = 1): Heightfield {
+  const CELLS = Math.round((BASE_CELLS * k) / 2) * 2;
   const n = CELLS + 1;
   const heights = new Float32Array(n * n);
   const origin = (-CELLS * CELL_SIZE) / 2;
   for (let j = 0; j < n; j++) {
     const z = origin + j * CELL_SIZE;
-    for (let i = 0; i < n; i++) heights[j * n + i] = duneHeight(origin + i * CELL_SIZE, z);
+    for (let i = 0; i < n; i++) heights[j * n + i] = duneHeight(origin + i * CELL_SIZE, z, k);
   }
   return new Heightfield(CELLS, CELL_SIZE, heights);
 }
@@ -137,7 +147,13 @@ function downhillYaw(t: Heightfield, x: number, z: number): number {
  * the `terrain` of a map built earlier to share it. `bots` is how many
  * opponents a battle royale has.
  */
-export function buildDuneSea(mode: GameMode = 'deathmatch', terrain: Heightfield = buildTerrain(), bots = ROYALE_BOTS): MapData {
+export function buildDuneSea(
+  mode: GameMode = 'deathmatch',
+  terrain: Heightfield = buildTerrain(mode === 'teams' ? TEAMS_SCALE : 1),
+  bots = ROYALE_BOTS,
+): MapData {
+  // How big a bowl this ground is: told from the ground itself, so a shared terrain cannot be mistaken.
+  const scale = terrain.cells / BASE_CELLS;
   const polar = (r: number, degrees: number): [number, number] => {
     const a = (degrees * Math.PI) / 180;
     return [Math.cos(a) * r, Math.sin(a) * r];
@@ -259,14 +275,15 @@ export function buildDuneSea(mode: GameMode = 'deathmatch', terrain: Heightfield
   if (royale) {
     targets.length = 0;
     // In teams: whole teams only, the player among them, as near to the number asked for as that allows.
-    const count = teams ? Math.min(5, Math.max(2, Math.round((bots + 1) / TEAM_SIZE))) * TEAM_SIZE - 1 : bots;
+    // (Twice as many teams as that number of players would make: the bowl is big enough for them.)
+    const count = teams ? Math.min(7, Math.max(2, Math.round((bots + 1) / TEAM_SIZE) * 2)) * TEAM_SIZE - 1 : bots;
     for (let i = 0; i < count; i++) targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: PLAYER_MAX_HEALTH, home: vec3(0, 0, 0) });
   }
 
   // --- landmarks: pillars of light around the rim (the middle is left clear: pillars there mean something has fallen) ---
   const beacons: Beacon[] = [];
   for (let k = 0; k < 6; k++) {
-    const [x, z] = polar(RIM_RADIUS, k * 60 + 30);
+    const [x, z] = polar(RIM_RADIUS * scale, k * 60 + 30);
     beacons.push({ x, z, color: k % 2 ? [1.0, 0.35, 0.85] : [0.35, 0.85, 1.0], height: 420, radius: 4.5 });
   }
 
@@ -278,14 +295,15 @@ export function buildDuneSea(mode: GameMode = 'deathmatch', terrain: Heightfield
   return {
     name: 'Dune Sea',
     terrain,
-    playRadius: PLAY_RADIUS,
+    playRadius: PLAY_RADIUS * scale,
     ceiling: terrain.maxY + 250,
     spawns,
     targets,
     // (Deeper in a battle royale, where the ground can fall away from under a shot.)
     boundsMin: vec3(-extent, terrain.minY - 60 - (royale ? terrain.collapseDepth : 0), -extent),
     boundsMax: vec3(extent, terrain.maxY + 800, extent),
-    royale: royale ? { ring: ROYALE_RING, teamSize: teams ? TEAM_SIZE : 1 } : undefined,
+    // (On the bigger bowl the edge has further to come, and comes a little faster: seven and a half minutes of it.)
+    royale: royale ? { ring: ROYALE_RING * scale, teamSize: teams ? TEAM_SIZE : 1, rim: RIM_RADIUS * scale, close: scale > 1 ? 450 : undefined } : undefined,
     sunDir,
     sunColor: [1.25, 0.62, 0.34],
     skyColor: [0.25, 0.27, 0.48],

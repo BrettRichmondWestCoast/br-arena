@@ -32,7 +32,14 @@ export interface MapData {
    * `targets`) starts evenly spaced round a circle of this radius, facing in.
    * In teams the player and the first skiers are one team, the next few the next, and so on.
    */
-  royale?: { ring: number; /** Players per team (1, or left out, for every player for themselves). */ teamSize?: number };
+  royale?: {
+    ring: number;
+    /** Players per team (1, or left out, for every player for themselves). */
+    teamSize?: number;
+    /** Where the bowl's rim is, from which the edge closes steadily, and how many seconds that takes (the usual, if left out). */
+    rim?: number;
+    close?: number;
+  };
 
   // --- lighting and look (consumed by the renderer; the simulation ignores these) ---
   /** Unit vector pointing towards the sun. */
