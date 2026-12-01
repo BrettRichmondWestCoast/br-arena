@@ -14,6 +14,9 @@ const M_YAW = 0.022;
 /** How long a fire press is remembered if the weapon isn't ready yet. */
 const ATTACK_BUFFER = 0.15;
 
+/** Mouse movement is ignored for this long after the pointer lock engages. */
+const LOCK_SETTLE_MS = 150;
+
 export type LockResult = 'ok' | 'unsupported' | 'blocked' | 'failed';
 
 export class Input {
@@ -43,6 +46,8 @@ export class Input {
   private attackBuffer = 0;
   private lastWeapon: WeaponId = W_ORB;
   private lastWheelSwitch = -1e9;
+  private ignoreMovesUntil = 0;
+  private firstMoveAfterLock = false;
   /** This browser reports pointer-lock failure through the request's promise. */
   private lockUsesPromise = false;
 
@@ -52,6 +57,13 @@ export class Input {
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === canvas;
+      // Browsers can deliver one bogus, very large movement as the lock
+      // engages (the cursor being repositioned). Skip a beat so the view
+      // doesn't lurch on start or resume.
+      if (this.pointerLocked) {
+        this.ignoreMovesUntil = performance.now() + LOCK_SETTLE_MS;
+        this.firstMoveAfterLock = true;
+      }
       this.onLockChange?.(this.pointerLocked);
     });
     document.addEventListener('pointerlockerror', () => {
@@ -195,11 +207,17 @@ export class Input {
   }
 
   private onMouseMove(e: MouseEvent): void {
-    if (!this.active) return;
+    if (!this.active || performance.now() < this.ignoreMovesUntil) return;
     const dx = e.movementX;
     const dy = e.movementY;
     // Some browsers occasionally report a single absurd delta; drop it.
     if (Math.abs(dx) > 3000 || Math.abs(dy) > 3000) return;
+    if (this.firstMoveAfterLock) {
+      // Belt and braces for the repositioning jump, should it arrive late:
+      // nobody's first motion after clicking Play is a huge single step.
+      this.firstMoveAfterLock = false;
+      if (Math.abs(dx) + Math.abs(dy) > 300) return;
+    }
     const s = this.settings.sensitivity * M_YAW * DEG * this.lookScale;
     this.yaw -= dx * s;
     this.pitch -= dy * s * (this.settings.invertY ? -1 : 1);
