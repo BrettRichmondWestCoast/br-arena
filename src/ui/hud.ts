@@ -24,13 +24,6 @@ function cssColor(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
 
-/** An arc beside the crosshair pointing at where a shot that hurt you came from. */
-interface HurtArc {
-  node: HTMLDivElement;
-  life: number;
-  from: THREE.Vector3;
-}
-
 interface DamageNumber {
   node: HTMLDivElement;
   key: number;
@@ -44,7 +37,6 @@ interface DamageNumber {
 }
 
 const DAMAGE_LIFE = 0.9;
-const HURT_ARC_LIFE = 1.4;
 const POP_TIME = 0.16;
 /** How long a line stays in the list of who got whom. */
 const FEED_LIFE_MS = 7000;
@@ -69,9 +61,7 @@ export class Hud {
   private lastBuff = -1;
   private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
-  private readonly heatFill: HTMLDivElement;
-  // What each gauge says beside its bar (a percentage, seconds to go, READY), and the gauge itself, to light up.
-  private readonly energyStatus: HTMLSpanElement;
+  // The two tiles: the number in the middle of each, and the tile itself, to sweep and light up.
   private readonly burstStatus: HTMLSpanElement;
   private readonly heatStatus: HTMLSpanElement;
   private readonly energyBox: HTMLDivElement;
@@ -84,7 +74,6 @@ export class Hud {
   private readonly mateFills: HTMLDivElement[] = [];
   private readonly lastMates = [-1, -1];
   private readonly energyFill: HTMLDivElement;
-  private readonly burstFill: HTMLDivElement;
   private lastBurst = -1;
   private lastEnergy = -1;
   private readonly fps: HTMLDivElement;
@@ -94,7 +83,6 @@ export class Hud {
   private readonly numbers: DamageNumber[] = [];
   /** What each thing fallen from the sky is, written over it. */
   private readonly tags: HTMLDivElement[] = [];
-  private readonly hurtArcs: HurtArc[] = [];
   // Battle royale: who is left, lives in hand, what the edge is doing; who got whom; how it ended.
   private readonly royale: HTMLDivElement;
   private readonly aliveValue: HTMLSpanElement;
@@ -169,32 +157,30 @@ export class Hud {
     }
     this.status.append(this.royale, this.mates);
 
-    // Along the bottom, in the middle: the booster's tank, the burst's recovery and the repeater's heat, a sign and a bar each.
-    const gauges = el('div', 'gauges');
-    const gauge = (icon: string, key: string, fill: string): [HTMLDivElement, HTMLSpanElement, HTMLDivElement] => {
-      const box = el('div', 'gauge');
-      const head = el('div', 'gauge-head');
-      const sign = el('span', 'gauge-icon');
+    // Along the whole bottom edge: the booster's tank. Above it, in the middle, a tile each for the burst and the repeater.
+    this.energyBox = el('div', 'boost');
+    this.energyFill = el('div', 'boost-fill');
+    const boostSign = el('span', 'boost-sign');
+    boostSign.innerHTML = ICON_BOOST;
+    boostSign.append(el('span', 'boost-key', 'SPACE'));
+    this.energyBox.append(this.energyFill, boostSign);
+    const gauges = el('div', 'tiles');
+    const tile = (icon: string, key: string): [HTMLSpanElement, HTMLDivElement] => {
+      const slot = el('div', 'tile-slot');
+      const box = el('div', 'tile');
+      const sign = el('span', 'tile-icon');
       sign.innerHTML = icon;
-      const status = el('span', 'gauge-status');
-      head.append(sign, el('span', 'gauge-key', key), status);
-      const track = el('div', 'bar');
-      const inner = el('div', `bar-fill ${fill}`);
-      track.append(inner);
-      box.append(head, track);
-      gauges.append(box);
-      return [inner, status, box];
+      const status = el('span', 'tile-num');
+      box.append(sign, el('div', 'tile-sweep'), status);
+      slot.append(box, el('span', 'tile-key', key));
+      gauges.append(slot);
+      return [status, box];
     };
-    [this.energyFill, this.energyStatus, this.energyBox] = gauge(ICON_BOOST, 'SPACE', 'energy-fill');
-    [this.burstFill, this.burstStatus, this.burstBox] = gauge(ICON_BURST, 'SHIFT', 'burst-fill');
-    [this.heatFill, this.heatStatus, this.heatBox] = gauge(ICON_PULSE, 'RMB', 'heat-fill');
+    [this.burstStatus, this.burstBox] = tile(ICON_BURST, 'SHIFT');
+    [this.heatStatus, this.heatBox] = tile(ICON_PULSE, 'RMB');
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
-    for (let i = 0; i < 4; i++) {
-      const node = el('div', 'hurt-arc');
-      this.hurtArcs.push({ node, life: 0, from: new THREE.Vector3() });
-    }
     this.toastNode = el('div', 'toast');
     this.damageLayer = el('div', 'damage-layer');
 
@@ -208,7 +194,6 @@ export class Hud {
 
     this.root.append(
       this.vignette,
-      ...this.hurtArcs.map((a) => a.node),
       this.damageLayer,
       this.crosshair,
       this.hitmarker,
@@ -216,6 +201,7 @@ export class Hud {
       this.death,
       self,
       this.status,
+      this.energyBox,
       gauges,
       this.fps,
       this.feed,
@@ -300,19 +286,6 @@ export class Hud {
     this.vignette.animate([{ opacity: strength }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
   }
 
-  /** Show which way a shot that hit you came from. */
-  hurtFrom(from: Vec3, color: readonly [number, number, number]): void {
-    // Reuse the stalest arc.
-    let arc = this.hurtArcs[0];
-    for (const a of this.hurtArcs) if (a.life < arc.life) arc = a;
-    arc.life = HURT_ARC_LIFE;
-    arc.from.set(from.x, from.y, from.z);
-    // In the colour of whoever did it, and faint: it is a hint, not something to look at.
-    const rgb = `${Math.round(color[0] * 255)}, ${Math.round(color[1] * 255)}, ${Math.round(color[2] * 255)}`;
-    arc.node.style.borderTopColor = `rgba(${rgb}, 0.8)`;
-    arc.node.style.filter = `drop-shadow(0 0 5px rgba(${rgb}, 0.6))`;
-  }
-
   /** A new match has begun: show what its mode calls for, and forget the last one. */
   newMatch(world: World, mates: string[] = []): void {
     this.mateNames.forEach((n, i) => (n.textContent = mates[i] ?? ''));
@@ -328,10 +301,6 @@ export class Hud {
     for (const n of this.numbers) {
       n.life = 0;
       n.node.style.opacity = '0';
-    }
-    for (const a of this.hurtArcs) {
-      a.life = 0;
-      a.node.style.opacity = '0';
     }
     this.lastAlive = -1;
     this.lastLives = -1;
@@ -409,26 +378,26 @@ export class Hud {
     const ready = Math.round((1 - wait / BURST_COOLDOWN) * 200);
     if (ready !== this.lastBurst) {
       this.lastBurst = ready;
-      this.burstFill.style.transform = `scaleX(${ready / 200})`;
+      this.burstBox.style.setProperty('--done', `${(ready / 200) * 360}deg`);
       this.burstBox.classList.toggle('ready', wait <= 0);
-      this.burstStatus.textContent = wait <= 0 ? 'READY' : `${Math.ceil(wait)}s`;
+      this.burstBox.classList.toggle('busy', wait > 0);
+      this.burstStatus.textContent = wait <= 0 ? '' : `${Math.ceil(wait)}`;
     }
     // The repeater: how much firing it has left, as a percentage; when it has overheated, the seconds until it is back.
     const heat = Math.round((1 - p.heat) * 200) + (p.overheated ? 1000 : 0);
     if (heat !== this.lastHeat) {
       this.lastHeat = heat;
-      this.heatFill.style.transform = `scaleX(${1 - p.heat})`;
+      this.heatBox.style.setProperty('--done', `${(1 - p.heat) * 360}deg`);
       this.heatBox.classList.toggle('over', p.overheated);
+      this.heatBox.classList.toggle('busy', p.overheated);
       this.heatBox.classList.toggle('ready', p.heat <= 0);
-      this.heatStatus.textContent = p.overheated ? `OVERHEATED ${(p.heat * world.pulseCoolTime).toFixed(1)}s` : `${Math.round((1 - p.heat) * 100)}%`;
+      this.heatStatus.textContent = p.overheated ? (p.heat * world.pulseCoolTime).toFixed(1) : '';
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
       this.lastEnergy = energy;
       this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
       this.energyBox.classList.toggle('low', energy < 15);
-      this.energyBox.classList.toggle('ready', energy >= ENERGY_MAX);
-      this.energyStatus.textContent = `${energy}%`;
     }
     // --- double damage, while it lasts ---
     const boost = Math.ceil(Math.max(0, p.damageUntil - world.time));
@@ -449,21 +418,6 @@ export class Hud {
     }
 
     if (world.royale) this.updateRoyale(world);
-
-    // --- where the last few hits came from ---
-    for (const a of this.hurtArcs) {
-      if (a.life <= 0) continue;
-      a.life -= dt;
-      if (a.life <= 0) {
-        a.node.style.opacity = '0';
-        continue;
-      }
-      // Bearing of the shooter in the view: 0 is dead ahead, positive to the right.
-      tmp.copy(a.from).applyMatrix4(camera.matrixWorldInverse);
-      const bearing = Math.atan2(tmp.x, -tmp.z);
-      a.node.style.transform = `translate(-50%, -50%) rotate(${bearing.toFixed(3)}rad)`;
-      a.node.style.opacity = String(0.5 * Math.min(1, a.life / 0.5));
-    }
 
     // --- fps ---
     // Frames per second as displayed, the time the game itself spends on a

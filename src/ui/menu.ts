@@ -40,17 +40,17 @@ const MODES: [GameMode, string, string][] = [
   ['deathmatch', 'Deathmatch', 'The open arena: practice targets, and bots that shoot back. Shot down, you are back in five seconds.'],
   [
     'royale',
-    'Battle Royale',
+    'Solo Royale',
     'Everyone for themselves. The ground falls away from the outside in. One spare life, another for each kill. Last one standing wins.',
   ],
   [
     'teams',
-    'Teams',
+    'Team Royale',
     'Battle royale in teams of three on a bigger bowl, each team sharing one stock of lives. You and yours are the orange circles. Last team standing wins.',
   ],
 ];
 
-const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'deathmatch', royale: 'battle royale', teams: 'teams' };
+const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'deathmatch', royale: 'solo royale', teams: 'team royale' };
 
 const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';
 

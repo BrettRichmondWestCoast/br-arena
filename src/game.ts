@@ -443,8 +443,8 @@ export class Game {
     if (royale) {
       this.hud.toast(
         mode === 'teams'
-          ? 'Teams of three  ·  you cannot hurt your own side  ·  last team standing wins'
-          : 'Battle royale  ·  the ground falls away from the outside in  ·  last one standing wins',
+          ? 'Team royale  ·  teams of three  ·  you cannot hurt your own side  ·  last team standing wins'
+          : 'Solo royale  ·  the ground falls away from the outside in  ·  last one standing wins',
         7,
       );
     } else if (!first) {
@@ -641,7 +641,6 @@ export class Game {
       }
       case 'playerDamage':
         hud.hurt(e.damage);
-        if (e.attacker !== PLAYER) hud.hurtFrom(e.from, this.colorOf(e.attacker));
         sfx.pain();
         break;
       case 'playerDeath': {

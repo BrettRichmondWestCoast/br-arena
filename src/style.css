@@ -195,7 +195,7 @@ body {
 .buff {
   position: absolute;
   left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(146px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   padding: 4px 14px;
   font-size: 12px;
@@ -305,7 +305,7 @@ body {
 .self {
   position: absolute;
   left: calc(26px + env(safe-area-inset-left, 0px));
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(36px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -387,99 +387,134 @@ body {
   line-height: 1;
 }
 
-/* along the bottom, in the middle: booster, burst and repeater. Each is its key, what state it is in, and a bar. */
-.gauges {
+/* the whole bottom edge: the booster's tank */
+.boost {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(20px + env(safe-area-inset-bottom, 0px));
+  background: rgba(10, 11, 16, 0.7);
+  border-top: 1px solid var(--panel-edge);
+  overflow: hidden;
+}
+.boost-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#7fe4ff, #2fb9ea);
+  transform-origin: left center;
+  will-change: transform;
+}
+.boost.low .boost-fill {
+  background: #ff5647;
+}
+.boost-sign {
+  position: absolute;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  mix-blend-mode: difference;
+}
+.boost-sign svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.boost-key {
+  font: 700 10px var(--mono-font);
+  letter-spacing: 0.1em;
+}
+
+/* above it, in the middle: the burst and the repeater, a tile each that a shadow sweeps off as it comes back */
+.tiles {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(36px + env(safe-area-inset-bottom, 0px));
   display: flex;
-  gap: 14px;
-  width: min(56%, 780px);
+  gap: 16px;
 }
-.gauge {
-  flex: 1;
+.tile-slot {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 8px 12px 10px;
-  background: rgba(10, 11, 16, 0.6);
-  border: 1px solid var(--panel-edge);
-  border-radius: 7px;
+  align-items: center;
+  gap: 5px;
+}
+.tile {
+  --done: 360deg;
+  position: relative;
+  width: 74px;
+  height: 74px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(22, 25, 34, 0.85);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
 }
-.gauge-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.gauge-icon {
-  width: 18px;
-  height: 18px;
+.tile-icon {
+  width: 40px;
+  height: 40px;
   color: #e3e7ee;
 }
-.gauge-icon svg {
+.tile-icon svg {
   width: 100%;
   height: 100%;
   display: block;
 }
-.gauge-key {
-  white-space: nowrap;
-  font: 600 10px var(--mono-font);
-  letter-spacing: 0.08em;
-  color: var(--dim);
+.tile-sweep {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(rgba(0, 0, 0, 0) var(--done), rgba(4, 5, 9, 0.78) 0);
 }
-.gauge-status {
-  margin-left: auto;
-  white-space: nowrap;
-  font-size: 14px;
+.tile-num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px #000;
 }
-.gauge .bar {
-  height: 12px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  overflow: hidden;
+.tile-key {
+  font: 600 10px var(--mono-font);
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  text-shadow: 0 1px 2px #000;
 }
-.energy-fill {
-  background: #54d8ff;
+/* a number is over it */
+.tile.busy .tile-icon {
+  opacity: 0.22;
 }
-.burst-fill {
-  background: #8a93a3;
+/* there to be used */
+.tile.ready {
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.35);
 }
-.heat-fill {
-  background: #ffb347;
+.tile.ready .tile-icon {
+  color: #fff;
 }
-/* full, and there to be used */
-.gauge.ready {
-  border-color: rgba(255, 255, 255, 0.45);
+/* locked out */
+.tile.over {
+  border-color: #ff5647;
+  animation: tile-alarm 0.7s ease-in-out infinite;
 }
-.gauge.ready .burst-fill {
-  background: #fff;
+.tile.over .tile-icon {
+  color: #ff5647;
 }
-.gauge.ready .gauge-status {
-  color: #9dffa8;
+.tile.over .tile-num {
+  color: #ffb0a6;
 }
-/* nearly out, or locked out */
-.gauge.low .energy-fill,
-.gauge.over .heat-fill {
-  background: #ff5647;
-}
-.gauge.low .gauge-status,
-.gauge.over .gauge-status {
-  color: #ff8d80;
-}
-.gauge.over {
-  border-color: rgba(255, 86, 71, 0.7);
-  animation: gauge-alarm 0.7s ease-in-out infinite;
-}
-@keyframes gauge-alarm {
+@keyframes tile-alarm {
   50% {
-    box-shadow: 0 0 14px rgba(255, 86, 71, 0.6);
+    box-shadow: 0 0 16px rgba(255, 86, 71, 0.7);
   }
 }
 
@@ -497,22 +532,6 @@ body {
   inset: 0;
   background: radial-gradient(ellipse at center, rgba(255, 30, 20, 0) 45%, rgba(255, 30, 20, 0.75) 100%);
   opacity: 0;
-}
-
-/* An arc beside the crosshair, turned to face whoever just hit you. */
-.hurt-arc {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 190px;
-  height: 190px;
-  box-sizing: border-box;
-  border: 4px solid transparent;
-  border-top-color: rgba(255, 70, 60, 0.95);
-  border-radius: 50%;
-  filter: drop-shadow(0 0 6px rgba(255, 40, 30, 0.8));
-  opacity: 0;
-  will-change: transform, opacity;
 }
 
 .toast {

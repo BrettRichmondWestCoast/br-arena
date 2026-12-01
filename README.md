@@ -2,8 +2,8 @@
 
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
-There are three ways to play it: an open **deathmatch** arena to practise in, a **battle royale** against bots
-in which the ground itself falls away until one player is left, and the same in **teams** of three.
+There are three ways to play it: an open **deathmatch** arena to practise in, a **solo royale** against bots
+in which the ground itself falls away until one player is left, and a **team royale**, the same in teams of three.
 
 ![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
 
@@ -179,13 +179,13 @@ The home page has a **Bots** switch: *Regular* is all of the above; on *Hard* th
 fire about twice as much, and miss by about a third as much (in a two-minute test against a player standing
 still they landed three times as many hits). Their repeaters overheat just as yours does.
 
-Their shots are in their own colours. An arc beside the crosshair points to where a hit came from. Being shot down puts you at
+Their shots are in their own colours. Being shot down puts you at
 another spawn point, five seconds later. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
 to turn the shooting off, and sliders for the bots' aim and damage.
 
 ## Battle royale
 
-Pick **Battle Royale** on the home page. There are no drifters or sentries here: only you and nine bots
+Pick **Solo Royale** on the home page. There are no drifters or sentries here: only you and nine bots
 (the number is a tuning slider), all of whom start evenly spaced round the rim of the bowl, facing in.
 
 - **The ground falls away from the outside in, and never stops.** After a few seconds the open desert beyond
@@ -211,7 +211,7 @@ list of who got whom; it warns you only when you are actually over the edge.
 
 ## Teams
 
-Pick **Teams** on the home page: a battle royale between teams of three, on a bowl half as wide again as the
+Pick **Team Royale** on the home page: a battle royale between teams of three, on a bowl half as wide again as the
 usual one (2.7 km from rim to rim, with the same size of dune, so there are simply more of them). There are
 twelve teams (36 players) with the usual number of bots; the *Opponents* slider changes that, up to sixteen. You are with two
 bots. The edge has further to come here and takes seven and a half minutes over it.
@@ -233,13 +233,13 @@ round again), so the kill feed calls teams by both ("the teal hexagons").
 ## The HUD
 
 Deliberately little. Bottom left is your health as a large figure (there is no health bar), and in a battle
-royale your spare lives above it, a heart in a ring for each. Along the bottom, in the middle, are three
-panels in a row: the booster, the burst and the repeater. Each shows its key, a bar, and its state in words:
-the booster's tank as a percentage (red when nearly dry), the burst's seconds to go and then READY, and the
-repeater's firing time left as a percentage, or OVERHEATED with the seconds until it is back, flashing red. Top left is how many players (or teams) are left, and
+royale your spare lives above it, a heart in a ring for each. The booster's tank is a bar along the
+whole bottom edge of the screen, red when nearly dry. Above it, in the middle, are two square tiles: the burst
+(SHIFT) and the repeater (RMB). A shadow sweeps off each as it comes back. The burst's tile counts the seconds
+and lights up white when it is ready; the repeater's darkens as it heats, and when it overheats turns red and
+counts the seconds until it is back. Top left is how many players (or teams) are left, and
 in teams your team mates' names and health. Speed is not shown, and nothing is said about the edge: watch for
-it. There is a crosshair, a hit marker, damage numbers, and an arc
-pointing at whoever just hit you, faint and in their colour. Nothing rolls, shakes or dips the
+it. There is a crosshair, a hit marker, and damage numbers; nothing points at who hit you. Nothing rolls, shakes or dips the
 view: where the mouse points is all that moves it. No weapon is drawn and there is nothing to pick.
 
 ## How the code is organised
