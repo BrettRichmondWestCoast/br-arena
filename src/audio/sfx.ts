@@ -178,9 +178,9 @@ export class Sfx {
     // (No rushing air: the wind layer is left silent.)
     const h = Math.min(1, speed / 80);
     a.hum.gain.setTargetAtTime(skiing && speed > 1 ? 0.012 + h * 0.045 : 0, t, 0.1);
-    a.humTone.frequency.setTargetAtTime(44 + h * 40, t, 0.15);
-    a.humOver.frequency.setTargetAtTime((44 + h * 40) * 2, t, 0.15);
-    a.humFilter.frequency.setTargetAtTime(200 + h * 220, t, 0.15);
+    a.humTone.frequency.setTargetAtTime(58 + h * 46, t, 0.15);
+    a.humOver.frequency.setTargetAtTime((58 + h * 46) * 2, t, 0.15);
+    a.humFilter.frequency.setTargetAtTime(240 + h * 240, t, 0.15);
     a.humRate.frequency.setTargetAtTime(6 + h * 6, t, 0.15);
     a.boost.gain.setTargetAtTime(boosting ? 0.5 : 0, t, 0.05);
     a.boostTone.gain.setTargetAtTime(boosting ? 0.26 : 0, t, 0.05);
