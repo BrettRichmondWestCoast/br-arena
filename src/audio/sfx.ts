@@ -66,18 +66,19 @@ export class Sfx {
     if (!ctx) return;
     const l = ctx.listener;
     if (l.positionX) {
-      const t = ctx.currentTime;
-      l.positionX.setValueAtTime(pos.x, t);
-      l.positionY.setValueAtTime(pos.y, t);
-      l.positionZ.setValueAtTime(pos.z, t);
-      l.forwardX.setValueAtTime(fwd.x, t);
-      l.forwardY.setValueAtTime(fwd.y, t);
-      l.forwardZ.setValueAtTime(fwd.z, t);
-      l.upX.setValueAtTime(0, t);
-      l.upY.setValueAtTime(1, t);
-      l.upZ.setValueAtTime(0, t);
+      // Plain assignments: scheduling an automation event every frame would
+      // just grow the parameters' timelines.
+      l.positionX.value = pos.x;
+      l.positionY.value = pos.y;
+      l.positionZ.value = pos.z;
+      l.forwardX.value = fwd.x;
+      l.forwardY.value = fwd.y;
+      l.forwardZ.value = fwd.z;
+      l.upX.value = 0;
+      l.upY.value = 1;
+      l.upZ.value = 0;
     } else {
-      // Older Safari.
+      // Older Safari and Firefox.
       l.setPosition(pos.x, pos.y, pos.z);
       l.setOrientation(fwd.x, fwd.y, fwd.z, 0, 1, 0);
     }
