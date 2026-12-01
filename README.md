@@ -126,8 +126,11 @@ Shooting the practice targets earns nothing: only the bots count as players.
 **Being shot down costs five seconds.** A screen says what got you and counts down, and then you are back: at
 a spawn point in a deathmatch, on lasting ground in a battle royale (if you had a life to spend).
 
-**You are white.** You, your shots, and in teams your team mates are always plain white, and your team mates
-are circles. Nobody else is ever white, and nobody else is ever round.
+**You are orange.** You, your shots, and in teams your team mates are always the same orange, and your team
+mates are circles. Nobody else is ever orange (or anywhere near it), and nobody else is ever round.
+
+**A player who is shot down goes out like a star**: a blinding flash, a swelling ball of their own colour,
+streaks flung out in every direction and a ring racing across the sand. There is no missing it.
 
 **Every other player has a colour and a shape of their own.** Each bot is a glowing polygon (a triangle, square,
 diamond, pentagon, hexagon or octagon) in its own colour, dealt out afresh each match and spread round the

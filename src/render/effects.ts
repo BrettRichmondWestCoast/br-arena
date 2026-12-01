@@ -394,6 +394,71 @@ export class Effects {
     if (onSurface) this.groundRing(pos, 0.12, Math.max(splashRadius, 0.7), 0.18, hexOf(color, 0x58e8ff), 0.8);
   }
 
+  /**
+   * A player going out, like a star: a blinding flash, a ball of their own
+   * light swelling and fading, long streaks thrown out in every direction,
+   * two shells racing outwards, and embers that hang and fall. Not to be missed.
+   */
+  starBurst(pos: Vec3, color: THREE.Color, radius: number): void {
+    const { x, y, z } = pos;
+    const { r, g, b } = color;
+    this.addLight(x, y, z, r * 2.4 + 1.2, g * 2.4 + 1.2, b * 2.4 + 1.2, 46, 0.9);
+    // The flash, and the ball of light behind it.
+    this.additive.spawn({ x, y, z, life: 0.22, size0: radius * 5, size1: radius * 26, color0: [1, 1, 1, 1] });
+    this.additive.spawn({ x, y, z, life: 0.7, size0: radius * 6, size1: radius * 20, color0: [r * 0.6 + 0.4, g * 0.6 + 0.4, b * 0.6 + 0.4, 0.9], color1: [r, g, b, 0] });
+    this.additive.spawn({ x, y, z, life: 1.3, size0: radius * 10, size1: radius * 30, color0: [r, g, b, 0.35], color1: [r, g, b, 0] });
+    // Streaks: each a string of motes flung out along one line, the furthest the fastest.
+    for (let ray = 0; ray < 14; ray++) {
+      hemi(0, 1, 0, 1);
+      if (Math.random() < 0.5) dirOut.y = -dirOut.y;
+      const dx = dirOut.x;
+      const dy = dirOut.y;
+      const dz = dirOut.z;
+      const reach = rand(26, 60);
+      for (let k = 1; k <= 9; k++) {
+        const s = (reach * k) / 9;
+        this.additive.spawn({
+          x,
+          y,
+          z,
+          vx: dx * s,
+          vy: dy * s,
+          vz: dz * s,
+          life: rand(0.5, 0.8),
+          size0: 1.1 - k * 0.07,
+          size1: 0.1,
+          color0: [r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 1],
+          color1: [r, g, b, 0],
+          drag: 2.2,
+        });
+      }
+    }
+    // Embers.
+    for (let i = 0; i < 70; i++) {
+      hemi(0, 1, 0, 1);
+      if (Math.random() < 0.5) dirOut.y = -dirOut.y;
+      const s = rand(6, 30);
+      this.additive.spawn({
+        x: x + dirOut.x * radius,
+        y: y + dirOut.y * radius,
+        z: z + dirOut.z * radius,
+        vx: dirOut.x * s,
+        vy: dirOut.y * s + 4,
+        vz: dirOut.z * s,
+        life: rand(0.8, 2.2),
+        size0: rand(0.3, 0.7),
+        size1: 0.05,
+        color0: [r * 0.7 + 0.3, g * 0.7 + 0.3, b * 0.7 + 0.3, 1],
+        color1: [r, g, b, 0],
+        gravity: 9,
+        drag: 1.1,
+      });
+    }
+    this.shell(pos, radius, radius * 9, 0.4, 0xffffff, 0.8);
+    this.shell(pos, radius * 2, radius * 16, 0.75, color.getHex(), 0.6);
+    this.groundRing(pos, 1, 30, 0.7, color.getHex(), 1.1);
+  }
+
   /** A target going out: a burst of its own light. */
   targetBurst(pos: Vec3, color: THREE.Color, radius: number): void {
     const { x, y, z } = pos;

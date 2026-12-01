@@ -47,6 +47,9 @@ const muzzle = new THREE.Vector3();
 const camFwd = new THREE.Vector3();
 
 const WHITE: readonly [number, number, number] = [1, 1, 1];
+/** You, and anyone on your side: always this orange, which nobody else comes near. */
+const OURS = 0xff7a2a;
+const OURS_RGB: [number, number, number] = [1, 0x7a / 255, 0x2a / 255];
 
 /** What the bots are called, in the order they join a battle royale. */
 const BOT_NAMES = ['Vega', 'Orion', 'Lyra', 'Rigel', 'Altair', 'Sirius', 'Deneb', 'Mira', 'Atlas', 'Nova', 'Zenith', 'Halo', 'Ember', 'Quill', 'Onyx'];
@@ -473,15 +476,16 @@ export class Game {
     this.shapes.clear();
     groups.forEach((members, i) => {
       if (i === 0) {
-        // You, and anyone on your side, are always plain white circles: nobody else is white, and nobody else is round.
+        // You, and anyone on your side, are always orange circles: nobody else is orange, and nobody else is round.
         for (const id of members) {
-          this.colors.set(id, [1, 1, 1]);
-          if (id !== PLAYER) looks.set(id, { color: 0xffffff, shape: -1 });
+          this.colors.set(id, OURS_RGB);
+          if (id !== PLAYER) looks.set(id, { color: OURS, shape: -1 });
         }
         return;
       }
       // (Display values: everything that glows here is written straight to the screen.)
-      tone.setHSL((turn + order[i - 1] / Math.max(1, n)) % 1, 0.95, 0.58, THREE.SRGBColorSpace);
+      // (From yellow-green round to crimson: the stretch of the wheel either side of orange is left out.)
+      tone.setHSL((70 + ((turn + order[i - 1] / Math.max(1, n)) % 1) * 275) / 360, 0.95, 0.58, THREE.SRGBColorSpace);
       const hex = tone.getHex(THREE.SRGBColorSpace);
       const rgb: [number, number, number] = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
       const shape = world.teams.length ? shapes[(i - 1) % shapes.length] : Math.floor(Math.random() * SHAPES.length);
@@ -580,7 +584,9 @@ export class Game {
         }
         if (e.killed) {
           sfx.targetPop(t.pos);
-          effects.targetBurst(t.pos, this.targets.colorOf(e.targetId), t.radius);
+          // A player goes out like a star; a practice target just pops.
+          if (t.body) effects.starBurst(t.pos, this.targets.colorOf(e.targetId), t.radius);
+          else effects.targetBurst(t.pos, this.targets.colorOf(e.targetId), t.radius);
         }
         break;
       }
