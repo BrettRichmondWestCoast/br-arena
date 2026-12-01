@@ -3,6 +3,8 @@
 A browser first-person arena shooter, built towards a multiplayer battle royale. This first milestone is
 about the fundamentals: movement, three projectile weapons, and a training arena to feel them out in.
 
+![A laser shot destroying a target on the bridge of the training arena](docs/screenshot.jpg)
+
 Built with [three.js](https://threejs.org/), TypeScript and Vite. No art or audio assets: textures are painted
 procedurally at load time and every sound is synthesised.
 

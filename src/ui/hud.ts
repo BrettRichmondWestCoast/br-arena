@@ -301,7 +301,7 @@ export class Hud {
         kills += s.kills;
         dmg += s.damage;
       }
-      this.statTotals.textContent = `${kills} kills  ·  ${dmg} dmg`;
+      this.statTotals.textContent = `${kills} ${kills === 1 ? 'kill' : 'kills'}  ·  ${dmg} damage`;
     }
 
     // --- fps ---
