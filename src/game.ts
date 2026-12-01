@@ -36,6 +36,8 @@ const DEG = Math.PI / 180;
 /** Fraction of the camera's step-up offset that remains after each tick. */
 const STEP_SMOOTH_DECAY = Math.exp(-TICK_DT * 14);
 const MAX_TICKS_PER_FRAME = 16;
+/** How long after the pointer lock is released browsers refuse to grant it again. */
+const RELOCK_COOLDOWN_MS = 1500;
 
 const fwd = vec3();
 const rightV = vec3();
@@ -65,6 +67,7 @@ export class Game {
   private freeLook = false;
   private lockFailures = 0;
   private lastUnlock = -1e9;
+  private relockTimer = 0;
 
   /** When set, the frame loop idles and time only advances through step(). Used by automated checks. */
   manualStepping = false;
@@ -197,9 +200,18 @@ export class Game {
 
     if (result === 'unsupported' || result === 'blocked') {
       this.startFreeLook();
-    } else if (performance.now() - this.lastUnlock < 1600) {
-      // Browsers refuse to re-capture the mouse for a moment after Esc.
-      this.menu.setNote('The browser needs a moment after Esc before it will capture the mouse again. Click Resume once more.');
+    } else if (performance.now() - this.lastUnlock < RELOCK_COOLDOWN_MS) {
+      // Browsers refuse to re-capture the mouse for a moment after Esc. The
+      // click that got us here stays valid for a few seconds, so just wait
+      // out the cooldown and ask again.
+      if (this.relockTimer === 0) {
+        const wait = RELOCK_COOLDOWN_MS - (performance.now() - this.lastUnlock) + 60;
+        this.menu.setNote('Resuming…');
+        this.relockTimer = window.setTimeout(() => {
+          this.relockTimer = 0;
+          if (this.state === 'menu') void this.play();
+        }, wait);
+      }
     } else if (++this.lockFailures >= 2) {
       this.startFreeLook();
     } else {
