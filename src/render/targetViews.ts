@@ -157,10 +157,10 @@ export class TargetViews {
       // that reaches a long way out at full health (further still for a
       // maximum raised past the usual) and draws in as the health goes,
       // until someone nearly gone is little more than the bare shape.
-      const hp = Math.max(0, t.health / t.def.health);
+      const hp = Math.max(0, t.health / (t.body ? world.healthBase : t.def.health));
       const size = Math.max(R * 2, dist * 0.006) * (1 + f * 0.15);
-      glows.sprite(x, y, z, size * (1.6 + 5.4 * hp) * breathe, v.r, v.g, v.b, (0.2 + 0.25 * Math.min(1, hp) + f * 0.3) * haze);
-      glows.sprite(x, y, z, size * (1.3 + 3.2 * hp) * breathe * (1 + f * 0.5), v.r, v.g, v.b, 0.95 * haze);
+      glows.sprite(x, y, z, size * (1.6 + 5.4 * hp) * breathe, v.r, v.g, v.b, (0.13 + 0.17 * Math.min(1, hp) + f * 0.3) * haze);
+      glows.sprite(x, y, z, size * (1.3 + 3.2 * hp) * breathe * (1 + f * 0.5), v.r, v.g, v.b, 0.62 * haze);
       // The body itself is always at full strength: a solid shape the size
       // of what a shot has to hit, which flares white when one does.
       const br = v.r + (1 - v.r) * f;
@@ -168,8 +168,8 @@ export class TargetViews {
       const bb = v.b + (1 - v.b) * f;
       // Players are polygons, each their own; everything else is round. (A
       // polygon is drawn a little over size, so that it covers what a shot has to hit.)
-      if (v.shape >= 0) glows.poly(x, y, z, size * 1.22, br, bg, bb, haze, v.shape);
-      else glows.disc(x, y, z, size, br, bg, bb, haze);
+      if (v.shape >= 0) glows.poly(x, y, z, size * 1.22, br, bg, bb, 0.86 * haze, v.shape);
+      else glows.disc(x, y, z, size, br, bg, bb, 0.86 * haze);
 
       // Double damage shows as a ring of gold standing off from the body, turning slowly brighter and dimmer.
       if (t.damageUntil > time) glows.ring(x, y, z, size * 2.6, 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);

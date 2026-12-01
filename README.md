@@ -2,8 +2,9 @@
 
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
-There are two ways to play it: an open **deathmatch** arena to practise in, and a **battle royale** against bots
-in which the ground itself falls away until one player is left.
+There are three ways to play it: an open **deathmatch** arena to practise in, a **battle royale** against bots
+in which the ground itself falls away until one player is left, and the same in **teams** of three who share
+one pool of health.
 
 ![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
 
@@ -54,8 +55,7 @@ each frame, and the resolution in use.
 The Dune Sea is a bowl 1.8 km from rim to rim. Its floor is sand mountains: within a couple of hundred metres
 the ground typically rises and falls 75 m, and as much as 170 m, with faces commonly 15 to 35 degrees and up to
 the limit of what you can stand on. The wall around it stands another hundred metres clear above the highest of
-them, so the whole arena is one enormous half-pipe that hands your speed back. Pillars of light mark the centre
-and the rim. Beyond the rim the desert runs level to the horizon.
+them, so the whole arena is one enormous half-pipe that hands your speed back. Pillars of light mark the rim. Beyond the rim the desert runs level to the horizon.
 
 It looks like almost nothing on purpose: smooth sand with no texture beyond a faint ripple near your feet, a
 plain dusk sky, long shadows. The only bright things are lights, and everything that matters is one.
@@ -114,6 +114,8 @@ Everyone, you and the bots alike, has 200 health.
 - Being hurt takes that extra back, a quarter of a point for every point of damage taken, down to the usual 200
   and no further.
 
+- Shooting another player down gives you 75 health back at once, never past your maximum.
+
 Shooting the practice targets earns nothing: only the bots count as players.
 
 **Being shot down costs five seconds.** A screen says what got you and counts down, and then you are back: at
@@ -132,7 +134,8 @@ they are hurt. A maximum raised past the usual makes the glow reach further stil
 
 Every minute and a half to two minutes a few pickups fall from the sky, in either mode: one for every four
 players still in it (at least one), so there are never enough to go round. A message at the top of the screen
-says they are coming, and each comes down under a tall streak of light and then waits just above the sand.
+says they are coming, and a pillar of light stands over each from the moment it appears until it is taken
+(the only pillars inside the bowl; the ones round the rim are landmarks).
 Whoever gets within five metres first has it. The bots go out of their way for them too.
 
 - **Health** (green, marked `+100`): 100 more maximum health, and 100 health with it.
@@ -157,13 +160,13 @@ rules you do, and fight:
   setting. Changing course is the defence.
 - Its shots do 40% of normal damage to you by default.
 
-Their shots are in their own colours. A red arc beside the crosshair points to where a hit came from. Being shot down puts you at
+Their shots are in their own colours. An arc beside the crosshair points to where a hit came from. Being shot down puts you at
 another spawn point, five seconds later. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
 to turn the shooting off, and sliders for the bots' aim and damage.
 
 ## Battle royale
 
-Pick **Battle Royale** at the top of the menu. There are no drifters or sentries here: only you and nine bots
+Pick **Battle Royale** on the home page. There are no drifters or sentries here: only you and nine bots
 (the number is a tuning slider), all of whom start evenly spaced round the rim of the bowl, facing in.
 
 - **The ground falls away from the outside in, and never stops.** After a few seconds the open desert beyond
@@ -187,13 +190,33 @@ The break is drawn as a hot orange line along the lip, with a veil of lit dust r
 seen from below and from across the arena. The HUD shows how many are left, your spare lives, and a running
 list of who got whom; it warns you only when you are actually over the edge.
 
+## Teams
+
+Pick **Teams** on the home page: a battle royale between teams of three (three teams with the usual number of
+bots; the *Opponents* slider sets how many). You are with two bots.
+
+- **One pool of health.** A team starts with 600 between them, and damage to any one of them comes out of it.
+  There is no hurting your own side. Everything said above about health applies to the pool: it comes back at
+  three points a second, damage dealt raises its maximum, and a health drop adds 100 to it.
+- **Down together.** When the pool runs out the whole team goes down. With a spare life they are all back
+  five seconds later, side by side just inside the edge, with a full pool; without one, the team is out.
+- **Bringing a team down** wins your own team a spare life (up to the limit of the moment) and 225 health
+  back, never past the pool's maximum.
+- **Over the edge.** One of a team falling costs the pool 200; if there is any left, the one who fell is back
+  in five seconds.
+- **Last team standing wins.**
+
+Team mates share a colour and a shape, and no two teams have the same shape, so the kill feed calls teams by
+theirs ("the hexagons").
+
 ## The HUD
 
 Deliberately little. Health is a bar along the bottom, half the width of the screen, with its figure small at
 the right-hand end. Booster energy is a column up the left-hand side and speed a column up the right, neither
 with a figure. There
-is a crosshair, a hit marker, damage numbers, and a red arc
-pointing at whoever just hit you. No weapon is drawn and there is nothing to pick.
+is a crosshair, a hit marker, damage numbers, and an arc
+pointing at whoever just hit you, in their colour and carrying their shape. Nothing rolls, shakes or dips the
+view: where the mouse points is all that moves it. No weapon is drawn and there is nothing to pick.
 
 ## How the code is organised
 

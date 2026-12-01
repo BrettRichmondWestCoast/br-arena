@@ -36,25 +36,20 @@ const CONTROLS: [string, string][] = [
 ];
 
 const MODES: [GameMode, string, string][] = [
-  ['deathmatch', 'Deathmatch', 'The open arena: practice targets, and bots that shoot back. Get shot down and you are straight back in.'],
+  ['deathmatch', 'Deathmatch', 'The open arena: practice targets, and bots that shoot back. Shot down, you are back in five seconds.'],
   [
     'royale',
     'Battle Royale',
-    'Everyone starts on the rim. The ground falls away from the outside in, and anyone who goes down with it is gone. You have one spare life, and each kill banks another, up to three. Last one standing wins.',
+    'Everyone for themselves. The ground falls away from the outside in. One spare life, another for each kill. Last one standing wins.',
+  ],
+  [
+    'teams',
+    'Teams',
+    'Battle royale in teams of three. Your team shares one pool of 600 health and its lives. Last team standing wins.',
   ],
 ];
 
-const TIPS: string[] = [
-  'You are always skiing: there is no friction, so the slopes do the work. Steer against the way you are going to brake.',
-  'In the air, strafe as in Quake: hold A or D and turn the mouse the same way, and your path bends round with it. Holding W alone does nothing up there.',
-  'Boost as you start up the next rise, not at the bottom: it keeps the speed you built instead of spending it on the climb.',
-  'Landing is where speed is won or lost. Come down on a slope that falls away in the direction you are travelling and you keep it all; land flat or into a rise and you lose what was aimed at the ground.',
-  'Shots carry half of your own velocity, so lead less when chasing and more when crossing. The blast orb also throws you: fire at your feet to jump, at a price in health, which comes back only slowly.',
-  'Both weapons are always to hand, one on each mouse button, and you can fire them together. Both hit hardest up close, the blast orb out to further than the repeater. Hurting other players raises your maximum health a little; getting hurt takes that back.',
-  'The glowing polygons are bots, each with its own colour and shape, and they shoot back in that colour. In a deathmatch the nearest three come after you. A red arc by the crosshair shows where a hit came from. They aim at where you will be if you carry on as you are, so do not. The Tuning tab sets how good they are, or turns them off.',
-  'The pillars of light mark the centre and the rim. The wall is a ramp: ski up it to turn round.',
-  'In a battle royale the edge never stops closing in, and the number of spare lives you can hold drops as it does: three, then two, then one. The glow round a player is their health: go for the ones whose glow has drawn in. You can fly out over the drop for as long as your booster lasts, and a blast can knock someone else into it.',
-];
+const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'deathmatch', royale: 'battle royale', teams: 'teams' };
 
 const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';
 
@@ -64,7 +59,6 @@ export class Menu {
   private readonly settings: Settings;
   private readonly cb: MenuCallbacks;
   private readonly playButton: HTMLButtonElement;
-  private readonly modeNote: HTMLDivElement;
   private readonly subtitle: HTMLDivElement;
   private readonly note: HTMLDivElement;
   private readonly sessionButtons: HTMLDivElement;
@@ -82,6 +76,7 @@ export class Menu {
     this.root = el('div', 'menu');
     const card = el('div', 'menu-card');
 
+    // --- the home page: the name, the modes, and Play ---
     const header = el('div', 'menu-header');
     const titles = el('div');
     titles.append(el('h1', '', 'THE PIT'));
@@ -92,57 +87,57 @@ export class Menu {
     this.playButton.addEventListener('click', () => {
       if (this.ready) this.cb.onPlay();
     });
-    header.append(titles, this.playButton);
+    const actions = el('div', 'menu-actions');
+    actions.append(this.playButton);
 
-    // Which game Play starts.
-    const modeRow = el('div', 'mode-row');
-    const modeButtons = el('div', 'segmented mode-pick');
-    this.modeNote = el('div', 'mode-note');
+    this.sessionButtons = el('div', 'menu-buttons');
+    const respawn = el('button', 'ghost session-only deathmatch-only', 'Respawn');
+    respawn.addEventListener('click', () => this.cb.onRespawn());
+    const again = el('button', 'ghost session-only', 'New match');
+    again.addEventListener('click', () => {
+      if (this.ready) this.cb.onNewMatch();
+    });
+    this.sessionButtons.append(again, respawn);
+    if (document.fullscreenEnabled) {
+      const full = el('button', 'ghost', 'Fullscreen');
+      full.addEventListener('click', () => {
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void document.documentElement.requestFullscreen().catch(() => this.setNote('Fullscreen is not available here.'));
+      });
+      this.sessionButtons.append(full);
+    }
+    actions.append(this.sessionButtons);
+    header.append(titles, actions);
+
+    // Which game Play starts: one card for each.
+    const modeRow = el('div', 'modes');
     const showMode = (): void => {
-      for (const b of modeButtons.children) b.classList.toggle('on', (b as HTMLElement).dataset.value === this.settings.mode);
-      this.modeNote.textContent = MODES.find((m) => m[0] === this.settings.mode)![2];
+      for (const b of modeRow.children) b.classList.toggle('on', (b as HTMLElement).dataset.value === this.settings.mode);
       this.updatePlayLabel();
     };
-    for (const [value, name] of MODES) {
-      const b = el('button', '', name);
+    for (const [value, name, about] of MODES) {
+      const b = el('button', 'mode');
       b.type = 'button';
       b.dataset.value = value;
+      b.append(el('span', 'mode-name', name), el('span', 'mode-about', about));
       b.addEventListener('click', () => {
         this.settings.mode = value;
         showMode();
         this.changed();
       });
-      modeButtons.append(b);
+      modeRow.append(b);
     }
-    modeRow.append(modeButtons, this.modeNote);
     this.refreshers.push(showMode);
 
     this.note = el('div', 'menu-note');
 
-    const columns = el('div', 'menu-columns');
-
-    // --- left: controls and tips ---
-    const left = el('div', 'menu-col');
-    left.append(el('h2', '', 'Controls'));
+    // --- everything else, on tabs that stay shut until asked for ---
+    const controlsPanel = el('div', 'tab-panel');
     const table = el('div', 'controls');
     for (const [key, what] of CONTROLS) {
       table.append(el('span', 'key', key), el('span', '', what));
     }
-    left.append(table);
-    left.append(el('h2', '', 'Things to try'));
-    const tips = el('ul', 'tips');
-    for (const t of TIPS) tips.append(el('li', '', t));
-    left.append(tips);
-
-    // --- right: settings and tuning, on two tabs ---
-    const right = el('div', 'menu-col');
-    const tabs = el('div', 'tabs');
-    const settingsTab = el('button', 'on', 'Settings');
-    const tuningTab = el('button', '', 'Tuning');
-    settingsTab.type = 'button';
-    tuningTab.type = 'button';
-    tabs.append(settingsTab, tuningTab);
-    right.append(tabs);
+    controlsPanel.append(table);
 
     const settingsPanel = el('div', 'tab-panel');
     const form = el('div', 'settings');
@@ -165,17 +160,9 @@ export class Menu {
       ['circle', 'Circle'],
     ]);
     this.color(form, 'Crosshair colour', 'crosshairColor');
-        this.toggle(form, 'Invert mouse Y', 'invertY');
+    this.toggle(form, 'Invert mouse Y', 'invertY');
     this.toggle(form, 'Show FPS', 'showFps');
     settingsPanel.append(form);
-
-    this.sessionButtons = el('div', 'menu-buttons');
-    const respawn = el('button', 'ghost session-only deathmatch-only', 'Respawn');
-    respawn.addEventListener('click', () => this.cb.onRespawn());
-    const again = el('button', 'ghost session-only', 'New match');
-    again.addEventListener('click', () => {
-      if (this.ready) this.cb.onNewMatch();
-    });
     const defaults = el('button', 'ghost', 'Default settings');
     defaults.addEventListener('click', () => {
       // Tuning has its own reset, and which game to play is not a setting in this sense.
@@ -183,41 +170,41 @@ export class Menu {
       Object.assign(this.settings, DEFAULT_SETTINGS);
       this.settings.tuning = tuning;
       this.settings.mode = mode;
-      if (this.settings.antialias !== antialias) {
-        this.refresh();
-        this.changed();
-        this.cb.onRestart();
-        return;
-      }
       this.refresh();
       this.changed();
+      if (this.settings.antialias !== antialias) this.cb.onRestart();
     });
-    this.sessionButtons.append(again, respawn, defaults);
-    if (document.fullscreenEnabled) {
-      const full = el('button', 'ghost', 'Fullscreen');
-      full.addEventListener('click', () => {
-        if (document.fullscreenElement) void document.exitFullscreen();
-        else void document.documentElement.requestFullscreen().catch(() => this.setNote('Fullscreen is not available here.'));
-      });
-      this.sessionButtons.append(full);
-    }
-    settingsPanel.append(this.sessionButtons);
+    const settingsButtons = el('div', 'menu-buttons');
+    settingsButtons.append(defaults);
+    settingsPanel.append(settingsButtons);
 
     const tuningPanel = this.buildTuning();
-    tuningPanel.classList.add('hidden');
-    right.append(settingsPanel, tuningPanel);
 
-    const showTab = (tuning: boolean): void => {
-      settingsTab.classList.toggle('on', !tuning);
-      tuningTab.classList.toggle('on', tuning);
-      settingsPanel.classList.toggle('hidden', tuning);
-      tuningPanel.classList.toggle('hidden', !tuning);
+    const tabs = el('div', 'tabs');
+    const panels: [string, HTMLDivElement][] = [
+      ['Controls', controlsPanel],
+      ['Settings', settingsPanel],
+      ['Tuning', tuningPanel],
+    ];
+    const buttons: HTMLButtonElement[] = [];
+    /** Open one tab's panel, or (asked for the one already open) shut them all. */
+    const showTab = (which: number): void => {
+      panels.forEach(([, panel], i) => {
+        const open = i === which && panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !open);
+        buttons[i].classList.toggle('on', open);
+      });
     };
-    settingsTab.addEventListener('click', () => showTab(false));
-    tuningTab.addEventListener('click', () => showTab(true));
+    panels.forEach(([name, panel], i) => {
+      const b = el('button', '', name);
+      b.type = 'button';
+      b.addEventListener('click', () => showTab(i));
+      buttons.push(b);
+      tabs.append(b);
+      panel.classList.add('hidden');
+    });
 
-    columns.append(left, right);
-    card.append(header, modeRow, this.note, columns);
+    card.append(header, modeRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
     showMode();
     // Phones and tablets can load the arena but have nothing to play it with.
     if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
@@ -480,7 +467,7 @@ export class Menu {
     const mode = this.settings.mode;
     let label = 'Play';
     if (this.paused && this.sessionMode !== null) {
-      if (mode !== this.sessionMode) label = mode === 'royale' ? 'Start battle royale' : 'Start deathmatch';
+      if (mode !== this.sessionMode) label = `Start ${MODE_NAMES[mode]}`;
       else label = this.sessionOver ? 'New match' : 'Resume';
     }
     this.playButton.textContent = label;
@@ -501,7 +488,7 @@ export class Menu {
     this.sessionOver = sessionOver;
     this.updatePlayLabel();
     this.sessionButtons.classList.toggle('in-session', paused);
-    this.sessionButtons.classList.toggle('in-royale', sessionMode === 'royale');
+    this.sessionButtons.classList.toggle('in-royale', sessionMode !== null && sessionMode !== 'deathmatch');
     this.root.classList.remove('hidden');
   }
 

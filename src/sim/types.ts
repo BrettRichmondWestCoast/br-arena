@@ -22,8 +22,9 @@ export type PickupKind = 'health' | 'damage';
 /**
  * deathmatch - the open arena: practice targets, bots, and you come back whenever you are shot down
  * royale     - everyone starts on the rim, the ground falls away from the outside in, last one standing wins
+ * teams      - a battle royale in teams of three, each sharing one pool of health and one stock of lives
  */
-export type GameMode = 'deathmatch' | 'royale';
+export type GameMode = 'deathmatch' | 'royale' | 'teams';
 
 // --- Input -----------------------------------------------------------------
 
@@ -176,6 +177,11 @@ export type GameEvent =
   | { type: 'drop'; health: number; damage: number }
   /** Somebody (PLAYER or a target id) reached one. */
   | { type: 'pickup'; kind: PickupKind; who: number; pos: Vec3 }
+  /**
+   * Teams: a whole team's shared health ran out. `team` and `by` are team
+   * ids (`by` is -1 when nobody did it); the player's team is 0.
+   */
+  | { type: 'teamDown'; team: number; by: number; fell: boolean; eliminated: boolean }
   /** The ground has started to fall away. */
   | { type: 'zone' }
   /** The most spare lives anyone may hold has dropped (it does as the match goes on). */

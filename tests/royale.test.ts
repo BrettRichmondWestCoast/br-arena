@@ -3,6 +3,7 @@ import { leadTarget } from '../src/sim/aim';
 import {
   GLIDE_HOVER,
   GLIDE_RADIUS,
+  KILL_HEAL,
   MAX_HEALTH_BONUS,
   MAX_HEALTH_GAIN,
   MAX_HEALTH_LOSS,
@@ -13,6 +14,7 @@ import {
   RESPAWN_DELAY,
   ROYALE_MAX_LIVES,
   ROYALE_START_LIVES,
+  TEAM_SIZE,
   TICK_RATE,
 } from '../src/sim/constants';
 import { ROYALE_BOTS, buildDuneSea } from '../src/sim/maps/duneSea';
@@ -26,7 +28,7 @@ import { World } from '../src/sim/world';
 import { ZONE_CLOSE, ZONE_GRACE, ZONE_RIM, ZONE_START, ZONE_SWEEP, ZONE_TOTAL, advanceZone, createZone } from '../src/sim/zone';
 
 /** A flat test world of the given half-width, optionally a battle royale with everyone on a ring. */
-function testMap(targets: TargetDef[], half = 400, ring = 0): MapData {
+function testMap(targets: TargetDef[], half = 400, ring = 0, teamSize = 1): MapData {
   const cellSize = 4;
   const cells = (half * 2) / cellSize;
   const n = cells + 1;
@@ -39,7 +41,7 @@ function testMap(targets: TargetDef[], half = 400, ring = 0): MapData {
     targets,
     boundsMin: vec3(-half, -400, -half),
     boundsMax: vec3(half, 600, half),
-    royale: ring > 0 ? { ring } : undefined,
+    royale: ring > 0 ? { ring, teamSize } : undefined,
     sunDir: vec3(0, 1, 0),
     sunColor: [1, 1, 1],
     skyColor: [1, 1, 1],
@@ -758,5 +760,198 @@ describe('drops from the sky', () => {
     const e = got[0];
     if (e.type === 'pickup' && e.kind === 'health') expect(t.maxHealth).toBeGreaterThanOrEqual(PLAYER_MAX_HEALTH + PICKUP_HEALTH - 1);
     else expect(t.damageUntil).toBeGreaterThan(0);
+  });
+});
+
+describe('a kill', () => {
+  it('gives the killer seventy-five health back, and never more than their maximum', () => {
+    const w = new World(testMap([bot(), bot(), bot()], 400, 60), 5);
+    w.botsShoot = false;
+    w.zonePace = 0;
+    w.healthRegen = 0;
+    w.healthGain = 0;
+    const p = w.player;
+    expect(KILL_HEAL).toBe(75);
+    p.health = 60;
+    shootDown(w, w.targets[0]);
+    expect(p.health).toBe(60 + KILL_HEAL);
+    p.health = 180;
+    shootDown(w, w.targets[1]);
+    expect(p.health).toBe(p.maxHealth);
+  });
+});
+
+describe('teams', () => {
+  /** Three teams of three on a small flat map: you and targets 0 and 1; targets 2 to 4; targets 5 to 7. */
+  const match = (): World => {
+    const w = new World(testMap([bot(), bot(), bot(), bot(), bot(), bot(), bot(), bot()], 600, 150, TEAM_SIZE), 9);
+    w.botsShoot = false;
+    w.zonePace = 0;
+    w.healthRegen = 0;
+    w.healthGain = 0;
+    return w;
+  };
+  /** Fire the repeater at a target until told to stop. */
+  const fireAt = (w: World, t: Target, seconds: number, until: () => boolean = () => false): GameEvent[] => {
+    const cmd = emptyCmd();
+    const all: GameEvent[] = [];
+    cmd.pulse = true;
+    for (let i = 0; i < seconds * 2 && !until(); i++) all.push(...run(w, cmd, 0.5, () => t.alive && aim(w, cmd, t)));
+    return all;
+  };
+
+  it('are threes, starting together, each with one pool of six hundred and one spare life', () => {
+    const w = match();
+    expect(w.mode).toBe('teams');
+    expect(TEAM_SIZE).toBe(3);
+    expect(w.teams.length).toBe(3);
+    expect(w.players).toBe(3);
+    expect(w.standing).toBe(3);
+    expect(w.teams[0].members).toEqual([PLAYER, 0, 1]);
+    expect(w.teams[1].members).toEqual([2, 3, 4]);
+    for (const team of w.teams) {
+      expect(team.health).toBe(600);
+      expect(team.maxHealth).toBe(600);
+      expect(team.lives).toBe(1);
+    }
+    // Everyone reads the team's health as their own.
+    expect(w.player.health).toBe(600);
+    expect(w.targets[3].health).toBe(600);
+    // Team mates start side by side; other teams are a long way round the rim.
+    const d = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
+    expect(d(w.player.origin, w.targets[0].pos)).toBeLessThan(50);
+    expect(d(w.targets[2].pos, w.targets[4].pos)).toBeLessThan(50);
+    expect(d(w.player.origin, w.targets[3].pos)).toBeGreaterThan(150);
+    // The real map makes whole teams of it, too.
+    const real = new World(buildDuneSea('teams'), 1);
+    expect(real.mode).toBe('teams');
+    expect((real.targets.length + 1) % TEAM_SIZE).toBe(0);
+    expect(real.teams.every((team) => team.members.length === TEAM_SIZE)).toBe(true);
+  });
+
+  it('take damage to any one of them out of what they all share', () => {
+    const w = match();
+    const [, a, b] = [w.targets[2], w.targets[3], w.targets[4]];
+    const events = fireAt(w, w.targets[2], 30, () => w.teams[1].health < 560);
+    const dealt = hits(events).reduce((sum, e) => sum + e.damage, 0);
+    expect(dealt).toBeGreaterThan(0);
+    expect(w.teams[1].health).toBe(600 - dealt);
+    // The ones who were not touched are down by exactly as much.
+    expect(a.health).toBe(600 - dealt);
+    expect(b.health).toBe(600 - dealt);
+    // Your own team is untouched.
+    expect(w.teams[0].health).toBe(600);
+  });
+
+  it('cannot hurt their own', () => {
+    const w = match();
+    const events = fireAt(w, w.targets[0], 2);
+    expect(hits(events).length).toBe(0);
+    expect(w.teams[0].health).toBe(600);
+    // A blast among your team mates hurts nobody but (a little) you.
+    const blast = w.weapons[W_ROCKET];
+    blast.drop = 0;
+    const cmd = emptyCmd();
+    aim(w, cmd, w.targets[1]);
+    cmd.attack = true;
+    const after = run(w, cmd, 2);
+    expect(hits(after).length).toBe(0);
+  });
+
+  it('go down together when the pool runs out, come back together, and are out the second time', () => {
+    const w = match();
+    const team = w.teams[1];
+    const mine = w.teams[0];
+    mine.health = 300;
+    team.health = 10;
+    let events = fireAt(w, w.targets[2], 20, () => team.down);
+    expect(team.down).toBe(true);
+    expect(team.out).toBe(false);
+    expect(team.lives).toBe(0);
+    for (const id of team.members) expect(w.targets[id].alive).toBe(false);
+    expect(events.find((e) => e.type === 'teamDown')).toEqual({ type: 'teamDown', team: 1, by: 0, fell: false, eliminated: false });
+    // Whoever did it: a life for their team, and three players' worth of the kill bonus.
+    expect(mine.lives).toBe(2);
+    expect(w.player.lives).toBe(2);
+    expect(mine.health).toBeCloseTo(300 + KILL_HEAL * TEAM_SIZE, 6);
+    expect(KILL_HEAL * TEAM_SIZE).toBe(225);
+    expect(w.standing).toBe(3);
+
+    // Five seconds, and they are all back, together, with a full pool.
+    events = run(w, emptyCmd(), RESPAWN_DELAY + 0.2);
+    expect(team.down).toBe(false);
+    expect(team.health).toBe(600);
+    for (const id of team.members) expect(w.targets[id].alive).toBe(true);
+    expect(events.filter((e) => e.type === 'targetSpawn').length).toBe(3);
+    const [x, y] = [w.targets[2].pos, w.targets[4].pos];
+    expect(Math.hypot(x.x - y.x, x.z - y.z)).toBeLessThan(60);
+
+    // No life left: this time they are out, and the bonus is never more than the pool holds.
+    mine.health = 590;
+    team.health = 10;
+    events = fireAt(w, w.targets[2], 30, () => team.out);
+    expect(team.out).toBe(true);
+    expect(events.find((e) => e.type === 'teamDown')).toMatchObject({ team: 1, by: 0, eliminated: true });
+    expect(mine.health).toBe(mine.maxHealth);
+    expect(mine.lives).toBe(3);
+    expect(w.standing).toBe(2);
+    run(w, emptyCmd(), RESPAWN_DELAY + 1);
+    for (const id of team.members) expect(w.targets[id].alive).toBe(false);
+  });
+
+  it('are won by the last team standing', () => {
+    const w = match();
+    for (const k of [1, 2]) {
+      w.teams[k].lives = 0;
+      w.teams[k].health = 10;
+      fireAt(w, w.targets[w.teams[k].members[0]], 30, () => w.teams[k].out);
+    }
+    expect(w.standing).toBe(1);
+    expect(w.over).toBe(true);
+    expect(w.place).toBe(1);
+    expect(w.player.alive).toBe(true);
+  });
+
+  it('take you down with them, and put you out when the lives are gone', () => {
+    const w = match();
+    w.botsShoot = true;
+    w.botDamage = 1;
+    const mine = w.teams[0];
+    mine.health = 30;
+    const events: GameEvent[] = [];
+    while (!mine.down && w.time < 120) events.push(...run(w, emptyCmd(), 0.5));
+    expect(mine.down).toBe(true);
+    expect(w.player.down).toBe(true);
+    expect(w.targets[0].alive).toBe(false);
+    expect(events.find((e) => e.type === 'playerDeath')).toMatchObject({ eliminated: false });
+    events.length = 0;
+    events.push(...run(w, emptyCmd(), RESPAWN_DELAY + 0.2));
+    expect(w.player.down).toBe(false);
+    expect(mine.health).toBeGreaterThan(400);
+    mine.health = 20;
+    while (!mine.out && w.time < 300) events.push(...run(w, emptyCmd(), 0.5));
+    expect(mine.out).toBe(true);
+    expect(w.player.alive).toBe(false);
+    expect(events.find((e) => e.type === 'royaleOver')).toMatchObject({ won: false, of: 3 });
+    expect(w.place).toBeGreaterThan(1);
+  });
+
+  it('lose a player\'s worth of health when one of them goes over the edge, and get them back', () => {
+    const w = match();
+    w.zonePace = 200;
+    while (w.zone.radius > 320) run(w, emptyCmd(), 1 / TICK_RATE);
+    w.zonePace = 0;
+    const team = w.teams[1];
+    const t = w.targets[2];
+    const before = team.health;
+    drop(w, t.body!.origin);
+    run(w, emptyCmd(), 1 / TICK_RATE);
+    expect(team.health).toBe(before - PLAYER_MAX_HEALTH);
+    expect(t.alive).toBe(false);
+    expect(team.down).toBe(false);
+    expect(w.targets[3].alive).toBe(true);
+    run(w, emptyCmd(), RESPAWN_DELAY + 0.2);
+    expect(t.alive).toBe(true);
+    expect(t.health).toBe(team.health);
   });
 });

@@ -1,7 +1,7 @@
 // Heads-up display, built from DOM elements layered over the canvas.
 
 import * as THREE from 'three';
-import { ENERGY_MAX, PLAYER_MAX_HEALTH, ROYALE_MAX_LIVES } from '../sim/constants';
+import { ENERGY_MAX, ROYALE_MAX_LIVES } from '../sim/constants';
 import type { WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
@@ -28,6 +28,9 @@ function cssColor(hex: number): string {
 /** An arc beside the crosshair pointing at where a shot that hurt you came from. */
 interface HurtArc {
   node: HTMLDivElement;
+  /** The attacker's own shape, in their colour, riding on the arc. */
+  mark: SVGSVGElement;
+  shape: SVGPolygonElement;
   life: number;
   from: THREE.Vector3;
 }
@@ -73,6 +76,7 @@ export class Hud {
   private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
   private readonly healthFill: HTMLDivElement;
+  private readonly healthLabel: HTMLSpanElement;
   private readonly speedFill: HTMLDivElement;
   private readonly energyFill: HTMLDivElement;
   private lastEnergy = -1;
@@ -87,6 +91,7 @@ export class Hud {
   // Battle royale: who is left, lives in hand, what the edge is doing; who got whom; how it ended.
   private readonly royale: HTMLDivElement;
   private readonly aliveValue: HTMLSpanElement;
+  private readonly aliveLabel: HTMLSpanElement;
   private readonly lifePips: HTMLElement[] = [];
   private readonly zoneLine: HTMLDivElement;
   private readonly feed: HTMLDivElement;
@@ -133,7 +138,8 @@ export class Hud {
     bar.append(this.healthFill);
     const text = el('span', 'meter-text');
     this.healthValue = el('span', 'meter-value');
-    text.append(this.healthValue, el('span', 'meter-label', 'HEALTH'));
+    this.healthLabel = el('span', 'meter-label', 'HEALTH');
+    text.append(this.healthValue, this.healthLabel);
     row.append(bar, text);
     vitals.append(row);
 
@@ -151,7 +157,14 @@ export class Hud {
     this.vignette = el('div', 'vignette');
     for (let i = 0; i < 4; i++) {
       const node = el('div', 'hurt-arc');
-      this.hurtArcs.push({ node, life: 0, from: new THREE.Vector3() });
+      const ns = 'http://www.w3.org/2000/svg';
+      const mark = document.createElementNS(ns, 'svg');
+      mark.setAttribute('viewBox', '-12 -12 24 24');
+      mark.classList.add('hurt-mark');
+      const shape = document.createElementNS(ns, 'polygon');
+      mark.append(shape);
+      node.append(mark);
+      this.hurtArcs.push({ node, mark, shape, life: 0, from: new THREE.Vector3() });
     }
     this.toastNode = el('div', 'toast');
     this.damageLayer = el('div', 'damage-layer');
@@ -161,7 +174,8 @@ export class Hud {
     const cells = el('div', 'royale-row');
     const alive = el('div', 'royale-cell');
     this.aliveValue = el('span', 'royale-value', '0');
-    alive.append(el('span', 'label', 'ALIVE'), this.aliveValue);
+    this.aliveLabel = el('span', 'label', 'ALIVE');
+    alive.append(this.aliveLabel, this.aliveValue);
     const lives = el('div', 'royale-cell');
     const pips = el('span', 'lives');
     for (let i = 0; i < ROYALE_MAX_LIVES; i++) {
@@ -278,18 +292,33 @@ export class Hud {
   }
 
   /** Show which way a shot that hit you came from. */
-  hurtFrom(from: Vec3): void {
+  hurtFrom(from: Vec3, color: readonly [number, number, number], shape: number): void {
     // Reuse the stalest arc.
     let arc = this.hurtArcs[0];
     for (const a of this.hurtArcs) if (a.life < arc.life) arc = a;
     arc.life = HURT_ARC_LIFE;
     arc.from.set(from.x, from.y, from.z);
+    // In the colour of whoever did it, carrying their shape (a plain round dot for anything that has none).
+    const css = `rgb(${Math.round(color[0] * 255)}, ${Math.round(color[1] * 255)}, ${Math.round(color[2] * 255)})`;
+    arc.node.style.borderTopColor = css;
+    arc.node.style.filter = `drop-shadow(0 0 6px ${css})`;
+    const sides = shape < 0 ? 24 : shape === 0 ? 3 : shape <= 2 ? 4 : shape === 3 ? 5 : shape === 4 ? 6 : 8;
+    const turn = shape === 1 ? Math.PI / 4 : 0;
+    const points: string[] = [];
+    for (let i = 0; i < sides; i++) {
+      const a = turn + (i / sides) * Math.PI * 2;
+      points.push(`${(Math.sin(a) * 10).toFixed(2)},${(-Math.cos(a) * 10).toFixed(2)}`);
+    }
+    arc.shape.setAttribute('points', points.join(' '));
+    arc.shape.setAttribute('fill', css);
   }
 
   /** A new match has begun: show what its mode calls for, and forget the last one. */
   newMatch(world: World): void {
-    const royale = world.mode === 'royale';
+    const royale = world.royale;
     this.royale.classList.toggle('hidden', !royale);
+    this.aliveLabel.textContent = world.teams.length ? 'TEAMS' : 'ALIVE';
+    this.healthLabel.textContent = world.teams.length ? 'TEAM HEALTH' : 'HEALTH';
     this.feed.replaceChildren();
     this.banner.classList.add('hidden');
     this.root.classList.remove('spectating');
@@ -356,10 +385,11 @@ export class Hud {
     if (hp !== this.lastHealth || max !== this.lastMax) {
       this.lastHealth = hp;
       this.lastMax = max;
-      this.healthValue.textContent = max > PLAYER_MAX_HEALTH ? `${hp} / ${max}` : String(hp);
-      this.healthValue.classList.toggle('raised', max > PLAYER_MAX_HEALTH);
+      const base = world.healthBase;
+      this.healthValue.textContent = max > base ? `${hp} / ${max}` : String(hp);
+      this.healthValue.classList.toggle('raised', max > base);
       this.healthFill.style.transform = `scaleX(${Math.min(1, hp / max)})`;
-      this.healthFill.classList.toggle('low', hp <= PLAYER_MAX_HEALTH * 0.3);
+      this.healthFill.classList.toggle('low', hp <= world.healthBase * 0.3);
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
@@ -393,7 +423,7 @@ export class Hud {
       if (waiting) this.deathCount.textContent = `Back in ${count}`;
     }
 
-    if (world.mode === 'royale') this.updateRoyale(dt, world);
+    if (world.royale) this.updateRoyale(dt, world);
 
     // --- where the last few hits came from ---
     for (const a of this.hurtArcs) {
@@ -407,6 +437,8 @@ export class Hud {
       tmp.copy(a.from).applyMatrix4(camera.matrixWorldInverse);
       const bearing = Math.atan2(tmp.x, -tmp.z);
       a.node.style.transform = `translate(-50%, -50%) rotate(${bearing.toFixed(3)}rad)`;
+      // (The shape stays upright while the arc carries it round.)
+      a.mark.style.transform = `translate(-50%, -50%) rotate(${(-bearing).toFixed(3)}rad)`;
       a.node.style.opacity = String(Math.min(1, a.life / 0.5));
     }
 

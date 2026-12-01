@@ -205,7 +205,7 @@ export function loadSettings(): Settings {
   for (const k of Object.keys(SETTING_RANGE) as (keyof typeof SETTING_RANGE)[]) s[k] = clamp(s[k], SETTING_RANGE[k]);
   for (const k of Object.keys(TUNING_RANGE) as (keyof Tuning)[]) s.tuning[k] = clamp(s.tuning[k], TUNING_RANGE[k]);
   if (!['cross', 'dot', 'circle'].includes(s.crosshairStyle)) s.crosshairStyle = DEFAULT_SETTINGS.crosshairStyle;
-  if (s.mode !== 'deathmatch' && s.mode !== 'royale') s.mode = DEFAULT_SETTINGS.mode;
+  if (s.mode !== 'deathmatch' && s.mode !== 'royale' && s.mode !== 'teams') s.mode = DEFAULT_SETTINGS.mode;
   s.tuning.royaleBots = Math.round(s.tuning.royaleBots);
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = DEFAULT_SETTINGS.crosshairColor;
   return s;

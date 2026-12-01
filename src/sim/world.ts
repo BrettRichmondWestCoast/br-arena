@@ -15,6 +15,7 @@ import {
   GLIDE_RADIUS,
   type GlideTuning,
   HEALTH_REGEN_RATE,
+  KILL_HEAL,
   KNOCKBACK_PER_POINT,
   MAX_HEALTH_BONUS,
   MAX_HEALTH_GAIN,
@@ -87,6 +88,28 @@ export interface Pickup {
   falling: boolean;
 }
 
+/**
+ * Team mode: a few players who share everything that matters. One pool of
+ * health, which damage to any of them comes out of; one stock of lives.
+ * When the pool runs dry they all go down together.
+ */
+export interface Team {
+  id: number;
+  /** Who is in it: PLAYER, and target ids. */
+  members: number[];
+  health: number;
+  maxHealth: number;
+  lives: number;
+  /** All down together, waiting to come back at `respawnAt`. */
+  down: boolean;
+  respawnAt: number;
+  /** Knocked out of the match for good. */
+  out: boolean;
+  /** Who last hurt the team (PLAYER or a target id), and when. */
+  lastHitBy: number;
+  lastHitTime: number;
+}
+
 export interface WeaponStats {
   shots: number;
   /** Shots that damaged at least one target. */
@@ -142,6 +165,12 @@ const SPECTATOR_HEIGHT = 55;
 export class World {
   readonly map: MapData;
   readonly mode: GameMode;
+  /** A battle royale of either kind: the ground goes, and lives are what bring you back. */
+  readonly royale: boolean;
+  /** Team mode: the teams (empty otherwise). The player's is the first. */
+  readonly teams: Team[] = [];
+  /** What a player's health starts at, and settles back to: one player's worth, or in team mode the whole team's pool. */
+  readonly healthBase: number;
   /** The ground. In a battle royale it is this match's own, because it changes as the match goes on. */
   readonly terrain: Heightfield;
   readonly player: PlayerState;
@@ -196,6 +225,9 @@ export class World {
   private readonly botEnv: GlideEnv;
   private readonly targetCtx: TargetCtx;
   private nextProjectileId = 1;
+  private readonly teamSize: number;
+  /** Team mode: which team each player (PLAYER or a target id) is on. */
+  private readonly teamOf = new Map<number, Team>();
   /** When the player last appeared at a spawn point. */
   private playerSpawnTime = 0;
   /** Who last hurt the player (other than themselves), and when. */
@@ -207,7 +239,11 @@ export class World {
 
   constructor(map: MapData, seed = 1337) {
     this.map = map;
-    this.mode = map.royale ? 'royale' : 'deathmatch';
+    const size = map.royale?.teamSize ?? 1;
+    this.mode = !map.royale ? 'deathmatch' : size > 1 ? 'teams' : 'royale';
+    this.royale = !!map.royale;
+    this.teamSize = size;
+    this.healthBase = PLAYER_MAX_HEALTH * size;
     const t = map.terrain;
     this.terrain = map.royale ? new Heightfield(t.cells, t.cellSize, t.heights) : t;
     this.rng = new Rng(seed);
@@ -262,8 +298,9 @@ export class World {
     this.deaths = 0;
   }
 
-  /** How many players (you and the skier bots) there are in all. */
+  /** How many players (you and the skier bots) there are in all; in team mode, how many teams. */
   get players(): number {
+    if (this.teams.length) return this.teams.length;
     let n = 1;
     for (const t of this.targets) if (t.body) n++;
     return n;
@@ -274,8 +311,9 @@ export class World {
     return this.player.alive && !this.player.down;
   }
 
-  /** Battle royale: how many of them have not been knocked out of the match. */
+  /** Battle royale: how many of them (players, or teams) have not been knocked out of the match. */
   get standing(): number {
+    if (this.teams.length) return this.teams.reduce((n, team) => n + (team.out ? 0 : 1), 0);
     let n = this.player.alive ? 1 : 0;
     for (const t of this.targets) if (t.body && !t.out) n++;
     return n;
@@ -287,8 +325,12 @@ export class World {
     const n = bots.length + 1;
     const turn = this.rng.range(0, Math.PI * 2);
     this.terrain.collapseRadius = this.zone.radius;
+    const size = this.teamSize;
+    const groups = n / size;
     for (let i = 0; i < n; i++) {
-      const a = turn + (i / n) * Math.PI * 2;
+      // Teams start together: each team has its own stretch of the rim, its members a short way apart.
+      const g = Math.floor(i / size);
+      const a = size > 1 ? turn + (g / groups) * Math.PI * 2 + ((i % size) - (size - 1) / 2) * (22 / ring) : turn + (i / n) * Math.PI * 2;
       const x = Math.cos(a) * ring;
       const z = Math.sin(a) * ring;
       if (i === 0) {
@@ -298,8 +340,39 @@ export class World {
         placeTarget(t, this.rng, 0, this.botEnv, x, z);
         t.lives = ROYALE_START_LIVES;
       }
+      if (size > 1) {
+        let team = this.teams[g];
+        if (!team) {
+          team = { id: g, members: [], health: this.healthBase, maxHealth: this.healthBase, lives: ROYALE_START_LIVES, down: false, respawnAt: 0, out: false, lastHitBy: NOBODY, lastHitTime: -100 };
+          this.teams.push(team);
+        }
+        const id = i === 0 ? PLAYER : bots[i - 1].id;
+        team.members.push(id);
+        this.teamOf.set(id, team);
+      }
     }
     this.player.lives = ROYALE_START_LIVES;
+    this.shareOut();
+  }
+
+  /** Are these two (PLAYER or target ids) on the same team? Never, when there are no teams. */
+  private allies(a: number, b: number): boolean {
+    const team = this.teamOf.get(a);
+    return team !== undefined && team === this.teamOf.get(b);
+  }
+
+  /** Team mode: show each member the team's health and lives as their own, which is what everything else reads. */
+  private shareOut(): void {
+    for (const team of this.teams) {
+      for (const id of team.members) {
+        const who = id === PLAYER ? this.player : this.targets[id];
+        who.lives = team.lives;
+        if (id === PLAYER ? this.playerUp : this.targets[id].alive) {
+          who.health = team.health;
+          who.maxHealth = team.maxHealth;
+        }
+      }
+    }
   }
 
   /** Stand the player on the ground at (x, z), good as new. */
@@ -328,7 +401,7 @@ export class World {
    * in a battle royale, where lives are what bring you back.
    */
   respawnPlayer(index = -1): void {
-    if (this.mode === 'royale') return;
+    if (this.royale) return;
     const spawns = this.map.spawns;
     const p = this.player;
     let pick = index >= 0 ? index % spawns.length : this.rng.int(spawns.length);
@@ -360,7 +433,7 @@ export class World {
   step(cmd: UserCmd): void {
     const dt = TICK_DT;
     const p = this.player;
-    const royale = this.mode === 'royale';
+    const royale = this.royale;
 
     // Remember where everything was, for interpolated rendering.
     vcopy(this.prevOrigin, p.origin);
@@ -369,6 +442,7 @@ export class World {
 
     p.yaw = cmd.yaw;
     p.pitch = cmd.pitch;
+    for (const team of this.teams) if (team.down && !team.out && this.time >= team.respawnAt) this.reviveTeam(team);
     if (p.down && p.alive && this.time >= p.respawnAt) this.revivePlayer();
     if (this.playerUp) {
       glideMove(p, cmd, dt, this.glideEnv);
@@ -388,6 +462,7 @@ export class World {
         this.lifeCap = cap;
         if (p.lives > cap) p.lives = cap;
         for (const t of this.targets) if (t.lives > cap) t.lives = cap;
+        for (const team of this.teams) if (team.lives > cap) team.lives = cap;
         this.events.push({ type: 'lifeCap', cap });
       }
     }
@@ -415,7 +490,13 @@ export class World {
 
     // Health comes back by itself, slowly, for every player.
     const heal = this.healthRegen * dt;
-    if (heal > 0) {
+    if (this.teams.length) {
+      // A team's pool fills at the rate its members' health would have, together.
+      for (const team of this.teams) {
+        if (!team.down && !team.out && team.health < team.maxHealth) team.health = Math.min(team.maxHealth, team.health + heal * this.teamSize);
+      }
+      this.shareOut();
+    } else if (heal > 0) {
       if (this.playerUp && p.health < p.maxHealth) p.health = Math.min(p.maxHealth, p.health + heal);
       for (const t of this.targets) {
         if (t.body && t.alive && t.health < t.maxHealth) t.health = Math.min(t.maxHealth, t.health + heal);
@@ -568,7 +649,7 @@ export class World {
       let best = NOBODY;
       let bestD = BOT_HUNT_RANGE;
       let current = Infinity;
-      if (this.playerUp) {
+      if (this.playerUp && !this.allies(t.id, PLAYER)) {
         const d = Math.hypot(p.origin.x - t.pos.x, p.origin.z - t.pos.z);
         if (t.prey === PLAYER) current = d;
         if (d < bestD) {
@@ -577,7 +658,7 @@ export class World {
         }
       }
       for (const q of this.targets) {
-        if (q === t || !q.body || !q.alive) continue;
+        if (q === t || !q.body || !q.alive || this.allies(t.id, q.id)) continue;
         const d = Math.hypot(q.pos.x - t.pos.x, q.pos.z - t.pos.z);
         if (q.id === t.prey) current = d;
         if (d < bestD) {
@@ -600,7 +681,7 @@ export class World {
   private updateBotFire(t: Target, dt: number): void {
     const time = this.time;
     // In a deathmatch any bot that can see the player has a go, whether or not it is one of the hunters.
-    const prey = this.mode === 'royale' ? t.prey : PLAYER;
+    const prey = this.royale ? t.prey : PLAYER;
     if (!this.botsShoot || prey === NOBODY || !this.living(prey)) {
       t.sees = false;
       t.sight = 0;
@@ -682,7 +763,7 @@ export class World {
 
   /** Bring a dead target back: where it belongs, or in a battle royale somewhere there is still ground. */
   private reviveTarget(t: Target): void {
-    if (t.body && this.mode === 'royale') {
+    if (t.body && this.royale) {
       this.safeSpot(t.id);
       placeTarget(t, this.rng, this.time, this.botEnv, spot.x, spot.z);
     } else {
@@ -698,7 +779,7 @@ export class World {
     const p = this.player;
     // In a deathmatch a bot's shot passes through everything but the player.
     // In a battle royale it is every bot for itself.
-    const freeForAll = this.mode === 'royale';
+    const freeForAll = this.royale;
     for (const pr of this.projectiles) {
       if (!pr.active) continue;
       const def = this.weapons[pr.weapon];
@@ -731,7 +812,7 @@ export class World {
       // into a slow projectile registers too.
       if (mine || freeForAll) {
         for (const t of this.targets) {
-          if (!t.alive || t.id === pr.owner) continue;
+          if (!t.alive || t.id === pr.owner || this.allies(pr.owner, t.id)) continue;
           const f = segmentSphere(
             pos.x,
             pos.y,
@@ -750,7 +831,7 @@ export class World {
           }
         }
       }
-      if (!mine && this.playerUp) {
+      if (!mine && this.playerUp && !this.allies(pr.owner, PLAYER)) {
         const f = segmentSphere(
           pos.x,
           pos.y,
@@ -834,6 +915,12 @@ export class World {
   private reward(attacker: number, dmg: number): void {
     const gain = dmg * this.healthGain;
     if (gain <= 0) return;
+    const team = this.teamOf.get(attacker);
+    if (team) {
+      const cap = this.healthBase + MAX_HEALTH_BONUS * this.teamSize;
+      if (!team.down && team.maxHealth < cap) team.maxHealth = Math.min(cap, team.maxHealth + gain);
+      return;
+    }
     if (attacker === PLAYER) {
       const p = this.player;
       const cap = PLAYER_MAX_HEALTH + MAX_HEALTH_BONUS;
@@ -861,6 +948,13 @@ export class World {
     t.lastHitWeapon = weapon;
     knockTarget(t, pushDir, dmg * this.weapons[weapon].knock);
     if (attacker === PLAYER) this.stats[weapon].damage += dmg;
+    const team = this.teamOf.get(t.id);
+    if (team) {
+      // It comes out of what the whole team shares.
+      const killed = this.hurtTeam(team, dmg, attacker);
+      this.events.push({ type: 'hit', weapon, targetId: t.id, attacker, damage: dmg, pos: vclone(at), killed, splash });
+      return true;
+    }
     if (t.body) {
       // A player, as far as the rules about health go: being hurt wears away
       // whatever extra it had earned, and earns the attacker a little.
@@ -883,10 +977,10 @@ export class World {
   private splash(origin: Vec3, def: WeaponDef, reach: number, attacker: number, from: Vec3, struck: Target | null, struckPlayer: boolean): boolean {
     const radius = def.splashRadius;
     let hitAny = false;
-    if (attacker === PLAYER || this.mode === 'royale') {
+    if (attacker === PLAYER || this.royale) {
       for (const t of this.targets) {
         // (A bot's own blast leaves it alone: they are not that careful.)
-        if (!t.alive || t === struck || t.id === attacker) continue;
+        if (!t.alive || t === struck || t.id === attacker || this.allies(attacker, t.id)) continue;
         const dx = t.pos.x - origin.x;
         const dy = t.pos.y - origin.y;
         const dz = t.pos.z - origin.z;
@@ -903,7 +997,7 @@ export class World {
 
     // The player is an orb floating above their contact point.
     const p = this.player;
-    if (struckPlayer || !this.playerUp) return hitAny;
+    if (struckPlayer || !this.playerUp || (attacker !== PLAYER && this.allies(attacker, PLAYER))) return hitAny;
     const o = p.origin;
     const cx = o.x - origin.x;
     const cy = o.y + GLIDE_HOVER - origin.y;
@@ -939,6 +1033,13 @@ export class World {
     // (Double damage is for other people: your own blast under your feet stays what it was.)
     const dmg = Math.round(attacker === PLAYER ? amount : amount * this.power(attacker));
     if (dmg <= 0) return;
+    const team = this.teamOf.get(PLAYER);
+    if (team) {
+      p.lastDamageTime = this.time;
+      this.events.push({ type: 'playerDamage', damage: dmg, attacker, weapon, from: vclone(from) });
+      this.hurtTeam(team, dmg, attacker);
+      return;
+    }
     p.health -= dmg;
     p.lastDamageTime = this.time;
     if (p.maxHealth > PLAYER_MAX_HEALTH) p.maxHealth = Math.max(PLAYER_MAX_HEALTH, p.maxHealth - dmg * MAX_HEALTH_LOSS);
@@ -969,7 +1070,8 @@ export class World {
     t.alive = false;
     t.health = 0;
     if (killer === PLAYER) this.stats[t.lastHitWeapon].kills++;
-    if (this.mode !== 'royale' || !t.body) {
+    if (t.body) this.healKiller(killer);
+    if (!this.royale || !t.body) {
       t.respawnAt = this.time + TARGET_RESPAWN_DELAY;
       return;
     }
@@ -994,7 +1096,8 @@ export class World {
     p.boosting = false;
     p.skiing = false;
     p.damageUntil = -1;
-    if (this.mode !== 'royale') {
+    if (killer !== PLAYER) this.healKiller(killer);
+    if (!this.royale) {
       // Down, and back at a spawn point in a few seconds.
       p.down = true;
       p.health = 0;
@@ -1014,10 +1117,16 @@ export class World {
       return;
     }
 
-    // Out of the match: left hanging over what remains of the arena, to watch the rest of it.
-    p.alive = false;
-    p.health = 0;
     p.lives = 0;
+    this.spectate();
+  }
+
+  /** The player is out of the match: left hanging over what remains of the arena, to watch the rest of it. */
+  private spectate(): void {
+    const p = this.player;
+    p.alive = false;
+    p.down = false;
+    p.health = 0;
     let x = p.origin.x;
     let z = p.origin.z;
     const r = Math.hypot(x, z);
@@ -1038,16 +1147,158 @@ export class World {
     this.checkOver();
   }
 
+  /** Shooting someone down puts a little health back into whoever did it, up to their maximum. */
+  private healKiller(killer: number): void {
+    if (killer === PLAYER) {
+      const p = this.player;
+      if (this.playerUp) p.health = Math.min(p.maxHealth, p.health + KILL_HEAL);
+    } else if (killer >= 0) {
+      const t = this.targets[killer];
+      if (t.alive) t.health = Math.min(t.maxHealth, t.health + KILL_HEAL);
+    }
+  }
+
+  // --- teams -----------------------------------------------------------------
+
+  /** Take damage out of a team's shared health. Returns true if that was the last of it. */
+  private hurtTeam(team: Team, dmg: number, attacker: number): boolean {
+    if (team.down || team.out) return false;
+    team.health -= dmg;
+    if (team.maxHealth > this.healthBase) team.maxHealth = Math.max(this.healthBase, team.maxHealth - dmg * MAX_HEALTH_LOSS);
+    if (this.teamOf.get(attacker) !== team) {
+      team.lastHitBy = attacker;
+      team.lastHitTime = this.time;
+      this.reward(attacker, dmg);
+    }
+    if (team.health > 0) return false;
+    this.downTeam(team, attacker, false);
+    return true;
+  }
+
+  /**
+   * A team's health has run out: all of them go down together. Whoever did
+   * it wins their own team a life and a good part of its health back. With
+   * a life in hand the fallen team is back in a few seconds; without, it is out.
+   */
+  private downTeam(team: Team, killer: number, fell: boolean): void {
+    const p = this.player;
+    const by = this.teamOf.get(killer);
+    const winner = by && by !== team ? by : undefined;
+    if (winner && !winner.out) {
+      if (winner.lives < this.lifeCap) winner.lives++;
+      if (!winner.down) winner.health = Math.min(winner.maxHealth, winner.health + KILL_HEAL * this.teamSize);
+    }
+    if (killer === PLAYER && winner) this.stats[W_ROCKET].kills++;
+    const eliminated = team.lives <= 0 || this.zone.radius <= LAST_GROUND;
+    team.health = 0;
+    team.down = true;
+    if (eliminated) {
+      team.out = true;
+      team.lives = 0;
+    } else {
+      team.lives--;
+      team.respawnAt = this.time + RESPAWN_DELAY;
+    }
+    for (const id of team.members) {
+      if (id === PLAYER) {
+        this.deaths++;
+        vset(p.velocity, 0, 0, 0);
+        p.boosting = false;
+        p.skiing = false;
+        p.damageUntil = -1;
+        p.health = 0;
+        p.down = true;
+        p.respawnAt = team.respawnAt;
+        this.events.push({ type: 'playerDeath', attacker: killer, fell, eliminated });
+      } else {
+        const t = this.targets[id];
+        t.alive = false;
+        t.health = 0;
+        t.out = eliminated;
+        // (The team brings its own back, all at once.)
+        t.respawnAt = Infinity;
+      }
+    }
+    this.events.push({ type: 'teamDown', team: team.id, by: winner ? winner.id : -1, fell, eliminated });
+    if (eliminated) {
+      if (team.members.includes(PLAYER)) this.spectate();
+      else this.checkOver();
+    }
+  }
+
+  /** A fallen team's wait is over: all of them back together, just inside the edge, with a full pool. */
+  private reviveTeam(team: Team): void {
+    if (this.zone.radius <= LAST_GROUND) {
+      // Nothing left to come back to.
+      team.out = true;
+      team.lives = 0;
+      for (const id of team.members) if (id !== PLAYER) this.targets[id].out = true;
+      this.events.push({ type: 'teamDown', team: team.id, by: -1, fell: true, eliminated: true });
+      if (team.members.includes(PLAYER)) this.spectate();
+      else this.checkOver();
+      return;
+    }
+    team.down = false;
+    team.health = this.healthBase;
+    team.maxHealth = this.healthBase;
+    this.safeSpot(team.members[0]);
+    const r = Math.hypot(spot.x, spot.z);
+    const a = Math.atan2(spot.z, spot.x);
+    team.members.forEach((id, i) => {
+      const b = a + (i - (team.members.length - 1) / 2) * (20 / Math.max(r, 20));
+      const x = Math.cos(b) * r;
+      const z = Math.sin(b) * r;
+      if (id === PLAYER) {
+        this.placePlayer(x, z, Math.atan2(x, z));
+      } else {
+        placeTarget(this.targets[id], this.rng, this.time, this.botEnv, x, z);
+        this.events.push({ type: 'targetSpawn', targetId: id });
+      }
+    });
+  }
+
+  /**
+   * Team mode: one of a team has gone over the edge. It costs the team one
+   * player's worth of health; if there is any left, the one who fell is back in a few seconds.
+   */
+  private fallMember(id: number): void {
+    const team = this.teamOf.get(id)!;
+    const credit = this.time - team.lastHitTime < FALL_CREDIT_TIME ? team.lastHitBy : NOBODY;
+    team.health -= PLAYER_MAX_HEALTH;
+    if (team.health <= 0) {
+      this.downTeam(team, credit, true);
+      return;
+    }
+    if (id === PLAYER) {
+      const p = this.player;
+      this.deaths++;
+      vset(p.velocity, 0, 0, 0);
+      p.boosting = false;
+      p.skiing = false;
+      p.damageUntil = -1;
+      p.down = true;
+      p.respawnAt = this.time + RESPAWN_DELAY;
+      this.events.push({ type: 'playerDeath', attacker: NOBODY, fell: true, eliminated: false });
+    } else {
+      const t = this.targets[id];
+      t.alive = false;
+      t.respawnAt = this.time + RESPAWN_DELAY;
+    }
+  }
+
   /** The wait is over: back on the ground, somewhere it is worth being. */
   private revivePlayer(): void {
-    if (this.mode !== 'royale') {
+    // (When the whole team is down, it comes back as one: see reviveTeam.)
+    if (this.teamOf.get(PLAYER)?.down) return;
+    if (!this.royale) {
       this.player.down = false;
       this.respawnPlayer();
     } else if (this.zone.radius <= LAST_GROUND) {
       // Nothing left to come back to: the life in hand is no use now.
       this.player.down = false;
       this.player.lives = 0;
-      this.downPlayer(NOBODY, true);
+      if (this.teams.length) this.fallMember(PLAYER);
+      else this.downPlayer(NOBODY, true);
     } else {
       this.safeSpot(PLAYER);
       this.placePlayer(spot.x, spot.z, Math.atan2(spot.x, spot.z));
@@ -1063,7 +1314,7 @@ export class World {
     const p = this.player;
     if (time >= this.nextDropAt && !this.over) {
       this.nextDropAt = time + rng.range(DROP_INTERVAL_MIN, DROP_INTERVAL_MAX);
-      const players = this.mode === 'royale' ? this.standing : this.players;
+      const players = (this.royale ? this.standing : this.players) * this.teamSize;
       const count = Math.max(1, Math.floor(players / PLAYERS_PER_DROP));
       const reach = this.safeRadius() * 0.7;
       let health = 0;
@@ -1127,7 +1378,11 @@ export class World {
       }
       if (who === NOBODY) continue;
       pk.active = false;
-      if (who === PLAYER) {
+      const team = this.teamOf.get(who);
+      if (team && pk.kind === 'health') {
+        team.maxHealth += PICKUP_HEALTH;
+        team.health += PICKUP_HEALTH;
+      } else if (who === PLAYER) {
         if (pk.kind === 'health') {
           p.maxHealth += PICKUP_HEALTH;
           p.health += PICKUP_HEALTH;
@@ -1185,6 +1440,11 @@ export class World {
   private updateFalls(): void {
     const p = this.player;
     const time = this.time;
+    if (this.teams.length) {
+      if (this.playerUp && this.fallen(p.origin)) this.fallMember(PLAYER);
+      for (const t of this.targets) if (t.body && t.alive && this.fallen(t.body.origin)) this.fallMember(t.id);
+      return;
+    }
     if (this.playerUp && this.fallen(p.origin)) {
       this.downPlayer(time - this.playerHitTime < FALL_CREDIT_TIME ? this.playerHitBy : NOBODY, true);
     }
@@ -1203,7 +1463,7 @@ export class World {
    */
   private safeRadius(): number {
     const limit = this.map.playRadius;
-    if (this.mode !== 'royale') return limit;
+    if (!this.royale) return limit;
     // The edge never stops coming: keep a margin that is worth a good few seconds of it.
     const r = this.zone.radius;
     return Math.min(limit, Math.max(0, r - 45), r * 0.82);

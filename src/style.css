@@ -335,6 +335,19 @@ body {
   will-change: transform, opacity;
 }
 
+/* whoever hit you: their shape, in their colour, at the middle of the arc */
+.hurt-mark {
+  position: absolute;
+  left: 50%;
+  top: -22px;
+  width: 26px;
+  height: 26px;
+}
+.hurt-mark polygon {
+  stroke: rgba(0, 0, 0, 0.6);
+  stroke-width: 1.2;
+}
+
 .toast {
   position: absolute;
   left: 50%;
@@ -625,24 +638,55 @@ body {
   text-transform: none;
   font-weight: 500 !important;
 }
-.mode-row {
+.menu-actions {
   display: flex;
-  align-items: center;
-  gap: 14px 18px;
-  flex-wrap: wrap;
-  margin-top: 16px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
 }
-.mode-pick {
-  flex: none;
+.menu-actions .menu-buttons {
+  margin-top: 0;
+  justify-content: flex-end;
 }
-.mode-pick button {
-  padding: 7px 16px !important;
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.04em;
+/* the modes: a card each */
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 22px;
 }
-.mode-note {
-  flex: 1 1 320px;
+@media (max-width: 700px) {
+  .modes {
+    grid-template-columns: 1fr;
+  }
+}
+.mode {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 16px 18px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.mode:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.mode.on {
+  background: rgba(255, 122, 42, 0.16);
+  border-color: var(--accent);
+}
+.mode-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mode-about {
   font-size: 12.5px;
   line-height: 1.5;
   color: #c3cad6;

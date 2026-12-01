@@ -143,5 +143,9 @@ export const PICKUP_HEALTH = 100;
 /** ...or shots that do this many times the damage, for this long. */
 export const PICKUP_DAMAGE_FACTOR = 2;
 export const PICKUP_DAMAGE_TIME = 15;
+/** Shooting someone down gives the killer this much health back, up to their maximum. */
+export const KILL_HEAL = 75;
+/** How many to a team, in the team mode. */
+export const TEAM_SIZE = 3;
 /** How long anyone shot down waits before coming back. */
 export const RESPAWN_DELAY = 5;

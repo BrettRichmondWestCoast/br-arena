@@ -60,7 +60,7 @@ void main() {
     // (A corner points straight up, except on the square, which sits flat.)
     float ang = atan(vUv.x, vUv.y) + (kind > 0.5 && kind < 1.5 ? 0.7853982 : 0.0);
     float q = d * cos(mod(ang, seg) - seg * 0.5) / cos(seg * 0.5);
-    gl_FragColor = vec4(mix(vec3(1.0), vColor.rgb, 0.3 + 0.7 * q), (vColor.a - 10.0 - kind * 2.0) * (1.0 - smoothstep(0.84, 0.97, q)));
+    gl_FragColor = vec4(mix(vec3(1.0), vColor.rgb, 0.55 + 0.45 * q), (vColor.a - 10.0 - kind * 2.0) * (1.0 - smoothstep(0.84, 0.97, q)));
   } else if (vColor.a > 3.0) {
     // A thin ring (asked for with an alpha above 3): a band of colour near the rim and nothing inside it.
     float band = smoothstep(0.74, 0.84, d) * (1.0 - smoothstep(0.9, 1.0, d));
