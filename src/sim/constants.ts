@@ -128,6 +128,12 @@ export const ROYALE_MAX_LIVES = 3;
 export const TEAM_START_LIVES = 3;
 export const TEAM_MAX_LIVES = 5;
 
+// --- The repeater's heat ------------------------------------------------------
+/** Held down, the repeater fires for this long before it overheats... */
+export const PULSE_HEAT_TIME = 3;
+/** ...and then will not fire at all until it has cooled right down, which takes this long. */
+export const PULSE_COOL_TIME = 4;
+
 // --- The burst ---------------------------------------------------------------
 /** A shove in whatever direction you are steering: this much speed, at once... */
 export const BURST_SPEED = 32;

@@ -53,6 +53,7 @@ const tmp = new THREE.Vector3();
 /** A heart, for a life in hand; chevrons, for the booster; a bolt, for the burst. */
 const ICON_HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5l-1.3-1.2C5.6 14.7 3 12.3 3 9.2 3 6.8 4.9 5 7.2 5c1.4 0 2.7.6 3.6 1.7L12 8l1.2-1.3C14.1 5.6 15.4 5 16.8 5 19.1 5 21 6.8 21 9.2c0 3.1-2.6 5.5-7.7 10.1L12 20.5z" fill="currentColor"/></svg>';
 const ICON_BOOST = '<svg viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 19l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_PULSE = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><circle cx="19.5" cy="12" r="3.4" fill="currentColor"/></svg>';
 const ICON_BURST = '<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13.5h5.5L9.5 22 19 10h-6l.5-8z" fill="currentColor"/></svg>';
 
 export class Hud {
@@ -68,7 +69,8 @@ export class Hud {
   private lastBuff = -1;
   private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
-  private readonly healthFill: HTMLDivElement;
+  private readonly heatFill: HTMLDivElement;
+  private lastHeat = -1;
   /** Teams: your two team mates' health, top left, each a slim bar under their name. No figures. */
   private readonly mateNames: HTMLSpanElement[] = [];
   private readonly mates: HTMLDivElement;
@@ -126,15 +128,6 @@ export class Hud {
     // Above the bars: what you are carrying.
     this.buff = el('div', 'buff hidden');
 
-    // Along the bottom: health, as a bar half the width of the screen.
-    const vitals = el('div', 'vitals');
-    const row = el('div', 'meter');
-    const bar = el('div', 'bar');
-    this.healthFill = el('div', 'bar-fill health-fill');
-    bar.append(this.healthFill);
-    row.append(bar);
-    vitals.append(row);
-
     // Bottom left: your health as a figure, and above it (in a battle royale) the spare lives, a heart in a ring for each.
     const self = el('div', 'self');
     this.lives = el('div', 'lives hidden');
@@ -169,7 +162,7 @@ export class Hud {
     }
     this.status.append(this.royale, this.mates);
 
-    // Bottom right: the booster's tank over the burst's recovery, each a bar with its sign beside it.
+    // Along the bottom, in the middle: the booster's tank, the burst's recovery and the repeater's heat, a sign and a bar each.
     const gauges = el('div', 'gauges');
     const gauge = (icon: string, fill: string): HTMLDivElement => {
       const line = el('div', 'gauge');
@@ -184,6 +177,7 @@ export class Hud {
     };
     this.energyFill = gauge(ICON_BOOST, 'energy-fill');
     this.burstFill = gauge(ICON_BURST, 'burst-fill');
+    this.heatFill = gauge(ICON_PULSE, 'heat-fill');
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
@@ -210,7 +204,6 @@ export class Hud {
       this.hitmarker,
       this.buff,
       this.death,
-      vitals,
       self,
       this.status,
       gauges,
@@ -386,8 +379,7 @@ export class Hud {
       const base = world.healthBase;
       this.healthValue.textContent = String(hp);
       this.healthValue.classList.toggle('raised', max > base);
-      this.healthFill.style.transform = `scaleX(${Math.min(1, hp / max)})`;
-      this.healthFill.classList.toggle('low', hp <= world.healthBase * 0.3);
+      this.healthValue.classList.toggle('low', hp <= world.healthBase * 0.3);
     }
     if (world.teams.length) {
       const members = world.teams[0].members;
@@ -407,6 +399,13 @@ export class Hud {
       this.lastBurst = ready;
       this.burstFill.style.transform = `scaleX(${ready / 100})`;
       this.burstFill.classList.toggle('ready', ready >= 100);
+    }
+    // The repeater: what it has left before it overheats, and red while it is cooling off.
+    const heat = Math.round((1 - p.heat) * 100) + (p.overheated ? 1000 : 0);
+    if (heat !== this.lastHeat) {
+      this.lastHeat = heat;
+      this.heatFill.style.transform = `scaleX(${1 - p.heat})`;
+      this.heatFill.classList.toggle('over', p.overheated);
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {

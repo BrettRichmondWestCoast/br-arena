@@ -98,6 +98,10 @@ and nothing to zoom.
 
 Both carry half of your own velocity, so you do not outrun your shots but must allow for your own motion.
 
+**The repeater overheats.** Held down, it fires for three seconds and then shuts off until it has cooled
+right down, which takes four. It cools whenever you are not firing, so short bursts never get there. Its bar
+at the bottom of the screen shows what it has left, and turns red while it is locked out.
+
 **Both are lobbed.** A shot leaves along the crosshair and then falls away from it, so at range you have to
 aim over the target. The blast orb falls at 18 m/s² (as you do): about eight metres low at 140 m. The repeater
 falls more than twice as fast, at 40 m/s²: under two metres low at its 60 m range, but seven at 120 m and
@@ -224,9 +228,9 @@ round again), so the kill feed calls teams by both ("the teal hexagons").
 
 ## The HUD
 
-Deliberately little. Bottom left is your health as a large figure, and in a battle royale your spare lives
-above it, a heart in a ring for each. Along the bottom is the health bar. Bottom right are two bars, each with
-its sign: the booster's tank over the burst's recovery. Top left is how many players (or teams) are left, and
+Deliberately little. Bottom left is your health as a large figure (there is no health bar), and in a battle
+royale your spare lives above it, a heart in a ring for each. Along the bottom, in the middle, are three bars
+in a row, each with its sign: the booster's tank, the burst's recovery, and the repeater's heat. Top left is how many players (or teams) are left, and
 in teams your team mates' names and health. Speed is not shown, and nothing is said about the edge: watch for
 it. There is a crosshair, a hit marker, damage numbers, and an arc
 pointing at whoever just hit you, faint and in their colour. Nothing rolls, shakes or dips the

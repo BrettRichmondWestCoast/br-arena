@@ -317,12 +317,15 @@ body {
   text-shadow: 0 2px 4px #000;
 }
 .self-value {
-  font-size: 46px;
+  font-size: 60px;
   font-weight: 700;
   line-height: 1;
 }
 .self-value.raised {
   color: #ffd76a;
+}
+.self-value.low {
+  color: #ff5647;
 }
 .self-label {
   font-size: 10.5px;
@@ -384,17 +387,18 @@ body {
   line-height: 1;
 }
 
-/* bottom right: the booster over the burst, a sign and a bar each */
+/* along the bottom, in the middle: booster, burst and repeater, a sign and a bar each */
 .gauges {
   position: absolute;
-  right: calc(26px + env(safe-area-inset-right, 0px));
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   display: flex;
-  flex-direction: column;
-  gap: 9px;
-  width: 230px;
+  gap: 26px;
+  width: min(50%, 720px);
 }
 .gauge {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -423,6 +427,12 @@ body {
 }
 .burst-fill.ready {
   background: #fff;
+}
+.heat-fill {
+  background: #ffb347;
+}
+.heat-fill.over {
+  background: #ff5647;
 }
 
 .fps {

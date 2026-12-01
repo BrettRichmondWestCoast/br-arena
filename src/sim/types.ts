@@ -102,6 +102,9 @@ export interface PlayerState {
   lives: number;
   /** Simulation time at which the burst is ready again. */
   burstAt: number;
+  /** How hot the repeater is, 0 (cold) to 1 (too hot to fire), and whether it has overheated and is cooling off. */
+  heat: number;
+  overheated: boolean;
 }
 
 // --- Map entities ------------------------------------------------------------

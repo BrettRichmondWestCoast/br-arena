@@ -39,6 +39,8 @@ import {
   TEAM_START_LIVES,
   BURST_COOLDOWN,
   BURST_SPEED,
+  PULSE_COOL_TIME,
+  PULSE_HEAT_TIME,
   SELF_DAMAGE_SCALE,
   TICK_DT,
   TUNING_GLIDE,
@@ -214,6 +216,9 @@ export class World {
   healthRegen = HEALTH_REGEN_RATE;
   /** Fraction of the damage done to another player that is added to the attacker's maximum health. */
   healthGain = MAX_HEALTH_GAIN;
+  /** How long the repeater fires before it overheats, and how long it then takes to cool. */
+  pulseHeatTime = PULSE_HEAT_TIME;
+  pulseCoolTime = PULSE_COOL_TIME;
   /** Battle royale: how fast the ground's timetable runs. */
   zonePace = 1;
 
@@ -267,6 +272,8 @@ export class World {
       damageUntil: -1,
       lives: 0,
       burstAt: 0,
+      heat: 0,
+      overheated: false,
     };
     this.glideEnv = {
       terrain: this.terrain,
@@ -383,6 +390,8 @@ export class World {
     p.alive = true;
     p.down = false;
     p.damageUntil = -1;
+    p.heat = 0;
+    p.overheated = false;
     this.playerSpawnTime = this.time;
     this.playerHitBy = NOBODY;
     this.events.push({ type: 'respawn', yaw });
@@ -510,12 +519,20 @@ export class World {
 
   // --- weapons -------------------------------------------------------------
 
-  /** Both weapons are always to hand, each with its own cooldown: the blast on one button, the repeater on the other. */
+  /**
+   * Both weapons are always to hand, each with its own cooldown: the blast
+   * on one button, the repeater on the other. The repeater also runs hot:
+   * every shot heats it, it cools whenever it is not firing, and if it gets
+   * all the way hot it shuts off until it is stone cold again.
+   */
   private updateWeapon(cmd: UserCmd, dt: number): void {
-    const refire = this.player.refire;
+    const p = this.player;
+    const refire = p.refire;
+    let pulsed = false;
     for (let i = 0; i < WEAPON_COUNT; i++) {
       if (refire[i] > 0) refire[i] -= dt;
-      if (!(i === W_ROCKET ? cmd.attack : cmd.pulse)) {
+      const held = i === W_ROCKET ? cmd.attack : cmd.pulse && !p.overheated;
+      if (!held) {
         // No banking of unused time: only carry the remainder between
         // consecutive shots so sustained fire holds its exact rate.
         if (refire[i] < 0) refire[i] = 0;
@@ -523,6 +540,23 @@ export class World {
         const def = this.weapons[i];
         this.fire(def, cmd);
         refire[i] += def.refire;
+        if (i === W_ORB) {
+          pulsed = true;
+          p.heat += def.refire / this.pulseHeatTime;
+          if (p.heat >= 1) {
+            p.heat = 1;
+            p.overheated = true;
+          }
+        }
+      } else if (i === W_ORB) {
+        pulsed = true; // between shots of a burst: still firing, not cooling
+      }
+    }
+    if (!pulsed && p.heat > 0) {
+      p.heat -= dt / this.pulseCoolTime;
+      if (p.heat <= 0) {
+        p.heat = 0;
+        p.overheated = false;
       }
     }
   }

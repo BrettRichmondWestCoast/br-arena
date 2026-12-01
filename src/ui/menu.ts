@@ -328,6 +328,8 @@ export class Menu {
       ['Orb speed', 'pulseSpeed', units],
       ['Time between shots', 'pulseRefire', secs],
       ['Arc (how fast it falls)', 'pulseDrop', units],
+      ['Overheats after', 'pulseHeat', secs],
+      ['Cools down in', 'pulseCool', secs],
       ['Full damage out to', 'pulseRange', metres],
     ]);
     group('Health', [

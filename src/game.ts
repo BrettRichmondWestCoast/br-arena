@@ -319,6 +319,8 @@ export class Game {
     pulse.inherit = t.inherit;
     pulse.range = t.pulseRange;
     pulse.drop = t.pulseDrop;
+    world.pulseHeatTime = t.pulseHeat;
+    world.pulseCoolTime = t.pulseCool;
   }
 
   /** The fraction of full resolution to draw at right now. */

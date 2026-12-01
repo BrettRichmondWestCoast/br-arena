@@ -33,6 +33,9 @@ export interface Tuning {
   pulseRefire: number;
   /** How fast the repeater's orbs fall as they fly (m/s^2). */
   pulseDrop: number;
+  /** Seconds of continuous fire before the repeater overheats, and seconds it then takes to cool. */
+  pulseHeat: number;
+  pulseCool: number;
   /** Fraction of your own velocity that blast and pulse shots carry. */
   inherit: number;
   /** Multiplier on how fast the training targets move. */
@@ -69,6 +72,8 @@ export const DEFAULT_TUNING: Tuning = {
   pulseSpeed: 200,
   pulseRefire: 0.1,
   pulseDrop: 40,
+  pulseHeat: 3,
+  pulseCool: 4,
   inherit: 0.5,
   targetSpeed: 1,
   botAim: 0.5,
@@ -100,6 +105,8 @@ export const TUNING_RANGE: Record<keyof Tuning, Range> = {
   pulseSpeed: [60, 400, 10],
   pulseRefire: [0.04, 0.3, 0.01],
   pulseDrop: [0, 80, 1],
+  pulseHeat: [0.5, 10, 0.25],
+  pulseCool: [0.5, 10, 0.25],
   inherit: [0, 1, 0.05],
   targetSpeed: [0.25, 2.5, 0.05],
   botAim: [0, 1, 0.05],

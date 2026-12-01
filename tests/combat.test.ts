@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GLIDE_HOVER, PLAYER_MAX_HEALTH, TICK_RATE } from '../src/sim/constants';
+import { GLIDE_HOVER, PLAYER_MAX_HEALTH, PULSE_COOL_TIME, PULSE_HEAT_TIME, TICK_RATE } from '../src/sim/constants';
 import type { MapData } from '../src/sim/mapdef';
 import type { TargetDef } from '../src/sim/targets';
 import { Heightfield } from '../src/sim/terrain';
@@ -44,6 +44,7 @@ describe('weapons', () => {
   it('fires each weapon at its configured rate', () => {
     for (const def of WEAPONS) {
       const w = new World(testMap());
+      w.pulseHeatTime = Infinity; // (never mind the heat: this is about something else)
       const cmd = emptyCmd();
       cmd.pitch = 0.5; // into the sky
       if (def.id === W_ROCKET) cmd.attack = true;
@@ -59,6 +60,7 @@ describe('weapons', () => {
 
   it('has both weapons to hand at once, each on its own button and its own cooldown', () => {
     const w = new World(testMap());
+    w.pulseHeatTime = Infinity; // (never mind the heat: this is about something else)
     const cmd = emptyCmd();
     cmd.pitch = 0.5;
     // Neither button, nothing fired.
@@ -76,6 +78,44 @@ describe('weapons', () => {
     expect(w.stats[W_ROCKET].shots).toBeGreaterThanOrEqual(3);
     expect(w.stats[W_ROCKET].shots).toBeLessThanOrEqual(4);
     expect(w.stats[W_ORB].shots).toBeGreaterThanOrEqual(29);
+  });
+
+  it('overheats the repeater after three seconds of fire, and makes it cool right down before it fires again', () => {
+    const w = new World(testMap());
+    const p = w.player;
+    const cmd = emptyCmd();
+    cmd.pitch = 0.5;
+    cmd.pulse = true;
+    expect(PULSE_HEAT_TIME).toBe(3);
+    expect(PULSE_COOL_TIME).toBeGreaterThanOrEqual(3);
+    expect(PULSE_COOL_TIME).toBeLessThanOrEqual(5);
+    run(w, cmd, TICK_RATE * 2.5);
+    expect(p.overheated).toBe(false);
+    expect(p.heat).toBeGreaterThan(0.75);
+    run(w, cmd, TICK_RATE);
+    expect(p.overheated).toBe(true);
+    const fired = w.stats[W_ORB].shots;
+    expect(Math.abs(fired - PULSE_HEAT_TIME / WEAPONS[W_ORB].refire)).toBeLessThanOrEqual(1);
+    // Still holding the button: nothing, until it is stone cold.
+    run(w, cmd, Math.round(TICK_RATE * (PULSE_COOL_TIME - 1)));
+    expect(w.stats[W_ORB].shots).toBe(fired);
+    expect(p.overheated).toBe(true);
+    run(w, cmd, TICK_RATE * 1.5);
+    expect(w.stats[W_ORB].shots).toBeGreaterThan(fired);
+
+    // Short bursts with rests between them never get there, and the blast is none of its business.
+    const w2 = new World(testMap());
+    const c2 = emptyCmd();
+    c2.pitch = 0.5;
+    c2.attack = true;
+    for (let i = 0; i < 12; i++) {
+      c2.pulse = true;
+      run(w2, c2, TICK_RATE);
+      c2.pulse = false;
+      run(w2, c2, TICK_RATE * 2);
+      expect(w2.player.overheated).toBe(false);
+    }
+    expect(w2.stats[W_ROCKET].shots).toBeGreaterThanOrEqual(35);
   });
 
   it('lobs both weapons in an arc, the repeater the steeper', () => {
@@ -187,6 +227,7 @@ describe('weapons', () => {
       path.push(vec3(Math.cos(a) * 20, GLIDE_HOVER, Math.sin(a) * 20));
     }
     const w = new World(testMap([{ kind: 'floater', radius: 0.65, health: 100000, speed: 14, path }]));
+    w.pulseHeatTime = Infinity; // (never mind the heat: this is about something else)
     const cmd = emptyCmd();
     cmd.pulse = true;
     const speed = w.weapons[W_ORB].speed;
