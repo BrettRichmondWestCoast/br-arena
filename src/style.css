@@ -195,7 +195,7 @@ body {
 .buff {
   position: absolute;
   left: 50%;
-  bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(162px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   padding: 4px 14px;
   font-size: 12px;
@@ -305,7 +305,7 @@ body {
 .self {
   position: absolute;
   left: calc(26px + env(safe-area-inset-left, 0px));
-  bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -387,19 +387,45 @@ body {
   line-height: 1;
 }
 
-/* the whole bottom edge: the booster's tank, in your own colour and nothing else */
+/* down the left side: the booster's tank, filling from the bottom */
 .boost {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: calc(14px + env(safe-area-inset-bottom, 0px));
+  left: calc(24px + env(safe-area-inset-left, 0px));
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 30vh;
+  border-radius: 5px;
+  background: rgba(10, 11, 16, 0.55);
+  overflow: hidden;
 }
 .boost-fill {
   position: absolute;
   inset: 0;
+  background: #54d8ff;
+  transform-origin: center bottom;
+}
+
+/* along the bottom, in the middle, half the screen wide: your health */
+.hp {
+  position: absolute;
+  left: 25%;
+  width: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(10, 11, 16, 0.6);
+  overflow: hidden;
+}
+.hp-fill {
+  position: absolute;
+  inset: 0;
   background: #ff7a2a;
   transform-origin: left center;
+  transition: transform 0.12s ease-out;
+}
+.hp.low .hp-fill {
+  background: #ff3b30;
 }
 
 /* above it, in the middle: the burst and the repeater, a tile each that a shadow sweeps off as it comes back */
@@ -407,7 +433,7 @@ body {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(50px + env(safe-area-inset-bottom, 0px));
   display: flex;
   gap: 16px;
 }

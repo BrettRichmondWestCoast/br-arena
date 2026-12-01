@@ -73,6 +73,8 @@ export class Hud {
   private readonly mateFills: HTMLDivElement[] = [];
   private readonly lastMates = [-1, -1];
   private readonly energyFill: HTMLDivElement;
+  private readonly healthBar: HTMLDivElement;
+  private readonly healthFill: HTMLDivElement;
   private lastBurst = -1;
   private lastEnergy = -1;
   private readonly fps: HTMLDivElement;
@@ -160,10 +162,13 @@ export class Hud {
     }
     this.status.append(this.royale, this.mates);
 
-    // Along the whole bottom edge: the booster's tank. Above it, in the middle, a tile each for the burst and the repeater.
+    // Down the left side: the booster's tank. Along the bottom, in the middle: your health, and above it a tile each for the burst and the repeater.
     this.energyBox = el('div', 'boost');
     this.energyFill = el('div', 'boost-fill');
     this.energyBox.append(this.energyFill);
+    this.healthBar = el('div', 'hp');
+    this.healthFill = el('div', 'hp-fill');
+    this.healthBar.append(this.healthFill);
     const gauges = el('div', 'tiles');
     const tile = (icon: string, key: string): [HTMLSpanElement, HTMLDivElement] => {
       const slot = el('div', 'tile-slot');
@@ -202,6 +207,7 @@ export class Hud {
       self,
       this.status,
       this.energyBox,
+      this.healthBar,
       gauges,
       this.fps,
       this.feed,
@@ -360,6 +366,8 @@ export class Hud {
       this.healthValue.textContent = String(hp);
       this.healthValue.classList.toggle('raised', max > base);
       this.healthValue.classList.toggle('low', hp <= world.healthBase * 0.3);
+      this.healthFill.style.transform = `scaleX(${Math.min(1, hp / Math.max(1, max))})`;
+      this.healthBar.classList.toggle('low', hp <= world.healthBase * 0.3);
     }
     if (world.teams.length) {
       const members = world.teams[0].members;
@@ -399,7 +407,7 @@ export class Hud {
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
       this.lastEnergy = energy;
-      this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
+      this.energyFill.style.transform = `scaleY(${p.energy / ENERGY_MAX})`;
     }
     // --- double damage, while it lasts ---
     const boost = Math.ceil(Math.max(0, p.damageUntil - world.time));
