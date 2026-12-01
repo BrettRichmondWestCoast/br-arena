@@ -88,10 +88,10 @@ A few decisions that matter for where this is going:
   client-side prediction and an authoritative server need, so the same `sim/` code can run in both places.
 - **Collision is Quake-style brush tracing** rather than a physics engine: exact at any speed, cheap (a full
   simulation tick costs a few microseconds), and easy to reason about.
-- **Lighting is baked at load** by ray casting against the level's brushes (sun with soft shadows, sky light,
-  ambient occlusion, coloured point lights) into per-vertex colours, with a handful of dynamic lights added in
-  the shader for rockets and explosions. That gives the smooth lightmapped look of early-2000s arena shooters
-  at no runtime cost.
+- **Lighting is baked at load** by ray casting against the level's brushes (sun with soft shadows and one bounce,
+  sky light, ambient occlusion, coloured point lights) into per-vertex colours, with a handful of dynamic lights
+  added in the shader for rockets and explosions. That gives the smooth lightmapped look of early-2000s arena
+  shooters at no runtime cost.
 
 ## Tuning
 
