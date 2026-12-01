@@ -28,9 +28,6 @@ function cssColor(hex: number): string {
 /** An arc beside the crosshair pointing at where a shot that hurt you came from. */
 interface HurtArc {
   node: HTMLDivElement;
-  /** The attacker's own shape, in their colour, riding on the arc. */
-  mark: SVGSVGElement;
-  shape: SVGPolygonElement;
   life: number;
   from: THREE.Vector3;
 }
@@ -157,14 +154,7 @@ export class Hud {
     this.vignette = el('div', 'vignette');
     for (let i = 0; i < 4; i++) {
       const node = el('div', 'hurt-arc');
-      const ns = 'http://www.w3.org/2000/svg';
-      const mark = document.createElementNS(ns, 'svg');
-      mark.setAttribute('viewBox', '-12 -12 24 24');
-      mark.classList.add('hurt-mark');
-      const shape = document.createElementNS(ns, 'polygon');
-      mark.append(shape);
-      node.append(mark);
-      this.hurtArcs.push({ node, mark, shape, life: 0, from: new THREE.Vector3() });
+      this.hurtArcs.push({ node, life: 0, from: new THREE.Vector3() });
     }
     this.toastNode = el('div', 'toast');
     this.damageLayer = el('div', 'damage-layer');
@@ -292,25 +282,16 @@ export class Hud {
   }
 
   /** Show which way a shot that hit you came from. */
-  hurtFrom(from: Vec3, color: readonly [number, number, number], shape: number): void {
+  hurtFrom(from: Vec3, color: readonly [number, number, number]): void {
     // Reuse the stalest arc.
     let arc = this.hurtArcs[0];
     for (const a of this.hurtArcs) if (a.life < arc.life) arc = a;
     arc.life = HURT_ARC_LIFE;
     arc.from.set(from.x, from.y, from.z);
-    // In the colour of whoever did it, carrying their shape (a plain round dot for anything that has none).
-    const css = `rgb(${Math.round(color[0] * 255)}, ${Math.round(color[1] * 255)}, ${Math.round(color[2] * 255)})`;
-    arc.node.style.borderTopColor = css;
-    arc.node.style.filter = `drop-shadow(0 0 6px ${css})`;
-    const sides = shape < 0 ? 24 : shape === 0 ? 3 : shape <= 2 ? 4 : shape === 3 ? 5 : shape === 4 ? 6 : 8;
-    const turn = shape === 1 ? Math.PI / 4 : 0;
-    const points: string[] = [];
-    for (let i = 0; i < sides; i++) {
-      const a = turn + (i / sides) * Math.PI * 2;
-      points.push(`${(Math.sin(a) * 10).toFixed(2)},${(-Math.cos(a) * 10).toFixed(2)}`);
-    }
-    arc.shape.setAttribute('points', points.join(' '));
-    arc.shape.setAttribute('fill', css);
+    // In the colour of whoever did it, and faint: it is a hint, not something to look at.
+    const rgb = `${Math.round(color[0] * 255)}, ${Math.round(color[1] * 255)}, ${Math.round(color[2] * 255)}`;
+    arc.node.style.borderTopColor = `rgba(${rgb}, 0.8)`;
+    arc.node.style.filter = `drop-shadow(0 0 5px rgba(${rgb}, 0.6))`;
   }
 
   /** A new match has begun: show what its mode calls for, and forget the last one. */
@@ -437,9 +418,7 @@ export class Hud {
       tmp.copy(a.from).applyMatrix4(camera.matrixWorldInverse);
       const bearing = Math.atan2(tmp.x, -tmp.z);
       a.node.style.transform = `translate(-50%, -50%) rotate(${bearing.toFixed(3)}rad)`;
-      // (The shape stays upright while the arc carries it round.)
-      a.mark.style.transform = `translate(-50%, -50%) rotate(${(-bearing).toFixed(3)}rad)`;
-      a.node.style.opacity = String(Math.min(1, a.life / 0.5));
+      a.node.style.opacity = String(0.5 * Math.min(1, a.life / 0.5));
     }
 
     // --- fps ---

@@ -215,7 +215,7 @@ Deliberately little. Health is a bar along the bottom, half the width of the scr
 the right-hand end. Booster energy is a column up the left-hand side and speed a column up the right, neither
 with a figure. There
 is a crosshair, a hit marker, damage numbers, and an arc
-pointing at whoever just hit you, in their colour and carrying their shape. Nothing rolls, shakes or dips the
+pointing at whoever just hit you, faint and in their colour. Nothing rolls, shakes or dips the
 view: where the mouse points is all that moves it. No weapon is drawn and there is nothing to pick.
 
 ## How the code is organised

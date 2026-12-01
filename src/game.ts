@@ -578,7 +578,7 @@ export class Game {
       }
       case 'playerDamage':
         hud.hurt(e.damage);
-        if (e.attacker !== PLAYER) hud.hurtFrom(e.from, this.colorOf(e.attacker), this.shapes.get(e.attacker) ?? -1);
+        if (e.attacker !== PLAYER) hud.hurtFrom(e.from, this.colorOf(e.attacker));
         sfx.pain();
         break;
       case 'playerDeath': {
