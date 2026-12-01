@@ -210,6 +210,8 @@ export class World {
   botsShoot = true;
   /** 0..1: how well they aim. */
   botAccuracy = 0.5;
+  /** Hard bots: quicker to open fire, firing far more, and missing far less. */
+  botHard = false;
   /** Multiplier on the damage (and knockback) their shots do to the player. */
   botDamage = 0.4;
   /** Health everyone gets back, per second. */
@@ -715,6 +717,15 @@ export class World {
    */
   private updateBotFire(t: Target, dt: number): void {
     const time = this.time;
+    // Its repeater cools whenever it is not in the middle of a burst, as yours does when you let go.
+    if (t.burst <= 0 && t.heat > 0) {
+      t.heat -= dt / this.pulseCoolTime;
+      if (t.heat <= 0) {
+        t.heat = 0;
+        t.overheated = false;
+      }
+    }
+    const hard = this.botHard;
     // In a deathmatch any bot that can see the player has a go, whether or not it is one of the hunters.
     const prey = this.royale ? t.prey : PLAYER;
     if (!this.botsShoot || prey === NOBODY || !this.living(prey)) {
@@ -744,7 +755,7 @@ export class World {
       return;
     }
     t.sight += dt;
-    if (t.sight < BOT_REACTION || time < t.nextShot) return;
+    if (t.sight < (hard ? BOT_REACTION * 0.5 : BOT_REACTION) || time < t.nextShot) return;
 
     const rng = this.rng;
     const dist = Math.hypot(px - t.pos.x, py - t.pos.y, pz - t.pos.z);
@@ -755,6 +766,11 @@ export class World {
     if (t.burst > 0) weapon = W_ORB;
     else if (altitude < 5) weapon = rng.next() < (dist < 100 ? 0.65 : dist < 170 ? 0.4 : 0.25) ? W_ROCKET : W_ORB;
     else weapon = rng.next() < 0.12 ? W_ROCKET : W_ORB;
+    // An overheated repeater is no use: the blast has to do until it has cooled.
+    if (weapon === W_ORB && t.overheated) {
+      weapon = W_ROCKET;
+      t.burst = 0;
+    }
     const def = this.weapons[weapon];
 
     // Where they will be when the shot arrives, if they carry on as they are.
@@ -779,7 +795,7 @@ export class World {
     dz /= dl;
     // Miss by a little or a lot. The longer the shot takes to arrive, the
     // more the guess about where they will be is worth doubting.
-    const sigma = (BOT_ERROR_BEST + (BOT_ERROR_WORST - BOT_ERROR_BEST) * (1 - this.botAccuracy)) * (1 + flight * 0.5);
+    const sigma = (BOT_ERROR_BEST + (BOT_ERROR_WORST - BOT_ERROR_BEST) * (1 - this.botAccuracy)) * (1 + flight * 0.5) * (hard ? 0.35 : 1);
     const yaw = Math.atan2(-dx, -dz) + (rng.next() + rng.next() - 1) * sigma;
     const pitch = Math.asin(dy < -1 ? -1 : dy > 1 ? 1 : dy) + (rng.next() + rng.next() - 1) * sigma;
     angleVectors(yaw, pitch, botFwd);
@@ -788,11 +804,17 @@ export class World {
     this.launch(def, t.id, start, botFwd, body.velocity);
 
     if (weapon === W_ORB) {
-      if (t.burst <= 0) t.burst = BOT_BURST;
+      if (t.burst <= 0) t.burst = hard ? BOT_BURST * 2 : BOT_BURST;
       t.burst--;
-      t.nextShot = time + (t.burst > 0 ? BOT_BURST_SPACING : rng.range(1.3, 2.2));
+      t.heat += def.refire / this.pulseHeatTime;
+      if (t.heat >= 1) {
+        t.heat = 1;
+        t.overheated = true;
+        t.burst = 0;
+      }
+      t.nextShot = time + (t.burst > 0 ? BOT_BURST_SPACING : rng.range(1.3, 2.2) * (hard ? 0.35 : 1));
     } else {
-      t.nextShot = time + rng.range(1.6, 2.6);
+      t.nextShot = time + rng.range(1.6, 2.6) * (hard ? 0.55 : 1);
     }
   }
 

@@ -175,6 +175,10 @@ rules you do, and fight:
   setting. Changing course is the defence.
 - Its shots do 40% of normal damage to you by default.
 
+The home page has a **Bots** switch: *Regular* is all of the above; on *Hard* they open fire in half the time,
+fire about twice as much, and miss by about a third as much (in a two-minute test against a player standing
+still they landed three times as many hits). Their repeaters overheat just as yours does.
+
 Their shots are in their own colours. An arc beside the crosshair points to where a hit came from. Being shot down puts you at
 another spawn point, five seconds later. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
 to turn the shooting off, and sliders for the bots' aim and damage.
@@ -229,8 +233,10 @@ round again), so the kill feed calls teams by both ("the teal hexagons").
 ## The HUD
 
 Deliberately little. Bottom left is your health as a large figure (there is no health bar), and in a battle
-royale your spare lives above it, a heart in a ring for each. Along the bottom, in the middle, are three bars
-in a row, each with its sign: the booster's tank, the burst's recovery, and the repeater's heat. Top left is how many players (or teams) are left, and
+royale your spare lives above it, a heart in a ring for each. Along the bottom, in the middle, are three
+panels in a row: the booster, the burst and the repeater. Each shows its key, a bar, and its state in words:
+the booster's tank as a percentage (red when nearly dry), the burst's seconds to go and then READY, and the
+repeater's firing time left as a percentage, or OVERHEATED with the seconds until it is back, flashing red. Top left is how many players (or teams) are left, and
 in teams your team mates' names and health. Speed is not shown, and nothing is said about the edge: watch for
 it. There is a crosshair, a hit marker, damage numbers, and an arc
 pointing at whoever just hit you, faint and in their colour. Nothing rolls, shakes or dips the

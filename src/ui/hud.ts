@@ -70,6 +70,13 @@ export class Hud {
   private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
   private readonly heatFill: HTMLDivElement;
+  // What each gauge says beside its bar (a percentage, seconds to go, READY), and the gauge itself, to light up.
+  private readonly energyStatus: HTMLSpanElement;
+  private readonly burstStatus: HTMLSpanElement;
+  private readonly heatStatus: HTMLSpanElement;
+  private readonly energyBox: HTMLDivElement;
+  private readonly burstBox: HTMLDivElement;
+  private readonly heatBox: HTMLDivElement;
   private lastHeat = -1;
   /** Teams: your two team mates' health, top left, each a slim bar under their name. No figures. */
   private readonly mateNames: HTMLSpanElement[] = [];
@@ -164,20 +171,23 @@ export class Hud {
 
     // Along the bottom, in the middle: the booster's tank, the burst's recovery and the repeater's heat, a sign and a bar each.
     const gauges = el('div', 'gauges');
-    const gauge = (icon: string, fill: string): HTMLDivElement => {
-      const line = el('div', 'gauge');
+    const gauge = (icon: string, key: string, fill: string): [HTMLDivElement, HTMLSpanElement, HTMLDivElement] => {
+      const box = el('div', 'gauge');
+      const head = el('div', 'gauge-head');
       const sign = el('span', 'gauge-icon');
       sign.innerHTML = icon;
+      const status = el('span', 'gauge-status');
+      head.append(sign, el('span', 'gauge-key', key), status);
       const track = el('div', 'bar');
       const inner = el('div', `bar-fill ${fill}`);
       track.append(inner);
-      line.append(sign, track);
-      gauges.append(line);
-      return inner;
+      box.append(head, track);
+      gauges.append(box);
+      return [inner, status, box];
     };
-    this.energyFill = gauge(ICON_BOOST, 'energy-fill');
-    this.burstFill = gauge(ICON_BURST, 'burst-fill');
-    this.heatFill = gauge(ICON_PULSE, 'heat-fill');
+    [this.energyFill, this.energyStatus, this.energyBox] = gauge(ICON_BOOST, 'SPACE', 'energy-fill');
+    [this.burstFill, this.burstStatus, this.burstBox] = gauge(ICON_BURST, 'SHIFT', 'burst-fill');
+    [this.heatFill, this.heatStatus, this.heatBox] = gauge(ICON_PULSE, 'RMB', 'heat-fill');
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
@@ -394,24 +404,31 @@ export class Hud {
         this.mateFills[i].parentElement!.parentElement!.classList.toggle('gone', shown === -2);
       }
     }
-    const ready = Math.round(Math.min(1, 1 - (p.burstAt - world.time) / BURST_COOLDOWN) * 100);
+    // The burst: seconds until it is back, then READY, lit up.
+    const wait = Math.max(0, p.burstAt - world.time);
+    const ready = Math.round((1 - wait / BURST_COOLDOWN) * 200);
     if (ready !== this.lastBurst) {
       this.lastBurst = ready;
-      this.burstFill.style.transform = `scaleX(${ready / 100})`;
-      this.burstFill.classList.toggle('ready', ready >= 100);
+      this.burstFill.style.transform = `scaleX(${ready / 200})`;
+      this.burstBox.classList.toggle('ready', wait <= 0);
+      this.burstStatus.textContent = wait <= 0 ? 'READY' : `${Math.ceil(wait)}s`;
     }
-    // The repeater: what it has left before it overheats, and red while it is cooling off.
-    const heat = Math.round((1 - p.heat) * 100) + (p.overheated ? 1000 : 0);
+    // The repeater: how much firing it has left, as a percentage; when it has overheated, the seconds until it is back.
+    const heat = Math.round((1 - p.heat) * 200) + (p.overheated ? 1000 : 0);
     if (heat !== this.lastHeat) {
       this.lastHeat = heat;
       this.heatFill.style.transform = `scaleX(${1 - p.heat})`;
-      this.heatFill.classList.toggle('over', p.overheated);
+      this.heatBox.classList.toggle('over', p.overheated);
+      this.heatBox.classList.toggle('ready', p.heat <= 0);
+      this.heatStatus.textContent = p.overheated ? `OVERHEATED ${(p.heat * world.pulseCoolTime).toFixed(1)}s` : `${Math.round((1 - p.heat) * 100)}%`;
     }
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
       this.lastEnergy = energy;
       this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
-      this.energyFill.classList.toggle('low', energy < 15);
+      this.energyBox.classList.toggle('low', energy < 15);
+      this.energyBox.classList.toggle('ready', energy >= ENERGY_MAX);
+      this.energyStatus.textContent = `${energy}%`;
     }
     // --- double damage, while it lasts ---
     const boost = Math.ceil(Math.max(0, p.damageUntil - world.time));

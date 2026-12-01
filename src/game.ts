@@ -304,6 +304,7 @@ export class Game {
     // everybody shoots, whatever the deathmatch's practice setting says.
     world.botsShoot = (s.botsShoot || world.royale) && !this.attract;
     world.botAccuracy = t.botAim;
+    world.botHard = s.hardBots;
     world.botDamage = t.botDamage;
     world.healthRegen = t.healthRegen;
     world.healthGain = t.healthGain;

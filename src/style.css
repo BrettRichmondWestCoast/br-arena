@@ -195,7 +195,7 @@ body {
 .buff {
   position: absolute;
   left: 50%;
-  bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   padding: 4px 14px;
   font-size: 12px;
@@ -387,52 +387,100 @@ body {
   line-height: 1;
 }
 
-/* along the bottom, in the middle: booster, burst and repeater, a sign and a bar each */
+/* along the bottom, in the middle: booster, burst and repeater. Each is its key, what state it is in, and a bar. */
 .gauges {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   display: flex;
-  gap: 26px;
-  width: min(50%, 720px);
+  gap: 14px;
+  width: min(56%, 780px);
 }
 .gauge {
   flex: 1;
   display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 12px 10px;
+  background: rgba(10, 11, 16, 0.6);
+  border: 1px solid var(--panel-edge);
+  border-radius: 7px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.gauge-head {
+  display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .gauge-icon {
   width: 18px;
   height: 18px;
   color: #e3e7ee;
-  filter: drop-shadow(0 1px 2px #000);
 }
 .gauge-icon svg {
   width: 100%;
   height: 100%;
   display: block;
 }
+.gauge-key {
+  white-space: nowrap;
+  font: 600 10px var(--mono-font);
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.gauge-status {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
 .gauge .bar {
-  flex: 1;
-  height: 9px;
-  background: rgba(8, 9, 14, 0.55);
-  border: 1px solid var(--panel-edge);
-  border-radius: 5px;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
   overflow: hidden;
+}
+.energy-fill {
+  background: #54d8ff;
 }
 .burst-fill {
   background: #8a93a3;
 }
-.burst-fill.ready {
-  background: #fff;
-}
 .heat-fill {
   background: #ffb347;
 }
-.heat-fill.over {
+/* full, and there to be used */
+.gauge.ready {
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.gauge.ready .burst-fill {
+  background: #fff;
+}
+.gauge.ready .gauge-status {
+  color: #9dffa8;
+}
+/* nearly out, or locked out */
+.gauge.low .energy-fill,
+.gauge.over .heat-fill {
   background: #ff5647;
+}
+.gauge.low .gauge-status,
+.gauge.over .gauge-status {
+  color: #ff8d80;
+}
+.gauge.over {
+  border-color: rgba(255, 86, 71, 0.7);
+  animation: gauge-alarm 0.7s ease-in-out infinite;
+}
+@keyframes gauge-alarm {
+  50% {
+    box-shadow: 0 0 14px rgba(255, 86, 71, 0.6);
+  }
 }
 
 .fps {
@@ -745,6 +793,19 @@ body {
   font-size: 12.5px;
   line-height: 1.5;
   color: #c3cad6;
+}
+.skill-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.skill-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
 }
 .menu-note {
   display: none;

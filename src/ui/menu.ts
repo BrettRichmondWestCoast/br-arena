@@ -132,6 +132,31 @@ export class Menu {
     }
     this.refreshers.push(showMode);
 
+    // How good the bots are.
+    const skillRow = el('div', 'skill-row');
+    const skill = el('div', 'segmented');
+    const showSkill = (): void => {
+      for (const b of skill.children) b.classList.toggle('on', ((b as HTMLElement).dataset.value === 'hard') === this.settings.hardBots);
+    };
+    for (const [value, name, about] of [
+      ['regular', 'Regular', 'The bots as they have always been.'],
+      ['hard', 'Hard', 'The bots open fire sooner, shoot a lot more, and hit a lot more of it.'],
+    ]) {
+      const b = el('button', '', name);
+      b.type = 'button';
+      b.dataset.value = value;
+      b.title = about;
+      b.addEventListener('click', () => {
+        this.settings.hardBots = value === 'hard';
+        showSkill();
+        this.changed();
+      });
+      skill.append(b);
+    }
+    skillRow.append(el('span', 'skill-label', 'Bots'), skill);
+    this.refreshers.push(showSkill);
+    showSkill();
+
     this.note = el('div', 'menu-note');
 
     // --- everything else, on tabs that stay shut until asked for ---
@@ -169,10 +194,11 @@ export class Menu {
     const defaults = el('button', 'ghost', 'Default settings');
     defaults.addEventListener('click', () => {
       // Tuning has its own reset, and which game to play is not a setting in this sense.
-      const { tuning, antialias, mode } = this.settings;
+      const { tuning, antialias, mode, hardBots } = this.settings;
       Object.assign(this.settings, DEFAULT_SETTINGS);
       this.settings.tuning = tuning;
       this.settings.mode = mode;
+      this.settings.hardBots = hardBots;
       this.refresh();
       this.changed();
       if (this.settings.antialias !== antialias) this.cb.onRestart();
@@ -207,7 +233,7 @@ export class Menu {
       panel.classList.add('hidden');
     });
 
-    card.append(header, modeRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
+    card.append(header, modeRow, skillRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
     showMode();
     // Phones and tablets can load the arena but have nothing to play it with.
     if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {

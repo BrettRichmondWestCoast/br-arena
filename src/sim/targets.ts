@@ -108,6 +108,9 @@ export interface Target {
   nextShot: number;
   /** Shots left in the current pulse burst. */
   burst: number;
+  /** How hot its repeater is (0 to 1), and whether it has overheated and is cooling off: as for the player. */
+  heat: number;
+  overheated: boolean;
 }
 
 export const TARGET_RESPAWN_DELAY = 1.6;
@@ -212,6 +215,8 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
     sight: 0,
     nextShot: 0,
     burst: 0,
+    heat: 0,
+    overheated: false,
   };
   if (def.kind === 'floater') {
     const p = samplePath(def.path!);
@@ -313,6 +318,8 @@ export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv, 
       t.sees = false;
       t.sight = 0;
       t.burst = 0;
+      t.heat = 0;
+      t.overheated = false;
       t.nextLook = time;
       t.nextShot = time;
       t.input.boost = false;

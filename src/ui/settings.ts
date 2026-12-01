@@ -141,6 +141,8 @@ export interface Settings {
   showFps: boolean;
   /** The skier bots hunt you and fire at you. */
   botsShoot: boolean;
+  /** Hard bots: they shoot a lot more and hit a lot more. Off is the regular game. */
+  hardBots: boolean;
   crosshairStyle: CrosshairStyle;
   crosshairColor: string;
   crosshairSize: number;
@@ -161,6 +163,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   showFps: false,
   botsShoot: true,
+  hardBots: false,
   crosshairStyle: 'cross',
   crosshairColor: '#7dff8a',
   crosshairSize: 1,
