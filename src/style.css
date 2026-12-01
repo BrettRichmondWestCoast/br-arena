@@ -228,7 +228,7 @@ body {
   border-radius: 5px;
   overflow: hidden;
 }
-.meter:first-child .bar {
+.meter .bar {
   height: 13px;
 }
 .bar-fill {
@@ -273,10 +273,9 @@ body {
   color: var(--dim);
 }
 
-/* speed: a column up the right-hand side that fills from the bottom */
-.speed {
+/* columns up the sides that fill from the bottom: energy on the left, speed on the right */
+.column {
   position: absolute;
-  right: calc(22px + env(safe-area-inset-right, 0px));
   top: 30%;
   bottom: 30%;
   width: 7px;
@@ -285,10 +284,18 @@ body {
   border-radius: 4px;
   overflow: hidden;
 }
-.speed-fill {
+.column.energy {
+  left: calc(22px + env(safe-area-inset-left, 0px));
+}
+.column.speed {
+  right: calc(22px + env(safe-area-inset-right, 0px));
+}
+.column-fill {
   width: 100%;
   height: 100%;
   transform-origin: center bottom;
+}
+.speed-fill {
   transform: scaleY(0);
   background: #c9d2df;
 }

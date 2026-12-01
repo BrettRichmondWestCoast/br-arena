@@ -89,8 +89,8 @@ and nothing to zoom.
 
 | Weapon | Button | Speed | Damage | Refire | Full damage to | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Blast Orb | Left | 150 m/s | 100 direct, up to 100 splash | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
-| Pulse Repeater | Right | 200 m/s | 20 (+15 splash) | 0.1 s | 60 m | Dead straight; a rapid stream for tracking |
+| Blast Orb | Left | 150 m/s | 66 direct; splash from 66 at the centre to 26 at its edge | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
+| Pulse Repeater | Right | 200 m/s | 14 (+8 splash) | 0.1 s | 60 m | Dead straight; a rapid stream for tracking |
 
 Both carry half of your own velocity, so you do not outrun your shots but must allow for your own motion.
 
@@ -106,7 +106,7 @@ range (40% for the blast, 30% for the repeater), where it stays. Splash is scale
 
 Everyone, you and the bots alike, has 200 health.
 
-- It comes back by itself, all the time, but only at one point a second. A blast jump costs a quarter of your
+- It comes back by itself, all the time, but only at one point a second. A blast jump costs about thirty
   health and you will be a while getting it back.
 - Hurting another player raises your **maximum** health: by 5% of the damage you do, up to 100 over the usual
   200. Your health does not jump with it; it has to grow into the room at the usual trickle. The HUD shows the
@@ -188,8 +188,9 @@ list of who got whom; it warns you only when you are actually over the edge.
 
 ## The HUD
 
-Deliberately little. Health and energy are two stacked bars along the bottom, half the width of the screen,
-with their figures small at the right-hand end. Speed is a column up the right-hand side with no figure. There
+Deliberately little. Health is a bar along the bottom, half the width of the screen, with its figure small at
+the right-hand end. Booster energy is a column up the left-hand side and speed a column up the right, neither
+with a figure. There
 is a crosshair, a hit marker, damage numbers, and a red arc
 pointing at whoever just hit you. No weapon is drawn and there is nothing to pick.
 

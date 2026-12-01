@@ -9,9 +9,12 @@ export interface WeaponDef {
   speed: number;
   /** Damage on a direct hit. */
   damage: number;
-  /** Maximum splash damage, falling off linearly to zero at splashRadius. */
+  /** Maximum splash damage, falling off linearly to `splashMin` times that at splashRadius (and nothing beyond). */
   splashDamage: number;
   splashRadius: number;
+  splashMin: number;
+  /** How hard its damage shoves: a multiplier on the knockback each point of damage gives. */
+  knock: number;
   /**
    * Projectile radius when testing against targets. World collision always
    * uses a point so shots never snag on corners you are peeking around.
@@ -67,9 +70,12 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     name: 'Blast Orb',
     refire: 1.0,
     speed: 150,
-    damage: 100,
-    splashDamage: 100,
+    // (Two thirds of what it once hit for, with knockback to make up for it, so blast jumps go as far.)
+    damage: 66,
+    splashDamage: 66,
     splashRadius: 10,
+    splashMin: 0.4,
+    knock: 1.5,
     hitRadius: 0.3,
     lifetime: 8,
     inherit: 0.5,
@@ -84,9 +90,11 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     name: 'Pulse Repeater',
     refire: 0.1,
     speed: 200,
-    damage: 20,
-    splashDamage: 15,
+    damage: 14,
+    splashDamage: 8,
     splashRadius: 0.9,
+    splashMin: 0,
+    knock: 1,
     hitRadius: 0.25,
     lifetime: 3,
     inherit: 0.5,

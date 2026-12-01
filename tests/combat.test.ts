@@ -123,7 +123,7 @@ describe('weapons', () => {
   });
 
   it('kills a target with a direct hit, counts the accuracy, and the target comes back', () => {
-    const w = new World(testMap([{ kind: 'sentry', radius: 0.5, health: 20, pos: vec3(0, GLIDE_HOVER, -40), bob: 0 }]));
+    const w = new World(testMap([{ kind: 'sentry', radius: 0.5, health: WEAPONS[W_ORB].damage, pos: vec3(0, GLIDE_HOVER, -40), bob: 0 }]));
     const cmd = emptyCmd();
     cmd.pulse = true;
     run(w, cmd, 1);
@@ -137,7 +137,7 @@ describe('weapons', () => {
     expect(hit && hit.type === 'hit' && hit.killed).toBe(true);
     run(w, cmd, TICK_RATE * 3);
     expect(w.targets[0].alive).toBe(true);
-    expect(w.targets[0].health).toBe(20);
+    expect(w.targets[0].health).toBe(WEAPONS[W_ORB].damage);
   });
 
   it('splashes targets near a blast, less with distance, and not through a ridge', () => {

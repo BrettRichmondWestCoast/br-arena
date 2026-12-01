@@ -74,7 +74,6 @@ export class Hud {
   private readonly healthValue: HTMLSpanElement;
   private readonly healthFill: HTMLDivElement;
   private readonly speedFill: HTMLDivElement;
-  private readonly energyValue: HTMLSpanElement;
   private readonly energyFill: HTMLDivElement;
   private lastEnergy = -1;
   private readonly fps: HTMLDivElement;
@@ -126,27 +125,26 @@ export class Hud {
     // Above the bars: what you are carrying.
     this.buff = el('div', 'buff hidden');
 
-    // Along the bottom: health over energy, each a bar half the width of the
-    // screen with its figure, small, at the right-hand end.
+    // Along the bottom: health, a bar half the width of the screen with its figure, small, at the right-hand end.
     const vitals = el('div', 'vitals');
-    const meter = (fill: string, label: string): [HTMLDivElement, HTMLSpanElement] => {
-      const row = el('div', 'meter');
-      const bar = el('div', 'bar');
-      const inner = el('div', `bar-fill ${fill}`);
-      bar.append(inner);
-      const text = el('span', 'meter-text');
-      const value = el('span', 'meter-value');
-      text.append(value, el('span', 'meter-label', label));
-      row.append(bar, text);
-      vitals.append(row);
-      return [inner, value];
-    };
-    [this.healthFill, this.healthValue] = meter('health-fill', 'HEALTH');
-    [this.energyFill, this.energyValue] = meter('energy-fill', 'ENERGY');
+    const row = el('div', 'meter');
+    const bar = el('div', 'bar');
+    this.healthFill = el('div', 'bar-fill health-fill');
+    bar.append(this.healthFill);
+    const text = el('span', 'meter-text');
+    this.healthValue = el('span', 'meter-value');
+    text.append(this.healthValue, el('span', 'meter-label', 'HEALTH'));
+    row.append(bar, text);
+    vitals.append(row);
+
+    // Up the left-hand side: booster energy, as a column that empties from the top. No figure.
+    const energy = el('div', 'column energy');
+    this.energyFill = el('div', 'column-fill energy-fill');
+    energy.append(this.energyFill);
 
     // Up the right-hand side: speed, as a column that fills from the bottom. No figure.
-    const speed = el('div', 'speed');
-    this.speedFill = el('div', 'speed-fill');
+    const speed = el('div', 'column speed');
+    this.speedFill = el('div', 'column-fill speed-fill');
     speed.append(this.speedFill);
 
     this.fps = el('div', 'fps');
@@ -193,6 +191,7 @@ export class Hud {
       this.buff,
       this.death,
       vitals,
+      energy,
       speed,
       this.fps,
       this.royale,
@@ -365,8 +364,7 @@ export class Hud {
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
       this.lastEnergy = energy;
-      this.energyValue.textContent = String(energy);
-      this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
+      this.energyFill.style.transform = `scaleY(${p.energy / ENERGY_MAX})`;
       this.energyFill.classList.toggle('low', energy < 15);
     }
     // All of your speed, the way it has always counted here.

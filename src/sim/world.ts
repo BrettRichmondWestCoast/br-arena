@@ -795,7 +795,7 @@ export class World {
           damaged = this.damageTarget(hitTarget, def.damage * reach, pr.owner, def.id, hitPos, false, dir);
         } else {
           const points = def.damage * reach * this.botDamage;
-          this.knockPlayer(dir, points);
+          this.knockPlayer(dir, points * def.knock);
           this.damagePlayer(points, pr.owner, def.id, pr.from);
         }
         if (def.splashRadius > 0) damaged = this.splash(hitPos, def, reach, pr.owner, pr.from, hitTarget, hitPlayer) || damaged;
@@ -859,7 +859,7 @@ export class World {
     t.lastHitTime = this.time;
     t.lastHitBy = attacker;
     t.lastHitWeapon = weapon;
-    knockTarget(t, pushDir, dmg);
+    knockTarget(t, pushDir, dmg * this.weapons[weapon].knock);
     if (attacker === PLAYER) this.stats[weapon].damage += dmg;
     if (t.body) {
       // A player, as far as the rules about health go: being hurt wears away
@@ -894,7 +894,7 @@ export class World {
         const dist = Math.max(0, centre - t.radius);
         if (dist >= radius) continue;
         if (this.terrain.rayBlocked(origin.x, origin.y, origin.z, t.pos.x, t.pos.y, t.pos.z)) continue;
-        const points = def.splashDamage * reach * (1 - dist / radius);
+        const points = def.splashDamage * reach * (1 - (1 - def.splashMin) * (dist / radius));
         if (centre > 1e-6) vset(dir, dx / centre, dy / centre, dz / centre);
         else vset(dir, 0, 1, 0);
         if (this.damageTarget(t, points, attacker, def.id, t.pos, true, dir)) hitAny = true;
@@ -911,15 +911,15 @@ export class World {
     const centre = Math.hypot(cx, cy, cz);
     const dist = Math.max(0, centre - GLIDE_RADIUS);
     if (dist >= radius || this.terrain.rayBlocked(origin.x, origin.y, origin.z, o.x, o.y + GLIDE_HOVER, o.z)) return hitAny;
-    const points = def.splashDamage * reach * (1 - dist / radius);
+    const points = def.splashDamage * reach * (1 - (1 - def.splashMin) * (dist / radius));
     if (centre > 1e-6) vset(dir, cx / centre, cy / centre, cz / centre);
     else vset(dir, 0, 1, 0);
     if (attacker === PLAYER) {
       // Your own blast throws you at full strength and hurts at half.
-      this.knockPlayer(dir, points);
+      this.knockPlayer(dir, points * def.knock);
       this.damagePlayer(points * SELF_DAMAGE_SCALE, attacker, def.id, from);
     } else {
-      this.knockPlayer(dir, points * this.botDamage);
+      this.knockPlayer(dir, points * this.botDamage * def.knock);
       this.damagePlayer(points * this.botDamage, attacker, def.id, from);
     }
     return hitAny;
