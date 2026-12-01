@@ -377,8 +377,10 @@ export class Hud {
     // The burst: seconds until it is back, then READY, lit up.
     const wait = Math.max(0, p.burstAt - world.time);
     const ready = Math.round((1 - wait / BURST_COOLDOWN) * 200);
-    if (ready !== this.lastBurst) {
-      this.lastBurst = ready;
+    // (Whether it is back is part of what is shown: the last sliver of the wait rounds to the same fraction as none.)
+    const burstKey = ready + (wait <= 0 ? 1000 : 0);
+    if (burstKey !== this.lastBurst) {
+      this.lastBurst = burstKey;
       this.burstBox.style.setProperty('--done', `${(ready / 200) * 360}deg`);
       this.burstBox.classList.toggle('ready', wait <= 0);
       this.burstBox.classList.toggle('busy', wait > 0);
