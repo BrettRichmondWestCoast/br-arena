@@ -86,6 +86,9 @@ export class Game {
   private kickPitch = 0;
   private kickRoll = 0;
   private fovV: number;
+  /** 0 at normal field of view, 1 fully zoomed. */
+  private zoomAmount = 0;
+  private nextSpawn = 1;
   private footDist = 0;
   private padTimer = 0;
 
@@ -104,7 +107,7 @@ export class Game {
         this.menu.setNote('Stats reset.');
       },
       onRespawn: () => {
-        this.world.respawnPlayer();
+        this.world.respawnPlayer(this.nextSpawn++);
         this.drainEvents();
         this.menu.setNote('Moved to a spawn point.');
       },
@@ -124,7 +127,8 @@ export class Game {
         if (this.freeLook) this.pause();
         else this.input.releaseLock();
       } else if (action === 'respawn' && this.state === 'playing') {
-        this.world.respawnPlayer();
+        // Step through the spawn points in turn, so the key always takes you somewhere new.
+        this.world.respawnPlayer(this.nextSpawn++);
       }
     };
     window.addEventListener('blur', () => {
@@ -450,7 +454,7 @@ export class Game {
     this.sky.update(this.clock);
     this.targets.update(world, alpha, fxDt, cam);
     this.projectiles.update(alpha, fxDt);
-    this.viewmodel.update(fxDt, p, speed, input.yaw, input.pitch, this.settings.viewBob);
+    this.viewmodel.update(fxDt, p, speed, input.yaw, input.pitch, this.settings.viewBob, this.zoomAmount);
     this.effects.update(fxDt, cam.position);
     if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);
 
@@ -496,6 +500,8 @@ export class Game {
     this.fovV = dt > 0 ? this.fovV + (targetV - this.fovV) * (1 - Math.exp(-dt * 24)) : this.fovV;
     if (Math.abs(this.fovV - targetV) < 0.01) this.fovV = targetV;
     gfx.setVerticalFov(this.fovV);
+    const zoomV = quakeFovToVertical(this.settings.zoomFov);
+    this.zoomAmount = zoomV < baseV ? Math.min(1, Math.max(0, (baseV - this.fovV) / (baseV - zoomV))) : 0;
     // Keep the mouse feeling the same on screen while zoomed.
     input.lookScale = Math.tan((this.fovV * DEG) / 2) / Math.tan((baseV * DEG) / 2);
 

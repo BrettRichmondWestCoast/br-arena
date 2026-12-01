@@ -205,7 +205,8 @@ export class ViewModel {
     this.muzzleView.copy(gun.muzzle).applyMatrix4(gun.group.matrixWorld);
   }
 
-  update(dt: number, ps: PlayerState, speed: number, yaw: number, pitch: number, bob: boolean): void {
+  /** `zoom` is 0..1: how far the view is zoomed in, which tucks the gun out of the way. */
+  update(dt: number, ps: PlayerState, speed: number, yaw: number, pitch: number, bob: boolean, zoom: number): void {
     // Show whichever weapon the simulation says is in hand.
     if (ps.weapon !== this.current) {
       this.guns[this.current].group.visible = false;
@@ -253,8 +254,8 @@ export class ViewModel {
     const fall = THREE.MathUtils.clamp(ps.velocity.y * 0.0016, -0.03, 0.03);
 
     this.root.position.set(
-      REST.x + this.swayX + bobX,
-      REST.y + this.swayY + bobY + this.landDip - fall - lower * 0.26,
+      REST.x + this.swayX + bobX + zoom * 0.05,
+      REST.y + this.swayY + bobY + this.landDip - fall - lower * 0.26 - zoom * 0.11,
       REST.z + this.kick * gun.kickBack,
     );
     this.root.rotation.set(this.kick * gun.kickUp + lower * 0.5 - fall * 1.2, this.swayX * 0.9, -this.swayX * 0.6);

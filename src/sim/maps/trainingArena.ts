@@ -63,21 +63,34 @@ export function buildTrainingArena(): MapData {
   add(box(-34, g0, -20, -28, GALLERY_Y, 20, slabMats));
   add(box(28, g0, -20, 34, GALLERY_Y, 20, slabMats));
 
+  // Warm light strips along the gallery's inner edge.
+  add(box(-27.5, 3.62, 19.94, 27.5, 3.8, 20, 'light_warm', DECOR));
+  add(box(-27.5, 3.62, -20, 27.5, 3.8, -19.94, 'light_warm', DECOR));
+  add(box(-28, 3.62, -19.5, -27.94, 3.8, 19.5, 'light_warm', DECOR));
+  add(box(27.94, 3.62, -19.5, 28, 3.8, 19.5, 'light_warm', DECOR));
+
+  /** Thin metal bands around a pillar's foot and head (visual only, so they can't trip anyone). */
+  const collars = (x0: number, z0: number, x1: number, z1: number, top: number): void => {
+    const e = 0.06;
+    add(box(x0 - e, 0, z0 - e, x1 + e, 0.28, z1 + e, 'trim', DECOR));
+    add(box(x0 - e, top - 0.24, z0 - e, x1 + e, top, z1 + e, 'trim', DECOR));
+  };
+
   // Arcade pillars under the gallery's inner edge.
+  const pillar = (x0: number, z0: number): void => {
+    add(box(x0, 0, z0, x0 + 1, g0, z0 + 1, 'pillar'));
+    collars(x0, z0, x0 + 1, z0 + 1, g0);
+  };
   for (const x of [-20, -12, -4, 4, 12, 20]) {
-    add(box(x - 0.5, 0, 20, x + 0.5, g0, 21, 'pillar'));
-    add(box(x - 0.5, 0, -21, x + 0.5, g0, -20, 'pillar'));
+    pillar(x - 0.5, 20);
+    pillar(x - 0.5, -21);
   }
   for (const z of [-12, -4, 4, 12]) {
-    add(box(-29, 0, z - 0.5, -28, g0, z + 0.5, 'pillar'));
-    add(box(28, 0, z - 0.5, 29, g0, z + 0.5, 'pillar'));
+    pillar(-29, z - 0.5);
+    pillar(28, z - 0.5);
   }
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const x = sx < 0 ? -29 : 28;
-      const z = sz < 0 ? -21 : 20;
-      add(box(x, 0, z, x + 1, g0, z + 1, 'pillar'));
-    }
+  for (const x of [-29, 28]) {
+    for (const z of [-21, 20]) pillar(x, z);
   }
 
   // --- bridge across the yard (north-south, y = 4) ---------------------------

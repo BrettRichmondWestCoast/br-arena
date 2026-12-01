@@ -8,8 +8,9 @@
 // at runtime. Dynamic lights (rockets, explosions) are added in the shader.
 
 import * as THREE from 'three';
-import { type BrushFace, CollisionWorld, MASK_SHOT } from '../sim/collision';
+import { type BrushFace, CollisionWorld, MASK_SHOT, Trace } from '../sim/collision';
 import type { MapData } from '../sim/mapdef';
+import { vec3 } from '../sim/vec';
 import type { LoadedMaterial } from './textures';
 
 export const MAX_DLIGHTS = 8;
@@ -77,6 +78,12 @@ const SKY_RAYS = 16;
 const AO_DIST = 2.5;
 const FAR = 90;
 const SAMPLE_LIFT = 0.05;
+/** Fraction of sunlight a surface reflects in the bounce pass (pushed a little for looks). */
+const BOUNCE_ALBEDO = 0.6;
+
+const tr = new Trace();
+const rayFrom = vec3();
+const rayTo = vec3();
 
 /** Cosine-weighted hemisphere directions (z along the normal), fixed pattern. */
 const HEMI: number[] = (() => {
@@ -165,6 +172,8 @@ class Lighter {
 
     let sky = 0;
     let occluded = 0;
+    let bounce = 0;
+    const s = map.sunDir;
     for (let i = 0; i < SKY_RAYS; i++) {
       const lx = HEMI[i * 3];
       const ly = HEMI[i * 3 + 1];
@@ -172,27 +181,41 @@ class Lighter {
       const dx = tx * lx + bx * ly + nx * lz;
       const dy = ty * lx + by * ly + ny * lz;
       const dz = tz * lx + bz * ly + nz * lz;
-      const mx = px + dx * AO_DIST;
-      const my = py + dy * AO_DIST;
-      const mz = pz + dz * AO_DIST;
-      if (col.rayBlocked(px, py, pz, mx, my, mz, MASK_SHOT)) {
-        occluded++;
+      rayFrom.x = px;
+      rayFrom.y = py;
+      rayFrom.z = pz;
+      rayTo.x = px + dx * FAR;
+      rayTo.y = py + dy * FAR;
+      rayTo.z = pz + dz * FAR;
+      col.traceRay(tr, rayFrom, rayTo, MASK_SHOT);
+      if (tr.fraction === 1) {
+        // Reached open sky. Rays towards the horizon and below carry less light.
+        const w = dy * 1.5 + 0.35;
+        sky += 0.25 + 0.75 * (w < 0 ? 0 : w > 1 ? 1 : w);
         continue;
       }
-      if (col.rayBlocked(mx, my, mz, px + dx * FAR, py + dy * FAR, pz + dz * FAR, MASK_SHOT)) continue;
-      // Reached open sky. Rays towards the horizon and below carry less light.
-      const w = dy * 1.5 + 0.35;
-      sky += 0.25 + 0.75 * (w < 0 ? 0 : w > 1 ? 1 : w);
+      if (tr.fraction * FAR < AO_DIST) occluded++;
+      // One bounce of sunlight: if the surface this ray landed on is in the
+      // sun, it reflects some of that back at us. This is what stops shaded
+      // walls beside a sunlit floor from going black.
+      const hn = tr.normal;
+      const facing = hn.x * s.x + hn.y * s.y + hn.z * s.z;
+      if (facing > 0) {
+        const hx = tr.endpos.x + hn.x * 0.03;
+        const hy = tr.endpos.y + hn.y * 0.03;
+        const hz = tr.endpos.z + hn.z * 0.03;
+        if (!col.rayBlocked(hx, hy, hz, hx + s.x * FAR, hy + s.y * FAR, hz + s.z * FAR, MASK_SHOT)) bounce += facing;
+      }
     }
     sky /= SKY_RAYS;
+    bounce = (bounce / SKY_RAYS) * BOUNCE_ALBEDO;
     const ao = 1 - 0.7 * (occluded / SKY_RAYS);
 
-    let r = map.ambientColor[0] * ao + map.skyColor[0] * sky;
-    let g = map.ambientColor[1] * ao + map.skyColor[1] * sky;
-    let b = map.ambientColor[2] * ao + map.skyColor[2] * sky;
+    let r = map.ambientColor[0] * ao + map.skyColor[0] * sky + map.sunColor[0] * bounce;
+    let g = map.ambientColor[1] * ao + map.skyColor[1] * sky + map.sunColor[1] * bounce * 0.94;
+    let b = map.ambientColor[2] * ao + map.skyColor[2] * sky + map.sunColor[2] * bounce * 0.86;
 
     // Sun.
-    const s = map.sunDir;
     const ndl = nx * s.x + ny * s.y + nz * s.z;
     if (ndl > 0) {
       const rays = this.sunRays;
