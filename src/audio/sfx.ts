@@ -7,10 +7,10 @@ import type { Vec3 } from '../sim/vec';
 type Ctx = AudioContext;
 
 /** Sounds out in the world further off than this are not played at all. */
-const EARSHOT = 170;
+const EARSHOT = 320;
 /** How many sounds out in the world may be going at once; past that, only ones this close are let in. */
-const VOICES = 14;
-const VOICES_NEAR = 45;
+const VOICES = 18;
+const VOICES_NEAR = 70;
 const VOICES_HARD = 28;
 /** Roughly how long one of them lasts, for the count. */
 const VOICE_TIME = 0.35;
@@ -177,7 +177,7 @@ export class Sfx {
     const t = ctx.currentTime;
     // (No rushing air: the wind layer is left silent.)
     const h = Math.min(1, speed / 80);
-    a.hum.gain.setTargetAtTime(skiing && speed > 1 ? 0.012 + h * 0.045 : 0, t, 0.1);
+    a.hum.gain.setTargetAtTime(skiing && speed > 1 ? 0.02 + h * 0.075 : 0, t, 0.1);
     a.humTone.frequency.setTargetAtTime(58 + h * 46, t, 0.15);
     a.humOver.frequency.setTargetAtTime((58 + h * 46) * 2, t, 0.15);
     a.humFilter.frequency.setTargetAtTime(240 + h * 240, t, 0.15);
@@ -208,7 +208,7 @@ export class Sfx {
     p.distanceModel = 'inverse';
     p.refDistance = refDistance;
     p.rolloffFactor = 1;
-    p.maxDistance = 200;
+    p.maxDistance = 400;
     if (p.positionX) {
       p.positionX.value = at.x;
       p.positionY.value = at.y;
@@ -289,7 +289,7 @@ export class Sfx {
 
   /** A weapon firing: your own (no position), or someone else's out in the world. */
   fire(weapon: WeaponId, at?: Vec3): void {
-    const o = at ? this.out(at, 16) : this.out();
+    const o = at ? this.out(at, 30) : this.out();
     if (!o) return;
     const jitter = 1 + (Math.random() - 0.5) * 0.06;
     if (weapon === W_ROCKET) {
@@ -305,14 +305,14 @@ export class Sfx {
 
   impact(weapon: WeaponId, at: Vec3): void {
     if (weapon === W_ROCKET) {
-      const o = this.out(at, 9);
+      const o = this.out(at, 26);
       if (!o) return;
       this.burst(o, 'lowpass', 2400, 90, 1.1, 1.3, 0.6);
       this.tone(o, 'sine', 110, 30, 0.6, 1.2);
       this.burst(o, 'highpass', 2500, 900, 0.06, 0.5);
       this.burst(o, 'bandpass', 500, 120, 0.7, 0.5, 0.5, 0.05);
     } else if (weapon === W_ORB) {
-      const o = this.out(at, 4);
+      const o = this.out(at, 11);
       if (!o) return;
       this.burst(o, 'bandpass', 2200, 700, 0.09, 0.45, 1.5);
       this.tone(o, 'sine', 520, 140, 0.09, 0.3);
@@ -339,7 +339,7 @@ export class Sfx {
   }
 
   targetPop(at: Vec3): void {
-    const o = this.out(at, 8);
+    const o = this.out(at, 16);
     if (!o) return;
     this.burst(o, 'bandpass', 1800, 400, 0.22, 0.6, 0.8);
     this.tone(o, 'sine', 300, 70, 0.22, 0.5);
