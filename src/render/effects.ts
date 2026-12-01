@@ -30,15 +30,7 @@ interface TimedLight {
   maxLife: number;
 }
 
-interface Decal {
-  mesh: THREE.Mesh;
-  material: THREE.MeshBasicMaterial;
-  life: number;
-  fade: number;
-  opacity: number;
-}
-
-interface Ring {
+interface Shell {
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
   age: number;
@@ -63,9 +55,6 @@ interface GroundRing {
   width: number;
 }
 
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const UP: Vec3 = { x: 0, y: 1, z: 0 };
-const tmpV = new THREE.Vector3();
 const tmpC = new THREE.Color();
 const dirOut = { x: 0, y: 0, z: 0 };
 
@@ -106,30 +95,25 @@ export class Effects {
   readonly additive = new ParticleSystem(4000, true);
 
   private readonly lightUniforms: LightUniforms;
-  private readonly ringUniforms: RingUniforms | null;
+  private readonly ringUniforms: RingUniforms;
   private readonly maxLights: number;
   private readonly lights: TimedLight[] = [];
   /** Lights submitted for just this frame (projectile glows): x,y,z,r,g,b,radius. */
   private readonly frameLights: number[] = [];
-  private readonly glows: Decal[] = [];
-  private glowIdx = 0;
-  private readonly rings: Ring[] = [];
-  private readonly shells: Ring[] = [];
+  private readonly shells: Shell[] = [];
   private readonly groundRings: GroundRing[] = [];
   private readonly sortScratch: { score: number; x: number; y: number; z: number; r: number; g: number; b: number; radius: number }[] = [];
 
-  /**
-   * `rings` is given on terrain maps, where the ground shader draws rings and
-   * pools of light itself; without it they are drawn as flat meshes laid on
-   * whatever surface was hit.
-   */
-  constructor(scene: THREE.Scene, lights: LightUniforms, rings: RingUniforms | null, glowTex: THREE.Texture) {
-    this.lightUniforms = lights;
-    this.ringUniforms = rings;
-    this.maxLights = lights.dlPos.value.length;
+  /** `ground` is the terrain shader's uniforms: it draws the dynamic lights and the rings of light itself. */
+  constructor(scene: THREE.Scene, ground: LightUniforms & RingUniforms) {
+    this.lightUniforms = ground;
+    this.ringUniforms = ground;
+    this.maxLights = ground.dlPos.value.length;
     scene.add(this.additive.mesh);
 
-    const makeRing = (geo: THREE.BufferGeometry): Ring => {
+    // Blast shells are bubbles: nearly clear face-on, bright at the rim.
+    const shellGeo = new THREE.SphereGeometry(1, 40, 24);
+    for (let i = 0; i < 8; i++) {
       const material = new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -137,17 +121,7 @@ export class Effects {
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
       });
-      const mesh = new THREE.Mesh(geo, material);
-      mesh.visible = false;
-      mesh.renderOrder = 15;
-      scene.add(mesh);
-      return { mesh, material, age: 0, life: 1, r0: 0, r1: 1, opacity: 1, active: false };
-    };
-    // Blast shells are bubbles: nearly clear face-on, bright at the rim.
-    const shellGeo = new THREE.SphereGeometry(1, 40, 24);
-    for (let i = 0; i < 8; i++) {
-      const ring = makeRing(shellGeo);
-      ring.material.onBeforeCompile = (shader) => {
+      material.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying float vRim;')
           .replace(
@@ -158,29 +132,11 @@ export class Effects {
           .replace('#include <common>', '#include <common>\nvarying float vRim;')
           .replace('#include <opaque_fragment>', 'diffuseColor.a *= 0.12 + 0.88 * vRim * vRim * vRim;\n#include <opaque_fragment>');
       };
-      this.shells.push(ring);
-    }
-
-    if (!rings) {
-      const plane = new THREE.PlaneGeometry(1, 1);
-      for (let i = 0; i < 28; i++) {
-        const material = new THREE.MeshBasicMaterial({
-          map: glowTex,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -4,
-        });
-        const mesh = new THREE.Mesh(plane, material);
-        mesh.visible = false;
-        mesh.renderOrder = 6;
-        scene.add(mesh);
-        this.glows.push({ mesh, material, life: 0, fade: 1, opacity: 1 });
-      }
-      const ringGeo = new THREE.RingGeometry(0.8, 1, 48);
-      for (let i = 0; i < 16; i++) this.rings.push(makeRing(ringGeo));
+      const mesh = new THREE.Mesh(shellGeo, material);
+      mesh.visible = false;
+      mesh.renderOrder = 15;
+      scene.add(mesh);
+      this.shells.push({ mesh, material, age: 0, life: 1, r0: 0, r1: 1, opacity: 1, active: false });
     }
   }
 
@@ -268,23 +224,7 @@ export class Effects {
     }
   }
 
-  // --- glows, rings -------------------------------------------------------------
-
-  /** A pool of light left on a surface, fading out. Brush-world maps only. */
-  private glowMark(pos: Vec3, normal: Vec3, size: number, color: number, life: number): void {
-    if (this.glows.length === 0) return;
-    const d = this.glows[this.glowIdx];
-    this.glowIdx = (this.glowIdx + 1) % this.glows.length;
-    d.material.color.setHex(color);
-    d.mesh.position.set(pos.x + normal.x * 0.02, pos.y + normal.y * 0.02, pos.z + normal.z * 0.02);
-    d.mesh.quaternion.setFromUnitVectors(Z_AXIS, tmpV.set(normal.x, normal.y, normal.z));
-    d.mesh.scale.set(size, size, 1);
-    d.mesh.visible = true;
-    d.life = life;
-    d.fade = life;
-    d.opacity = 1;
-    d.material.opacity = 1;
-  }
+  // --- shells and rings ---------------------------------------------------------------
 
   /** An expanding translucent sphere: reads as the volume a blast covers. */
   private shell(pos: Vec3, r0: number, r1: number, life: number, color: number, opacity: number): void {
@@ -302,39 +242,23 @@ export class Effects {
     r.mesh.visible = true;
   }
 
-  /** A ring of light racing outwards across the ground from a point. */
-  private groundRing(pos: Vec3, normal: Vec3, r0: number, r1: number, life: number, color: number, strength: number): void {
-    if (this.ringUniforms) {
-      if (this.groundRings.length >= this.ringUniforms.ringPos.value.length) this.groundRings.shift();
-      tmpC.setHex(color);
-      this.groundRings.push({
-        x: pos.x,
-        y: pos.y,
-        z: pos.z,
-        r: tmpC.r * strength,
-        g: tmpC.g * strength,
-        b: tmpC.b * strength,
-        age: 0,
-        life,
-        r0,
-        r1,
-        width: Math.max(0.25, r1 * 0.1),
-      });
-      return;
-    }
-    const r = this.rings.find((q) => !q.active) ?? this.rings[0];
-    r.active = true;
-    r.age = 0;
-    r.life = life;
-    r.r0 = r0;
-    r.r1 = r1;
-    r.opacity = Math.min(1, strength);
-    r.material.color.setHex(color);
-    r.material.opacity = r.opacity;
-    r.mesh.position.set(pos.x + normal.x * 0.04, pos.y + normal.y * 0.04, pos.z + normal.z * 0.04);
-    r.mesh.quaternion.setFromUnitVectors(Z_AXIS, tmpV.set(normal.x, normal.y, normal.z));
-    r.mesh.scale.setScalar(r0);
-    r.mesh.visible = true;
+  /** A ring of light racing outwards across the ground from a point; the terrain shader draws it. */
+  private groundRing(pos: Vec3, r0: number, r1: number, life: number, color: number, strength: number): void {
+    if (this.groundRings.length >= this.ringUniforms.ringPos.value.length) this.groundRings.shift();
+    tmpC.setHex(color);
+    this.groundRings.push({
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      r: tmpC.r * strength,
+      g: tmpC.g * strength,
+      b: tmpC.b * strength,
+      age: 0,
+      life,
+      r0,
+      r1,
+      width: Math.max(0.25, r1 * 0.1),
+    });
   }
 
   // --- the effects themselves ----------------------------------------------------
@@ -396,10 +320,7 @@ export class Effects {
     }
 
     this.shell({ x: cx, y: cy, z: cz }, splashRadius * 0.25, splashRadius, 0.32, 0xffb060, 0.55);
-    if (onSurface) {
-      this.groundRing(pos, normal, 0.4, splashRadius, 0.36, 0xffb868, 0.9);
-      this.glowMark(pos, normal, 2.2 * scale, 0xff9a40, 1.1);
-    }
+    if (onSurface) this.groundRing(pos, 0.4, splashRadius, 0.36, 0xffb868, 0.9);
   }
 
   pulseImpact(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number): void {
@@ -424,10 +345,7 @@ export class Effects {
         drag: 4,
       });
     }
-    if (onSurface) {
-      this.groundRing(pos, normal, 0.12, Math.max(splashRadius, 0.7), 0.18, 0x58e8ff, 0.8);
-      this.glowMark(pos, normal, 0.8, 0x2fd0ff, 0.5);
-    }
+    if (onSurface) this.groundRing(pos, 0.12, Math.max(splashRadius, 0.7), 0.18, 0x58e8ff, 0.8);
   }
 
   lanceImpact(pos: Vec3, normal: Vec3, onSurface: boolean): void {
@@ -453,10 +371,7 @@ export class Effects {
         drag: 2,
       });
     }
-    if (onSurface) {
-      this.groundRing(pos, normal, 0.1, 1.4, 0.24, 0xff60f0, 0.9);
-      this.glowMark(pos, normal, 1.0, 0xff40e0, 1.4);
-    }
+    if (onSurface) this.groundRing(pos, 0.1, 1.4, 0.24, 0xff60f0, 0.9);
   }
 
   /** A target going out: a burst of its own light. */
@@ -491,28 +406,6 @@ export class Effects {
     this.shell(pos, radius * 2.8, radius, 0.32, color.getHex(), 0.6);
   }
 
-  padLaunch(pos: Vec3): void {
-    this.addLight(pos.x, pos.y + 0.6, pos.z, 0.3, 1.2, 1.5, 7, 0.4);
-    this.groundRing(pos, UP, 0.3, 2.2, 0.35, 0x5fe8ff, 0.8);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      this.additive.spawn({
-        x: pos.x + Math.cos(a) * 0.7,
-        y: pos.y + 0.1,
-        z: pos.z + Math.sin(a) * 0.7,
-        vx: Math.cos(a) * 1.5,
-        vy: rand(4, 9),
-        vz: Math.sin(a) * 1.5,
-        life: rand(0.3, 0.6),
-        size0: 0.22,
-        size1: 0.05,
-        color0: [0.45, 0.95, 1, 1],
-        color1: [0.1, 0.5, 1, 0],
-        drag: 1.5,
-      });
-    }
-  }
-
   /** The wake a blast orb leaves; called at even spacing along its path. */
   blastTrail(x: number, y: number, z: number): void {
     this.additive.spawn({
@@ -537,23 +430,6 @@ export class Effects {
       size1: 0.08,
       color0: [0.25, 0.85, 1, 0.5],
       color1: [0.05, 0.3, 1, 0],
-    });
-  }
-
-  /** Idle shimmer rising off a jump pad. */
-  padIdle(x: number, y: number, z: number): void {
-    const a = Math.random() * Math.PI * 2;
-    const r = Math.random() * 0.7;
-    this.additive.spawn({
-      x: x + Math.cos(a) * r,
-      y,
-      z: z + Math.sin(a) * r,
-      vy: rand(1.2, 2.6),
-      life: rand(0.5, 0.9),
-      size0: 0.12,
-      size1: 0.03,
-      color0: [0.35, 0.9, 1, 0.8],
-      color1: [0.1, 0.5, 1, 0],
     });
   }
 
@@ -605,54 +481,40 @@ export class Effects {
     for (const l of this.lights) if (l.life > 0) l.life -= dt;
     this.uploadLights(cameraPos);
 
-    for (const d of this.glows) {
-      if (!d.mesh.visible) continue;
-      d.life -= dt;
-      if (d.life <= 0) {
-        d.mesh.visible = false;
+    for (const r of this.shells) {
+      if (!r.active) continue;
+      r.age += dt;
+      const t = r.age / r.life;
+      if (t >= 1) {
+        r.active = false;
+        r.mesh.visible = false;
         continue;
       }
-      d.material.opacity = d.opacity * Math.min(1, d.life / d.fade);
+      // Fast out, slow in.
+      const e = 1 - (1 - t) * (1 - t) * (1 - t);
+      r.mesh.scale.setScalar(r.r0 + (r.r1 - r.r0) * e);
+      r.material.opacity = r.opacity * (1 - t) * (1 - t);
     }
 
-    for (const pool of [this.rings, this.shells]) {
-      for (const r of pool) {
-        if (!r.active) continue;
-        r.age += dt;
-        const t = r.age / r.life;
-        if (t >= 1) {
-          r.active = false;
-          r.mesh.visible = false;
-          continue;
-        }
-        // Fast out, slow in.
-        const e = 1 - (1 - t) * (1 - t) * (1 - t);
-        r.mesh.scale.setScalar(r.r0 + (r.r1 - r.r0) * e);
-        r.material.opacity = r.opacity * (1 - t) * (1 - t);
-      }
+    const pos = this.ringUniforms.ringPos.value;
+    const col = this.ringUniforms.ringCol.value;
+    const list = this.groundRings;
+    for (let i = list.length - 1; i >= 0; i--) {
+      list[i].age += dt;
+      if (list[i].age >= list[i].life) list.splice(i, 1);
     }
-
-    if (this.ringUniforms) {
-      const pos = this.ringUniforms.ringPos.value;
-      const col = this.ringUniforms.ringCol.value;
-      const list = this.groundRings;
-      for (let i = list.length - 1; i >= 0; i--) {
-        list[i].age += dt;
-        if (list[i].age >= list[i].life) list.splice(i, 1);
+    for (let i = 0; i < pos.length; i++) {
+      const g = list[i];
+      if (!g) {
+        pos[i].set(0, -1e4, 0, 0);
+        col[i].set(0, 0, 0, 1);
+        continue;
       }
-      for (let i = 0; i < pos.length; i++) {
-        const g = list[i];
-        if (!g) {
-          pos[i].set(0, -1e4, 0, 0);
-          col[i].set(0, 0, 0, 1);
-          continue;
-        }
-        const t = g.age / g.life;
-        const e = 1 - (1 - t) * (1 - t) * (1 - t);
-        const fade = (1 - t) * (1 - t);
-        pos[i].set(g.x, g.y, g.z, g.r0 + (g.r1 - g.r0) * e);
-        col[i].set(g.r * fade, g.g * fade, g.b * fade, g.width);
-      }
+      const t = g.age / g.life;
+      const e = 1 - (1 - t) * (1 - t) * (1 - t);
+      const fade = (1 - t) * (1 - t);
+      pos[i].set(g.x, g.y, g.z, g.r0 + (g.r1 - g.r0) * e);
+      col[i].set(g.r * fade, g.g * fade, g.b * fade, g.width);
     }
   }
 }

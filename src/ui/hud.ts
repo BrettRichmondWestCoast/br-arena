@@ -1,7 +1,7 @@
 // Heads-up display, built from DOM elements layered over the canvas.
 
 import * as THREE from 'three';
-import { ENERGY_MAX, PLAYER_MAX_HEALTH, U } from '../sim/constants';
+import { ENERGY_MAX, PLAYER_MAX_HEALTH } from '../sim/constants';
 import { WEAPON_COUNT, WS_READY, W_ORB, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
@@ -47,6 +47,8 @@ interface DamageNumber {
 }
 
 const DAMAGE_LIFE = 0.9;
+/** Speed at which the HUD's speed bar is full. */
+const SPEED_BAR_KMH = 360;
 const POP_TIME = 0.16;
 const tmp = new THREE.Vector3();
 
@@ -64,8 +66,6 @@ export class Hud {
   private readonly speedTop: HTMLSpanElement;
   private readonly energyValue: HTMLSpanElement;
   private readonly energyFill: HTMLDivElement;
-  /** Gliding shows energy and reads speed in km/h; arena movement reads in Quake units. */
-  private readonly glide: boolean;
   private lastEnergy = -1;
   private readonly weaponRows: HTMLDivElement[] = [];
   private readonly statCells: HTMLSpanElement[][] = [];
@@ -85,9 +85,8 @@ export class Hud {
   private fpsAccum = 0;
   private fpsFrames = 0;
 
-  constructor(parent: HTMLElement, settings: Settings, glide: boolean) {
+  constructor(parent: HTMLElement, settings: Settings) {
     this.settings = settings;
-    this.glide = glide;
     this.root = el('div', 'hud');
 
     this.crosshair = el('div', 'crosshair');
@@ -109,18 +108,15 @@ export class Hud {
     health.append(healthBar);
 
     const speed = el('div', 'vital');
-    speed.append(el('span', 'label', 'SPEED'));
+    speed.append(el('span', 'label', 'KM/H'));
     this.speedValue = el('span', 'value', '0');
     speed.append(this.speedValue);
     const speedBar = el('div', 'bar');
     this.speedFill = el('div', 'bar-fill speed-fill');
     speedBar.append(this.speedFill);
-    // In Quake units the bar carries a tick at run speed (320).
-    if (!glide) speedBar.append(el('div', 'bar-mark'));
     speed.append(speedBar);
     this.speedTop = el('span', 'sub', 'top 0');
     speed.append(this.speedTop);
-    speed.querySelector('.label')!.textContent = glide ? 'KM/H' : 'SPEED';
 
     const energy = el('div', 'vital');
     energy.append(el('span', 'label', 'ENERGY'));
@@ -131,8 +127,7 @@ export class Hud {
     energyBar.append(this.energyFill);
     energy.append(energyBar, el('span', 'sub', 'shift to boost'));
 
-    vitals.append(health, speed);
-    if (glide) vitals.append(energy);
+    vitals.append(health, speed, energy);
 
     // Bottom right: weapons.
     const weapons = el('div', 'weapons');
@@ -282,41 +277,25 @@ export class Hud {
       this.healthFill.style.transform = `scaleX(${hp / PLAYER_MAX_HEALTH})`;
       this.healthFill.classList.toggle('low', hp <= 35);
     }
-    if (this.glide) {
-      // Gliding: total speed in km/h, the way ski-and-boost games have always shown it.
-      const kmh = Math.round(Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z) * 3.6);
-      if (kmh !== this.lastSpeed) {
-        this.lastSpeed = kmh;
-        this.speedValue.textContent = String(kmh);
-        this.speedFill.style.transform = `scaleX(${Math.min(1, kmh / 300)})`;
-        this.speedFill.classList.toggle('fast', kmh > 100);
-      }
-      const top = Math.round(world.topSpeed * 3.6);
-      if (top !== this.lastTop) {
-        this.lastTop = top;
-        this.speedTop.textContent = `top ${top}`;
-      }
-      const energy = Math.round(p.energy);
-      if (energy !== this.lastEnergy) {
-        this.lastEnergy = energy;
-        this.energyValue.textContent = String(energy);
-        this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
-        this.energyFill.classList.toggle('low', energy < 15);
-      }
-    } else {
-      // Speed in Quake units per second: the numbers arena players know (320 = run speed).
-      const ups = Math.round(Math.hypot(p.velocity.x, p.velocity.z) / U);
-      if (ups !== this.lastSpeed) {
-        this.lastSpeed = ups;
-        this.speedValue.textContent = String(ups);
-        this.speedFill.style.transform = `scaleX(${Math.min(1, ups / 960)})`;
-        this.speedFill.classList.toggle('fast', ups > 330);
-      }
-      const top = Math.round(world.topSpeed / U);
-      if (top !== this.lastTop) {
-        this.lastTop = top;
-        this.speedTop.textContent = `top ${top}`;
-      }
+    // Total speed in km/h, the way ski-and-boost games have always shown it.
+    const kmh = Math.round(Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z) * 3.6);
+    if (kmh !== this.lastSpeed) {
+      this.lastSpeed = kmh;
+      this.speedValue.textContent = String(kmh);
+      this.speedFill.style.transform = `scaleX(${Math.min(1, kmh / SPEED_BAR_KMH)})`;
+      this.speedFill.classList.toggle('fast', kmh > 100);
+    }
+    const top = Math.round(world.topSpeed * 3.6);
+    if (top !== this.lastTop) {
+      this.lastTop = top;
+      this.speedTop.textContent = `top ${top}`;
+    }
+    const energy = Math.round(p.energy);
+    if (energy !== this.lastEnergy) {
+      this.lastEnergy = energy;
+      this.energyValue.textContent = String(energy);
+      this.energyFill.style.transform = `scaleX(${p.energy / ENERGY_MAX})`;
+      this.energyFill.classList.toggle('low', energy < 15);
     }
 
     // --- weapons ---

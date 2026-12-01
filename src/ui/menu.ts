@@ -2,13 +2,9 @@
 
 import { el } from './hud';
 import {
-  type ArenaId,
   type CrosshairStyle,
-  DEFAULT_DUNE_TUNING,
   DEFAULT_SETTINGS,
   DEFAULT_TUNING,
-  DUNE_TUNING_RANGE,
-  type DuneTuning,
   SETTING_RANGE,
   type Settings,
   TUNING_RANGE,
@@ -22,56 +18,30 @@ export interface MenuCallbacks {
   onChange(): void;
   onResetStats(): void;
   onRespawn(): void;
-  /** The player picked a different arena. */
-  onArena(id: ArenaId): void;
 }
 
-const ARENAS: { id: ArenaId; name: string; blurb: string }[] = [
-  { id: 'dunes', name: 'Dune Sea', blurb: 'A vast pit of rolling sand · ski and boost' },
-  { id: 'yard', name: 'Vertex Yard', blurb: 'A walled arena · run, jump and strafe' },
-];
-
-const WEAPON_CONTROLS: [string, string][] = [
+const CONTROLS: [string, string][] = [
+  ['W A S D', 'Steer'],
+  ['Mouse', 'Look'],
+  ['Space', 'Ski — hold to slide with no friction'],
+  ['Shift / E', 'Boost — burns energy to climb and fly'],
   ['Left click', 'Fire'],
-  ['Right click', 'Zoom'],
+  ['Right click / Z', 'Zoom'],
   ['1  2  3', 'Blast / Pulse / Lance'],
   ['Wheel / Q', 'Cycle / last weapon'],
   ['K', 'Respawn'],
   ['Esc', 'Menu'],
 ];
 
-const CONTROLS: Record<ArenaId, [string, string][]> = {
-  dunes: [
-    ['W A S D', 'Steer'],
-    ['Mouse', 'Look'],
-    ['Space', 'Ski — hold to slide with no friction'],
-    ['Shift', 'Boost — burns energy to climb and fly'],
-    ...WEAPON_CONTROLS,
-  ],
-  yard: [
-    ['W A S D', 'Move'],
-    ['Mouse', 'Look'],
-    ['Space', 'Jump — hold to keep hopping'],
-    ['Shift / C', 'Crouch'],
-    ...WEAPON_CONTROLS,
-  ],
-};
+const TIPS: string[] = [
+  'Hold Space going downhill and let the slope do the work. Let go and you brake.',
+  'Boost as you start up the next rise, not at the bottom: it keeps the speed you built instead of spending it on the climb.',
+  'Landing is where speed is won or lost. Come down on a slope that falls away in the direction you are travelling and you keep it all; land flat or into a rise and you lose what was aimed at the ground.',
+  'Shots carry half of your own velocity, so lead less when chasing and more when crossing. The blast orb also throws you: fire at your feet to jump.',
+  'The pillars of light mark the centre and the rim. The wall is a ramp: ski up it to turn round.',
+];
 
-const TIPS: Record<ArenaId, string[]> = {
-  dunes: [
-    'Hold Space going downhill and let the slope do the work. Let go and you brake.',
-    'Boost as you start up the next rise, not at the bottom: it keeps the speed you built instead of spending it on the climb.',
-    'Landing is where speed is won or lost. Come down on a slope that falls away in the direction you are travelling and you keep it all; land flat or into a rise and you lose what was aimed at the ground.',
-    'Shots carry half of your own velocity, so lead less when chasing and more when crossing. The blast orb also throws you: fire at your feet to jump.',
-    'The pillars of light mark the centre and the rim. The wall is a ramp: ski up it to turn round.',
-  ],
-  yard: [
-    'Strafe-jump: hold forward and a strafe key, keep jumping, and turn smoothly towards the strafe side. Watch the speed meter climb past 320.',
-    'Blast-jump: look at your feet, jump and fire. The yard floor to the gallery is one jump; the perches take practice.',
-    'Blast orbs are slow: aim at the ground where a target is going to be. The ring shows the splash radius.',
-    'The lance is a projectile too — at long range, lead moving targets by about half a body width.',
-  ],
-};
+const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';
 
 export class Menu {
   readonly root: HTMLDivElement;
@@ -85,31 +55,18 @@ export class Menu {
   private onTuningChange?: () => void;
   private ready = false;
   private paused = false;
-  private readonly arena: ArenaId;
 
-  constructor(parent: HTMLElement, settings: Settings, cb: MenuCallbacks, arena: ArenaId) {
+  constructor(parent: HTMLElement, settings: Settings, cb: MenuCallbacks) {
     this.settings = settings;
     this.cb = cb;
-    this.arena = arena;
     this.root = el('div', 'menu');
     const card = el('div', 'menu-card');
 
     const header = el('div', 'menu-header');
     const titles = el('div');
     titles.append(el('h1', '', 'BR ARENA'));
-    this.subtitle = el('div', 'menu-sub', ARENAS.find((a) => a.id === arena)!.blurb);
+    this.subtitle = el('div', 'menu-sub', SUBTITLE);
     titles.append(this.subtitle);
-    // Arena picker. Changing arena rebuilds the world, so it goes through the game.
-    const picker = el('div', 'tabs arena-picker');
-    for (const a of ARENAS) {
-      const b = el('button', a.id === arena ? 'on' : '', a.name);
-      b.type = 'button';
-      b.addEventListener('click', () => {
-        if (a.id !== this.arena) this.cb.onArena(a.id);
-      });
-      picker.append(b);
-    }
-    titles.append(picker);
     this.playButton = el('button', 'play', 'Loading…');
     this.playButton.disabled = true;
     this.playButton.addEventListener('click', () => {
@@ -125,13 +82,13 @@ export class Menu {
     const left = el('div', 'menu-col');
     left.append(el('h2', '', 'Controls'));
     const table = el('div', 'controls');
-    for (const [key, what] of CONTROLS[arena]) {
+    for (const [key, what] of CONTROLS) {
       table.append(el('span', 'key', key), el('span', '', what));
     }
     left.append(table);
     left.append(el('h2', '', 'Things to try'));
     const tips = el('ul', 'tips');
-    for (const t of TIPS[arena]) tips.append(el('li', '', t));
+    for (const t of TIPS) tips.append(el('li', '', t));
     left.append(tips);
 
     // --- right: settings and tuning, on two tabs ---
@@ -164,14 +121,6 @@ export class Menu {
       ['circle', 'Circle'],
     ]);
     this.color(form, 'Crosshair colour', 'crosshairColor');
-    if (arena === 'yard') {
-      // These only mean something for run-and-jump movement.
-      this.choice(form, 'Air movement', 'airControl', [
-        ['true', 'Air control'],
-        ['false', 'Classic'],
-      ]);
-      this.toggle(form, 'Auto-hop (hold jump)', 'autoHop');
-    }
     this.toggle(form, 'Weapon bob', 'viewBob');
     this.toggle(form, 'Invert mouse Y', 'invertY');
     this.toggle(form, 'Show FPS', 'showFps');
@@ -184,12 +133,10 @@ export class Menu {
     respawn.addEventListener('click', () => this.cb.onRespawn());
     const defaults = el('button', 'ghost', 'Default settings');
     defaults.addEventListener('click', () => {
-      // Tuning has its own reset, and this is not the place to change arena.
-      const { tuning, duneTuning, arena: current } = this.settings;
+      // Tuning has its own reset.
+      const { tuning } = this.settings;
       Object.assign(this.settings, DEFAULT_SETTINGS);
       this.settings.tuning = tuning;
-      this.settings.duneTuning = duneTuning;
-      this.settings.arena = current;
       this.refresh();
       this.changed();
     });
@@ -280,14 +227,11 @@ export class Menu {
   /** Live gameplay tuning: the numbers that decide how movement and weapons feel. */
   private buildTuning(): HTMLDivElement {
     const panel = el('div', 'tab-panel');
-    const dunes = this.arena === 'dunes';
     panel.append(
       el(
         'p',
         'tuning-intro',
-        dunes
-          ? 'Change how the Dune Sea plays, live. Speeds are in metres per second (10 m/s is 36 km/h), distances in metres.'
-          : 'Change how Vertex Yard plays, live. Speeds and distances are in Quake units (320 is the stock run speed; 32 units is about a metre).',
+        'Change how the game plays, live. Speeds are in metres per second (10 m/s is 36 km/h), distances in metres.',
       ),
     );
     const units = (v: number): string => `${Math.round(v)}`;
@@ -296,22 +240,17 @@ export class Menu {
     const times = (v: number): string => `×${v.toFixed(2)}`;
     const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
-    /** One titled group of sliders bound to a tuning object. */
-    const group = <T extends { [K in keyof T]: number }>(
-      title: string,
-      values: () => T,
-      ranges: Record<keyof T, readonly [number, number, number]>,
-      rows: [string, keyof T, (v: number) => string][],
-    ): void => {
+    /** One titled group of sliders. */
+    const group = (title: string, rows: [string, keyof Tuning, (v: number) => string][]): void => {
       panel.append(el('h3', '', title));
       const form = el('div', 'settings');
       for (const [label, key, format] of rows) {
-        const [min, max, step] = ranges[key];
+        const [min, max, step] = TUNING_RANGE[key];
         this.slider(
           form,
           label,
-          () => values()[key],
-          (v) => ((values() as Record<keyof T, number>)[key] = v),
+          () => this.settings.tuning[key],
+          (v) => (this.settings.tuning[key] = v),
           min,
           max,
           step,
@@ -321,57 +260,32 @@ export class Menu {
       panel.append(form);
     };
 
-    if (dunes) {
-      const t = (): DuneTuning => this.settings.duneTuning;
-      group('Movement', t, DUNE_TUNING_RANGE, [
-        ['Gravity', 'gravity', units],
-        ['Boost power', 'boostPower', units],
-        ['Boost time (full tank)', 'boostTime', secs],
-        ['Refill time', 'refillTime', secs],
-        ['Carving', 'carve', units],
-        ['Hover-walk speed', 'runSpeed', one],
-        ['Knockback', 'knockback', times],
-      ]);
-      group('Blast Orb', t, DUNE_TUNING_RANGE, [
-        ['Orb speed', 'blastSpeed', units],
-        ['Time between shots', 'blastRefire', secs],
-        ['Splash radius', 'blastSplash', one],
-      ]);
-      group('Pulse Repeater', t, DUNE_TUNING_RANGE, [
-        ['Orb speed', 'pulseSpeed', units],
-        ['Time between shots', 'pulseRefire', secs],
-      ]);
-      group('Light Lance', t, DUNE_TUNING_RANGE, [
-        ['Beam speed', 'lanceSpeed', units],
-        ['Time between shots', 'lanceRefire', secs],
-      ]);
-      group('Shots and targets', t, DUNE_TUNING_RANGE, [
-        ['Velocity carried by shots', 'inherit', percent],
-        ['Target speed', 'targetSpeed', times],
-      ]);
-    } else {
-      const t = (): Tuning => this.settings.tuning;
-      group('Movement', t, TUNING_RANGE, [
-        ['Run speed', 'runSpeed', units],
-        ['Jump speed', 'jumpSpeed', units],
-        ['Gravity', 'gravity', units],
-        ['Knockback', 'knockback', times],
-      ]);
-      group('Blast Orb', t, TUNING_RANGE, [
-        ['Orb speed', 'rocketSpeed', units],
-        ['Time between shots', 'rocketRefire', secs],
-        ['Splash radius', 'rocketSplash', units],
-      ]);
-      group('Pulse Repeater', t, TUNING_RANGE, [
-        ['Orb speed', 'orbSpeed', units],
-        ['Time between shots', 'orbRefire', secs],
-      ]);
-      group('Light Lance', t, TUNING_RANGE, [
-        ['Beam speed', 'laserSpeed', units],
-        ['Time between shots', 'laserRefire', secs],
-      ]);
-      group('Targets', t, TUNING_RANGE, [['Target speed', 'targetSpeed', times]]);
-    }
+    group('Movement', [
+      ['Gravity', 'gravity', units],
+      ['Boost power', 'boostPower', units],
+      ['Boost time (full tank)', 'boostTime', secs],
+      ['Refill time', 'refillTime', secs],
+      ['Carving', 'carve', units],
+      ['Hover-walk speed', 'runSpeed', one],
+      ['Knockback', 'knockback', times],
+    ]);
+    group('Blast Orb', [
+      ['Orb speed', 'blastSpeed', units],
+      ['Time between shots', 'blastRefire', secs],
+      ['Splash radius', 'blastSplash', one],
+    ]);
+    group('Pulse Repeater', [
+      ['Orb speed', 'pulseSpeed', units],
+      ['Time between shots', 'pulseRefire', secs],
+    ]);
+    group('Light Lance', [
+      ['Beam speed', 'lanceSpeed', units],
+      ['Time between shots', 'lanceRefire', secs],
+    ]);
+    group('Shots and targets', [
+      ['Velocity carried by shots', 'inherit', percent],
+      ['Target speed', 'targetSpeed', times],
+    ]);
 
     // The current values as text, so a set-up that feels right can be shared or made the default.
     const out = el('input', 'tuning-out');
@@ -380,7 +294,7 @@ export class Menu {
     out.id = 'tuning-values';
     out.setAttribute('aria-label', 'Current tuning values');
     const refreshOut = (): void => {
-      out.value = JSON.stringify(dunes ? { arena: 'dunes', ...this.settings.duneTuning } : { arena: 'yard', ...this.settings.tuning });
+      out.value = JSON.stringify(this.settings.tuning);
     };
     this.refreshers.push(refreshOut);
     this.onTuningChange = refreshOut;
@@ -405,8 +319,7 @@ export class Menu {
     });
     const resetTuning = el('button', 'ghost', 'Reset tuning');
     resetTuning.addEventListener('click', () => {
-      if (dunes) Object.assign(this.settings.duneTuning, DEFAULT_DUNE_TUNING);
-      else Object.assign(this.settings.tuning, DEFAULT_TUNING);
+      Object.assign(this.settings.tuning, DEFAULT_TUNING);
       this.refresh();
       this.changed();
     });
@@ -415,7 +328,7 @@ export class Menu {
     return panel;
   }
 
-  private toggle(form: HTMLElement, label: string, key: 'autoHop' | 'viewBob' | 'invertY' | 'showFps'): void {
+  private toggle(form: HTMLElement, label: string, key: 'viewBob' | 'invertY' | 'showFps'): void {
     const control = this.row(form, label);
     const input = el('input');
     input.type = 'checkbox';
@@ -431,12 +344,7 @@ export class Menu {
     refresh();
   }
 
-  private choice(
-    form: HTMLElement,
-    label: string,
-    key: 'crosshairStyle' | 'airControl',
-    options: [string, string][],
-  ): void {
+  private choice(form: HTMLElement, label: string, key: 'crosshairStyle', options: [CrosshairStyle, string][]): void {
     const control = this.row(form, label);
     const group = el('div', 'segmented');
     const buttons: HTMLButtonElement[] = [];
@@ -450,8 +358,7 @@ export class Menu {
       b.dataset.value = value;
       b.addEventListener('click', (e) => {
         e.preventDefault();
-        if (key === 'airControl') this.settings.airControl = value === 'true';
-        else this.settings.crosshairStyle = value as CrosshairStyle;
+        this.settings[key] = value;
         refresh();
         this.changed();
       });

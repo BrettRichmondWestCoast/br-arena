@@ -166,10 +166,24 @@ export class Heightfield {
   }
 
   /**
-   * Sweep a point (or a sphere of the given radius, approximately) along a
-   * segment. Writes the result into `tr` only if it hits before tr.fraction.
+   * Sweep a point (or, approximately, a sphere of the given radius) along a
+   * segment and report where it first meets the ground.
    */
-  traceRay(tr: Trace, start: Vec3, end: Vec3, radius = 0): void {
+  traceRay(tr: Trace, start: Vec3, end: Vec3, radius = 0): Trace {
+    const f = this.firstContact(tr, start, end, radius);
+    tr.fraction = f;
+    tr.endpos.x = start.x + (end.x - start.x) * f;
+    tr.endpos.y = start.y + (end.y - start.y) * f;
+    tr.endpos.z = start.z + (end.z - start.z) * f;
+    return tr;
+  }
+
+  /** Fraction of the segment travelled before touching the ground (1 for a clear run). Fills in the normal. */
+  private firstContact(tr: Trace, start: Vec3, end: Vec3, radius: number): number {
+    tr.startSolid = false;
+    tr.normal.x = 0;
+    tr.normal.y = 0;
+    tr.normal.z = 0;
     const sx = start.x;
     const sy = start.y - radius;
     const sz = start.z;
@@ -177,35 +191,27 @@ export class Heightfield {
     const ey = end.y - radius;
     const ez = end.z;
     // Entirely above the highest point of the terrain: cannot hit.
-    if (sy > this.maxY && ey > this.maxY) return;
+    if (sy > this.maxY && ey > this.maxY) return 1;
 
     const dx = ex - sx;
     const dy = ey - sy;
     const dz = ez - sz;
-    let prevT = 0;
     const d0 = sy - this.height(sx, sz);
     if (d0 <= 0) {
       // Started at or under the surface.
-      if (tr.fraction > 0) {
-        this.sample(sx, sz, scratch);
-        tr.fraction = 0;
-        tr.startSolid = d0 < -0.01;
-        tr.normal.x = scratch.nx;
-        tr.normal.y = scratch.ny;
-        tr.normal.z = scratch.nz;
-        tr.brush = null;
-        tr.mat = 'terrain';
-      }
-      return;
+      this.sample(sx, sz, scratch);
+      tr.startSolid = d0 < -0.01;
+      tr.normal.x = scratch.nx;
+      tr.normal.y = scratch.ny;
+      tr.normal.z = scratch.nz;
+      return 0;
     }
-    const horizontal = Math.hypot(dx, dz);
     // Step no further than half a cell across the ground so no hill is skipped.
-    const steps = Math.max(1, Math.ceil(horizontal / (this.cellSize * 0.5)));
-    const limit = tr.fraction;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (this.cellSize * 0.5)));
+    let prevT = 0;
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
-      const d = sy + dy * t - this.height(sx + dx * t, sz + dz * t);
-      if (d <= 0) {
+      if (sy + dy * t - this.height(sx + dx * t, sz + dz * t) <= 0) {
         // Crossed the surface between prevT and t: bisect for the crossing.
         let lo = prevT;
         let hi = t;
@@ -214,20 +220,15 @@ export class Heightfield {
           if (sy + dy * mid - this.height(sx + dx * mid, sz + dz * mid) > 0) lo = mid;
           else hi = mid;
         }
-        if (lo < limit) {
-          this.sample(sx + dx * lo, sz + dz * lo, scratch);
-          tr.fraction = lo;
-          tr.normal.x = scratch.nx;
-          tr.normal.y = scratch.ny;
-          tr.normal.z = scratch.nz;
-          tr.brush = null;
-          tr.mat = 'terrain';
-        }
-        return;
+        this.sample(sx + dx * lo, sz + dz * lo, scratch);
+        tr.normal.x = scratch.nx;
+        tr.normal.y = scratch.ny;
+        tr.normal.z = scratch.nz;
+        return lo;
       }
       prevT = t;
-      if (t >= limit) return;
     }
+    return 1;
   }
 
   /** Does the segment pass under the surface anywhere? */

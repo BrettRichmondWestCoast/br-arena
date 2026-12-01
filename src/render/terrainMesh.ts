@@ -316,7 +316,7 @@ export async function buildTerrainMesh(
   onProgress?: (f: number) => void,
 ): Promise<TerrainMesh> {
   const t0 = performance.now();
-  const t = map.terrain!;
+  const t = map.terrain;
   if (t.cells % CHUNK !== 0) throw new Error('terrain size must be a multiple of the chunk size');
   const { normals, tints } = await bake(t, map, onProgress);
 
@@ -390,7 +390,7 @@ void main() {
   // pillar reads as a soft column of light rather than a solid tube.
   float facing = max(dot(normalize(vNormal.xz), normalize(vView.xz + vec2(1e-5))), 0.0);
   // Bright where it meets the sand, thinning out with height.
-  float lift = 1.0 - vUp;
+  float lift = max(1.0 - vUp, 0.0);
   float height = lift * sqrt(lift) * (0.55 + 0.45 * exp(-vUp * 25.0));
   // From far away it is a beacon; standing next to it, it must not white out the view.
   float near = mix(0.22, 1.0, smoothstep(40.0, 320.0, length(vView.xz)));
@@ -402,7 +402,7 @@ void main() {
 export function buildBeacons(map: MapData): THREE.Group {
   const group = new THREE.Group();
   group.name = 'beacons';
-  if (map.beacons.length === 0 || !map.terrain) return group;
+  if (map.beacons.length === 0) return group;
 
   const parts: THREE.BufferGeometry[] = [];
   const m = new THREE.Matrix4();

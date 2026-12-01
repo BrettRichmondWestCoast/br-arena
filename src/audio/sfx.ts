@@ -14,7 +14,6 @@ export class Sfx {
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private volume = 0.7;
-  private stepFlip = false;
   /** Continuous layers for gliding: rushing air, ski hiss, booster. */
   private ambience: {
     wind: GainNode;
@@ -316,13 +315,6 @@ export class Sfx {
 
   // --- movement ----------------------------------------------------------------------
 
-  jump(): void {
-    const o = this.out();
-    if (!o) return;
-    this.tone(o, 'sine', 150, 250, 0.09, 0.22, 0, 0.01);
-    this.burst(o, 'lowpass', 500, 250, 0.07, 0.2);
-  }
-
   land(speed: number): void {
     const o = this.out();
     if (!o) return;
@@ -330,23 +322,6 @@ export class Sfx {
     if (v < 0.12) return;
     this.tone(o, 'sine', 120, 46, 0.11, 0.25 + 0.5 * v);
     this.burst(o, 'lowpass', 700, 180, 0.09, 0.12 + 0.3 * v);
-  }
-
-  footstep(): void {
-    const o = this.out();
-    if (!o) return;
-    this.stepFlip = !this.stepFlip;
-    const f = this.stepFlip ? 900 : 700;
-    this.burst(o, 'bandpass', f, f * 0.6, 0.05, 0.2, 1.2);
-    this.tone(o, 'sine', 95, 60, 0.05, 0.14);
-  }
-
-  jumpPad(): void {
-    const o = this.out();
-    if (!o) return;
-    this.tone(o, 'sine', 180, 900, 0.32, 0.4, 0, 0.02);
-    this.tone(o, 'triangle', 270, 1350, 0.3, 0.14, 0, 0.02);
-    this.burst(o, 'bandpass', 500, 3000, 0.36, 0.3, 0.9, 0, 0.05);
   }
 
   respawn(): void {

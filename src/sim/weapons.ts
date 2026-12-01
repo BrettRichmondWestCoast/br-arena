@@ -1,4 +1,3 @@
-import { U } from './constants';
 import { W_LASER, W_ORB, W_ROCKET, type WeaponId } from './types';
 
 export interface WeaponDef {
@@ -33,6 +32,9 @@ export interface WeaponDef {
 /**
  * Stock weapon definitions. Each World takes its own copy (so they can be
  * re-tuned per match); use `world.weapons` for anything gameplay-related.
+ *
+ * Everything here happens fast and far apart, so shots are quick, and the
+ * orbs carry half of the shooter's own velocity.
  */
 export const WEAPONS: readonly Readonly<WeaponDef>[] = [
   {
@@ -40,14 +42,14 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     // ground where targets are going to be.
     id: W_ROCKET,
     name: 'Blast Orb',
-    refire: 0.8,
-    speed: 1000 * U,
+    refire: 1.0,
+    speed: 75,
     damage: 100,
     splashDamage: 100,
-    splashRadius: 120 * U,
-    hitRadius: 0.1,
-    lifetime: 10,
-    inherit: 0,
+    splashRadius: 6.5,
+    hitRadius: 0.3,
+    lifetime: 8,
+    inherit: 0.5,
     color: 0xff7a2a,
   },
   {
@@ -55,26 +57,26 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     id: W_ORB,
     name: 'Pulse Repeater',
     refire: 0.1,
-    speed: 2400 * U,
+    speed: 150,
     damage: 20,
     splashDamage: 15,
-    splashRadius: 20 * U,
-    hitRadius: 0.15,
-    lifetime: 4,
-    inherit: 0,
+    splashRadius: 0.9,
+    hitRadius: 0.25,
+    lifetime: 3,
+    inherit: 0.5,
     color: 0x3fe8ff,
   },
   {
-    // Near-instant beam with a long cooldown: the precision weapon.
+    // Near-instant bolt with a long cooldown: the precision weapon.
     id: W_LASER,
     name: 'Light Lance',
     refire: 1.5,
-    speed: 9000 * U,
+    speed: 900,
     damage: 100,
     splashDamage: 0,
     splashRadius: 0,
-    hitRadius: 0.05,
-    lifetime: 2,
+    hitRadius: 0.15,
+    lifetime: 1.6,
     inherit: 0,
     color: 0xff3df2,
   },

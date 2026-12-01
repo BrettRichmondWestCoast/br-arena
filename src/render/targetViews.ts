@@ -7,16 +7,13 @@
 // instanced mesh, so thirty orbs cost two draw calls, not a hundred.
 
 import * as THREE from 'three';
-import { MASK_SHOT, Trace } from '../sim/collision';
 import type { Target } from '../sim/targets';
-import { vec3 } from '../sim/vec';
+import type { SurfaceSample } from '../sim/terrain';
 import type { World } from '../sim/world';
 import type { ParticleSystem } from './particles';
 
 const KIND_COLORS: Record<string, number> = {
-  strafer: 0xff5a48,
   floater: 0xffc234,
-  hopper: 0x62e268,
   sentry: 0x4fa8ff,
   heavy: 0xb980ff,
   skier: 0xff3d78,
@@ -35,9 +32,7 @@ interface TView {
   phase: number;
 }
 
-const tr = new Trace();
-const from = vec3();
-const to = vec3();
+const surf: SurfaceSample = { y: 0, nx: 0, ny: 1, nz: 0 };
 const right = new THREE.Vector3();
 const camPos = new THREE.Vector3();
 const normal = new THREE.Vector3();
@@ -56,10 +51,10 @@ export class TargetViews {
   private readonly views: TView[] = [];
   private readonly glows: ParticleSystem;
   private readonly pools: THREE.InstancedMesh;
-  /** Distance over which haze dims far-off orbs; Infinity where the air is clear. */
+  /** Distance over which haze dims far-off orbs. */
   private readonly hazeDistance: number;
 
-  constructor(scene: THREE.Scene, world: World, glowTex: THREE.Texture, glows: ParticleSystem, hazeDistance = Infinity) {
+  constructor(scene: THREE.Scene, world: World, glowTex: THREE.Texture, glows: ParticleSystem, hazeDistance: number) {
     this.glows = glows;
     this.hazeDistance = hazeDistance;
 
@@ -149,7 +144,7 @@ export class TargetViews {
 
       const dist = Math.hypot(x - camPos.x, y - camPos.y, z - camPos.z);
       // Far-off orbs dim into the haze but never shrink to nothing: they are what you navigate by.
-      const haze = Number.isFinite(this.hazeDistance) ? Math.exp(-Math.pow(dist / this.hazeDistance, 1.5)) : 1;
+      const haze = Math.exp(-Math.pow(dist / this.hazeDistance, 1.5));
       const R = t.radius * s;
       // Aura, halo, then a near-white core that flares on a hit.
       glows.sprite(x, y, z, Math.max(R * 9, dist * 0.024) * breathe, v.r, v.g, v.b, (0.26 + f * 0.3) * haze);
@@ -173,22 +168,16 @@ export class TargetViews {
         (v.barFill.material as THREE.SpriteMaterial).color.setHSL(0.33 * frac, 0.9, 0.55);
       }
 
-      // Pool of light on whatever is underneath.
-      from.x = x;
-      from.y = y;
-      from.z = z;
-      to.x = x;
-      to.y = y - 60;
-      to.z = z;
-      world.col.traceRay(tr, from, to, MASK_SHOT);
-      if (tr.fraction < 1 && tr.normal.y > 0.3) {
-        const height = y - tr.endpos.y - t.radius;
+      // Pool of light on the sand underneath.
+      world.terrain.sample(x, z, surf);
+      const height = y - surf.y - t.radius;
+      if (height < 26 && surf.ny > 0.3) {
         const k = Math.max(0, 1 - height / 26);
         const strength = (0.5 * k * k + f * 0.25) * haze;
         if (strength > 0.01) {
-          position.set(tr.endpos.x + tr.normal.x * 0.12, tr.endpos.y + tr.normal.y * 0.12, tr.endpos.z + tr.normal.z * 0.12);
-          quat.setFromUnitVectors(Z_AXIS, normal.set(tr.normal.x, tr.normal.y, tr.normal.z));
-          const size = t.radius * (5 + height * 0.45) * s;
+          position.set(x + surf.nx * 0.12, surf.y + surf.ny * 0.12, z + surf.nz * 0.12);
+          quat.setFromUnitVectors(Z_AXIS, normal.set(surf.nx, surf.ny, surf.nz));
+          const size = t.radius * (5 + Math.max(0, height) * 0.45) * s;
           scale.set(size, size, 1);
           this.pools.setMatrixAt(pools, matrix.compose(position, quat, scale));
           // Additive, so dimming the colour is the same as lowering opacity.

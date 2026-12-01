@@ -14,11 +14,7 @@
 // the surface; if not it is airborne. Leaving the ground over a crest and
 // sticking through a dip both fall out of that single test.
 
-import {
-  ENERGY_MAX,
-  type GlideTuning,
-  MIN_WALK_NORMAL,
-} from './constants';
+import { ENERGY_MAX, type GlideTuning, MIN_WALK_NORMAL } from './constants';
 import type { Heightfield, SurfaceSample } from './terrain';
 import type { GameEvent } from './types';
 import type { Vec3 } from './vec';
@@ -35,6 +31,12 @@ export interface GlideBody {
   boosting: boolean;
   skiing: boolean;
   outOfBounds: boolean;
+  /**
+   * Set by anything outside this module that changes the velocity (an
+   * explosion, say). The next tick then treats what the ground takes out of
+   * it as an impact rather than as the surface turning a slide.
+   */
+  jolted: boolean;
 }
 
 export interface GlideInput {
@@ -42,9 +44,9 @@ export interface GlideInput {
   right: number;
   yaw: number;
   /** Ski key held. */
-  jump: boolean;
+  ski: boolean;
   /** Booster key held. */
-  duck: boolean;
+  boost: boolean;
 }
 
 export interface GlideEnv {
@@ -52,6 +54,8 @@ export interface GlideEnv {
   tuning: GlideTuning;
   /** The play area is a disc of this radius about the origin, with a soft wall. */
   playRadius: number;
+  /** Boosters fade out over the last stretch below this height. */
+  ceiling: number;
   /** Receives 'land' events. Omit for bodies nobody needs to hear about. */
   emit?: (e: GameEvent) => void;
 }
@@ -63,6 +67,12 @@ const BOUNDS_SPRING = 1.4;
 const BOUNDS_MAX_PUSH = 70;
 /** Fraction of outward speed removed per second while out of bounds. */
 const BOUNDS_DAMPING = 2.5;
+/** Nothing gets further than this past the edge, whatever it does. */
+const BOUNDS_HARD_MARGIN = 60;
+/** Booster lift fades to nothing over this many metres below the ceiling. */
+const CEILING_FADE = 80;
+/** How far momentum can carry a body above the ceiling. */
+const CEILING_MARGIN = 100;
 /**
  * In continuous contact the surface turns the velocity without taking speed.
  * Past this ratio of into-surface to along-surface speed in a single tick the
@@ -99,6 +109,17 @@ export function placeOnTerrain(b: GlideBody, terrain: Heightfield, x: number, z:
   b.boosting = false;
   b.skiing = false;
   b.outOfBounds = false;
+  b.jolted = false;
+}
+
+/** Scale the horizontal part of a velocity back to `limit` if it has grown past it. */
+function capHorizontal(v: Vec3, limit: number): void {
+  const h = Math.hypot(v.x, v.z);
+  if (h > limit && h > 1e-9) {
+    const k = limit / h;
+    v.x *= k;
+    v.z *= k;
+  }
 }
 
 /** Advance one body by one tick. */
@@ -122,13 +143,37 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
     wish = 0;
   }
 
+  // Past the edge of the play area nothing you do can take you further out:
+  // only the part of your steering that points along the edge or back in counts.
+  const r = Math.hypot(o.x, o.z);
+  b.outOfBounds = r > env.playRadius;
+  let ux = 0;
+  let uz = 0;
+  if (b.outOfBounds) {
+    ux = o.x / r;
+    uz = o.z / r;
+    const out = wx * ux + wz * uz;
+    if (out > 0 && wish > 0) {
+      wx -= ux * out;
+      wz -= uz * out;
+      const l = Math.hypot(wx, wz);
+      if (l > 1e-6) {
+        wish *= l;
+        wx /= l;
+        wz /= l;
+      } else {
+        wish = 0;
+      }
+    }
+  }
+
   // --- booster and its energy tank ---
-  const boosting = cmd.duck && b.energy > (b.boosting ? 0 : T.boostMinEnergy);
+  const boosting = cmd.boost && b.energy > (b.boosting ? 0 : T.boostMinEnergy);
   if (boosting) {
     b.energy -= T.boostDrain * dt;
     if (b.energy < 0) b.energy = 0;
     b.energyDelay = T.energyRegenDelay;
-  } else if (cmd.duck) {
+  } else if (cmd.boost) {
     // Key held on an empty tank: nothing comes back until you let go, so the
     // booster can't sputter on and off as it refills.
   } else if (b.energyDelay > 0) {
@@ -141,7 +186,11 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
 
   // --- forces that act through the ground: friction, walking, ski steering ---
   const wasGround = b.onGround;
+  const jolted = b.jolted;
+  b.jolted = false;
   b.skiing = false;
+  /** Hover-walking on ground you can stand on: the hover holds you against the slope. */
+  let holding = false;
   if (wasGround) {
     const n = b.groundNormal;
     // Steering direction laid onto the slope.
@@ -158,20 +207,20 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
       ty /= tl;
       tz /= tl;
     }
-    if (cmd.jump) {
+    if (cmd.ski) {
       // Skiing: no friction at all.
       b.skiing = true;
       if (wish > 0) {
         const sp = Math.hypot(v.x, v.y, v.z);
         if (sp > 0.5) {
-          const ux = v.x / sp;
-          const uy = v.y / sp;
-          const uz = v.z / sp;
+          const vx = v.x / sp;
+          const vy = v.y / sp;
+          const vz = v.z / sp;
           // How much of the steering direction lies along our travel, and across it.
-          const along = tx * ux + ty * uy + tz * uz;
-          const lx = tx - ux * along;
-          const ly = ty - uy * along;
-          const lz = tz - uz * along;
+          const along = tx * vx + ty * vy + tz * vz;
+          const lx = tx - vx * along;
+          const ly = ty - vy * along;
+          const lz = tz - vz * along;
           const across = Math.hypot(lx, ly, lz);
           if (across > 1e-4) {
             // Carve: swing the velocity towards where we are steering without
@@ -207,6 +256,7 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
       }
     } else if (n.y >= MIN_WALK_NORMAL) {
       // Hover-walking: friction, which is also what stops you when you let go of ski.
+      holding = true;
       const speed = Math.hypot(v.x, v.y, v.z);
       if (speed > 0) {
         const control = speed < STOP_SPEED ? STOP_SPEED : speed;
@@ -220,25 +270,64 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
       if (wish > 0) push(v, tx, ty, tz, T.runSpeed * wish, T.groundAccel, dt);
     } else if (wish > 0) {
       // Too steep to stand on: you slide, with only a little say in where.
+      const before = Math.hypot(v.x, v.y, v.z);
       push(v, tx, ty, tz, T.airPushSpeed * wish, T.airAccel, dt);
+      const after = Math.hypot(v.x, v.y, v.z);
+      const limit = Math.max(before, T.airPushSpeed);
+      if (after > limit) {
+        const k = limit / after;
+        v.x *= k;
+        v.y *= k;
+        v.z *= k;
+      }
     }
   } else if (!boosting && wish > 0) {
-    push(v, wx, 0, wz, T.airPushSpeed * wish, T.airAccel, dt);
+    // Steering in the air turns you and can slow you, and gets you moving
+    // from a standstill, but never adds to speed you already have.
+    const before = Math.hypot(v.x, v.z);
+    const a = T.airAccel * wish * dt;
+    v.x += wx * a;
+    v.z += wz * a;
+    capHorizontal(v, Math.max(before, T.airPushSpeed));
   }
 
   // --- accelerations for the ballistic step ---
   let ax = 0;
   let ay = -T.gravity;
   let az = 0;
+  // A change of velocity that is not also a change of path this tick.
+  let hx = 0;
+  let hy = 0;
+  let hz = 0;
+  if (holding) {
+    // The hover cancels the part of gravity that pulls along the slope, so
+    // standing still on a hillside means staying put. Skiing is what lets
+    // gravity in. (Gravity still presses the body onto the ground.)
+    const n = b.groundNormal;
+    const g = T.gravity;
+    hx = -g * n.y * n.x;
+    hy = g * (1 - n.y * n.y);
+    hz = -g * n.y * n.z;
+  }
   if (boosting) {
-    ay += T.boostUp;
+    // Lift, fading out below the roof of the arena.
+    const headroom = (env.ceiling - o.y) / CEILING_FADE;
+    ay += T.boostUp * (headroom >= 1 ? 1 : headroom > 0 ? headroom : 0);
     if (wish > 0) {
-      // Sideways thrust fades out as you reach speed in that direction, so
-      // the booster steers and brakes at any speed but is not an engine.
-      let k = 1 - (v.x * wx + v.z * wz) / T.boostLateralMaxSpeed;
-      k = k < 0 ? 0 : k > 1 ? 1 : k;
-      ax += wx * T.boostLateral * k * wish;
-      az += wz * T.boostLateral * k * wish;
+      // Sideways thrust turns you and brakes you at any speed, and gets you
+      // moving when you are slow, but never takes you past the speed you
+      // already had: the booster is not an engine.
+      const lat = T.boostLateral * wish * dt;
+      let nx = v.x + wx * lat;
+      let nz = v.z + wz * lat;
+      const limit = Math.max(Math.hypot(v.x, v.z), T.boostLateralMaxSpeed);
+      const h = Math.hypot(nx, nz);
+      if (h > limit) {
+        nx *= limit / h;
+        nz *= limit / h;
+      }
+      ax += (nx - v.x) / dt;
+      az += (nz - v.z) / dt;
     }
   }
   const speed = Math.hypot(v.x, v.y, v.z);
@@ -250,11 +339,7 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
   }
 
   // Soft wall around the play area.
-  const r = Math.hypot(o.x, o.z);
-  b.outOfBounds = r > env.playRadius;
   if (b.outOfBounds) {
-    const ux = o.x / r;
-    const uz = o.z / r;
     let p = (r - env.playRadius) * BOUNDS_SPRING;
     if (p > BOUNDS_MAX_PUSH) p = BOUNDS_MAX_PUSH;
     ax -= ux * p;
@@ -270,12 +355,37 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
 
   // --- the ballistic step (exact for constant acceleration) ---
   const half = 0.5 * dt * dt;
-  const px = o.x + v.x * dt + ax * half;
-  const py = o.y + v.y * dt + ay * half;
-  const pz = o.z + v.z * dt + az * half;
+  let px = o.x + v.x * dt + ax * half;
+  let py = o.y + v.y * dt + ay * half;
+  let pz = o.z + v.z * dt + az * half;
+  ax += hx;
+  ay += hy;
+  az += hz;
   v.x += ax * dt;
   v.y += ay * dt;
   v.z += az * dt;
+
+  // The roof: momentum can carry you a little past where the booster gives out, and no further.
+  const roof = env.ceiling + CEILING_MARGIN;
+  if (py > roof) {
+    py = roof;
+    if (v.y > 0) v.y = 0;
+  }
+
+  // ...and a hard stop a little way beyond the soft wall, for anything it could not turn.
+  const hard = env.playRadius + BOUNDS_HARD_MARGIN;
+  const pr = Math.hypot(px, pz);
+  if (pr > hard) {
+    const nx = px / pr;
+    const nz = pz / pr;
+    px = nx * hard;
+    pz = nz * hard;
+    const outward = v.x * nx + v.z * nz;
+    if (outward > 0) {
+      v.x -= nx * outward;
+      v.z -= nz * outward;
+    }
+  }
 
   env.terrain.sample(px, pz, surf);
   o.x = px;
@@ -297,7 +407,7 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
     v.x -= nx * vn;
     v.y -= ny * vn;
     v.z -= nz * vn;
-    if (wasGround) {
+    if (wasGround && !jolted) {
       // Sliding. Part of `vn` is just this tick's gravity pressing into the
       // slope, which the ground rightly cancels. The rest is there because
       // the surface curved under us since the last tick (up into our path in
@@ -311,7 +421,7 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
         v.y *= k;
         v.z *= k;
       }
-    } else if (env.emit) {
+    } else if (!wasGround && env.emit) {
       // Touchdown: whatever was aimed into the ground is gone. Landing on a
       // slope that matches your path is how you keep your speed.
       env.emit({ type: 'land', speed: -vn });

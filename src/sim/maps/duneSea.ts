@@ -228,31 +228,18 @@ export function buildDuneSea(): MapData {
 
   const extent = terrain.extent + 60;
   return {
-    id: 'dunes',
     name: 'Dune Sea',
-    movement: 'glide',
-    brushes: [],
     terrain,
     playRadius: PLAY_RADIUS,
-    jumpPads: [],
+    ceiling: terrain.maxY + 250,
     spawns,
     targets,
-    // Everything here happens faster and further apart, so shots are quicker
-    // and carry half the shooter's own velocity.
-    weapons: [
-      { speed: 75, refire: 1.0, splashRadius: 6.5, hitRadius: 0.3, lifetime: 8, inherit: 0.5 },
-      { speed: 150, splashRadius: 0.9, hitRadius: 0.25, lifetime: 3, inherit: 0.5 },
-      { speed: 900, hitRadius: 0.15, lifetime: 1.6, inherit: 0 },
-    ],
-    killY: terrain.minY - 500,
     boundsMin: vec3(-extent, terrain.minY - 60, -extent),
     boundsMax: vec3(extent, terrain.maxY + 800, extent),
-    lights: [],
     sunDir,
     sunColor: [1.25, 0.62, 0.34],
     skyColor: [0.25, 0.27, 0.48],
     ambientColor: [0.1, 0.09, 0.16],
-    sky: 'dusk',
     beacons,
   };
 }

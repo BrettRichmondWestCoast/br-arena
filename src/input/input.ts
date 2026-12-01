@@ -84,7 +84,7 @@ export class Input {
       (e) => {
         if (!this.active) return;
         e.preventDefault();
-        // Holding Shift (crouch) turns the wheel into a horizontal scroll.
+        // Holding Shift (boost) turns the wheel into a horizontal scroll.
         const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         if (delta === 0) return;
         // One weapon per notch. Notches arrive as anything from a single
@@ -158,7 +158,7 @@ export class Input {
   }
 
   get zoomHeld(): boolean {
-    return this.zoomHeldFlag;
+    return this.zoomHeldFlag || this.down.has('KeyZ');
   }
 
   /** Called when a shot actually fires, so a buffered press isn't used twice. */
@@ -185,8 +185,8 @@ export class Input {
   buildCmd(cmd: UserCmd, dt: number): void {
     cmd.forward = this.axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown');
     cmd.right = this.axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft');
-    cmd.jump = this.down.has('Space');
-    cmd.duck = this.down.has('ShiftLeft') || this.down.has('KeyC');
+    cmd.ski = this.down.has('Space');
+    cmd.boost = this.down.has('ShiftLeft') || this.down.has('ShiftRight') || this.down.has('KeyE');
     cmd.attack = this.fireHeld || this.attackBuffer > 0;
     cmd.weapon = this.weapon;
     cmd.yaw = this.yaw;

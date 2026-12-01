@@ -1,36 +1,27 @@
 // Training targets: orbs that move in a few player-like ways.
 //
-//   strafer  - dodges back and forth along a lane with sudden reversals
 //   floater  - glides around a closed path (through the air, or hugging terrain)
-//   hopper   - bounces around like a bunny-hopping player (and can be juggled)
 //   sentry   - small and nearly still: a precision target
 //   skier    - a bot that skis and boosts over terrain with the same movement
 //              code as the player, so it moves the way an opponent would
 
-import { type CollisionWorld, MASK_SHOT, Trace } from './collision';
 import { ENERGY_MAX, GLIDE_HOVER, KNOCKBACK_PER_POINT } from './constants';
 import { type GlideBody, type GlideEnv, type GlideInput, glideMove, placeOnTerrain } from './glide';
 import type { Rng } from './rng';
-import { type Vec3, vcopy, vdot, vec3, vma, vset } from './vec';
+import { type Vec3, vcopy, vec3, vma, vset } from './vec';
 
-export type TargetKind = 'strafer' | 'floater' | 'hopper' | 'sentry' | 'skier';
+export type TargetKind = 'floater' | 'sentry' | 'skier';
 
 export interface TargetDef {
   kind: TargetKind;
   radius: number;
   health: number;
-  /** strafer: lane ends. */
-  a?: Vec3;
-  b?: Vec3;
-  /** strafer / floater / hopper travel speed (m/s). */
+  /** floater: travel speed (m/s). */
   speed?: number;
   /** floater: control points of a closed loop. */
   path?: Vec3[];
-  /** hopper: start position and roaming area. skier: where it first appears. */
+  /** skier: where it first appears. */
   home?: Vec3;
-  region?: { minX: number; maxX: number; minZ: number; maxZ: number };
-  /** hopper: take-off speed. */
-  jump?: number;
   /** sentry: rest position and bob height. */
   pos?: Vec3;
   bob?: number;
@@ -40,14 +31,10 @@ export interface TargetDef {
 export interface TargetCtx {
   dt: number;
   time: number;
-  col: CollisionWorld;
   rng: Rng;
-  killY: number;
-  gravity: number;
   /** Multiplier on how fast targets travel. */
   speedScale: number;
-  /** Terrain movement, on maps that have it. */
-  glide: GlideEnv | null;
+  glide: GlideEnv;
 }
 
 export interface Target {
@@ -69,24 +56,15 @@ export interface Target {
   vel: Vec3;
 
   // --- behaviour state ---
-  /** strafer: distance along the lane. floater: distance along the path. */
+  /** floater: distance along the path. */
   s: number;
-  /** strafer: signed speed along the lane. */
-  v1: number;
-  /** strafer: desired direction (+1/-1). */
-  want: number;
-  nextChange: number;
-  /** strafer: lane length and unit direction. */
-  laneLen: number;
-  laneDir: Vec3;
   /** floater: sampled path. */
   pathPts: Vec3[];
   pathCum: number[];
   pathLen: number;
   pathIdx: number;
-  /** hopper / skier: where it is currently heading. */
+  /** skier: where it is currently heading. */
   wander: Vec3;
-  hopsLeft: number;
   phase: number;
   /** skier: its physical body, and what its "fingers" are doing. */
   body: GlideBody | null;
@@ -95,13 +73,9 @@ export interface Target {
 }
 
 export const TARGET_RESPAWN_DELAY = 1.6;
-/** Skier bots stop adding speed of their own beyond this (scaled by the target-speed setting). */
+/** Skier bots hold themselves to about this speed (scaled by the target-speed setting). */
 const SKIER_CRUISE_SPEED = 46;
-const STRAFE_ACCEL = 45;
 const PATH_SAMPLES_PER_SEGMENT = 24;
-
-const tr = new Trace();
-const end = vec3();
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const t2 = t * t;
@@ -156,14 +130,7 @@ function pathPosition(t: Target, out: Vec3): void {
   out.z = a.z + (b.z - a.z) * f;
 }
 
-function pickWander(t: Target, rng: Rng): void {
-  const r = t.def.region!;
-  t.wander.x = rng.range(r.minX, r.maxX);
-  t.wander.z = rng.range(r.minZ, r.maxZ);
-  t.hopsLeft = 2 + rng.int(4);
-}
-
-export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideEnv | null = null): Target {
+export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideEnv): Target {
   const t: Target = {
     id,
     def,
@@ -179,34 +146,22 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
     prev: vec3(),
     vel: vec3(),
     s: 0,
-    v1: 0,
-    want: 1,
-    nextChange: 0,
-    laneLen: 0,
-    laneDir: vec3(),
     pathPts: [],
     pathCum: [],
     pathLen: 0,
     pathIdx: 0,
     wander: vec3(),
-    hopsLeft: 0,
     phase: rng.range(0, Math.PI * 2),
     body: null,
-    input: { forward: 1, right: 0, yaw: 0, jump: true, duck: false },
+    input: { forward: 1, right: 0, yaw: 0, ski: true, boost: false },
     retargetAt: 0,
   };
-  if (def.kind === 'strafer') {
-    const a = def.a!;
-    const b = def.b!;
-    t.laneLen = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    vset(t.laneDir, (b.x - a.x) / t.laneLen, (b.y - a.y) / t.laneLen, (b.z - a.z) / t.laneLen);
-  } else if (def.kind === 'floater') {
+  if (def.kind === 'floater') {
     const p = samplePath(def.path!);
     t.pathPts = p.pts;
     t.pathCum = p.cum;
     t.pathLen = p.len;
   } else if (def.kind === 'skier') {
-    if (!glide) throw new Error('skier targets need terrain');
     t.body = {
       origin: vec3(),
       velocity: vec3(),
@@ -217,6 +172,7 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
       boosting: false,
       skiing: false,
       outOfBounds: false,
+      jolted: false,
     };
   }
   placeTarget(t, rng, 0, glide);
@@ -232,28 +188,17 @@ function pickGoal(t: Target, rng: Rng, glide: GlideEnv): void {
 }
 
 /** Put a target at a fresh starting state (initial spawn and respawn). */
-export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv | null = null): void {
+export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv): void {
   const def = t.def;
   t.health = t.maxHealth;
   t.alive = true;
   t.spawnTime = time;
   vset(t.vel, 0, 0, 0);
   switch (def.kind) {
-    case 'strafer':
-      t.s = rng.range(0.15, 0.85) * t.laneLen;
-      t.v1 = 0;
-      t.want = rng.sign();
-      t.nextChange = time + rng.range(0.4, 1.2);
-      vma(t.pos, def.a!, t.laneDir, t.s);
-      break;
     case 'floater':
       t.s = rng.next() * t.pathLen;
       t.pathIdx = 0;
       pathPosition(t, t.pos);
-      break;
-    case 'hopper':
-      vcopy(t.pos, def.home!);
-      pickWander(t, rng);
       break;
     case 'sentry':
       vcopy(t.pos, def.pos!);
@@ -265,16 +210,16 @@ export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv |
       let z = def.home!.z;
       if (time > 0) {
         const a = rng.range(0, Math.PI * 2);
-        const r = Math.sqrt(rng.next()) * glide!.playRadius * 0.6;
+        const r = Math.sqrt(rng.next()) * glide.playRadius * 0.6;
         x = Math.cos(a) * r;
         z = Math.sin(a) * r;
       }
-      placeOnTerrain(b, glide!.terrain, x, z);
+      placeOnTerrain(b, glide.terrain, x, z);
       b.energy = ENERGY_MAX;
       b.energyDelay = 0;
-      pickGoal(t, rng, glide!);
+      pickGoal(t, rng, glide);
       t.retargetAt = time + rng.range(8, 18);
-      t.input.duck = false;
+      t.input.boost = false;
       vset(t.pos, b.origin.x, b.origin.y + GLIDE_HOVER, b.origin.z);
       break;
     }
@@ -284,34 +229,10 @@ export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv |
 
 /** Shove a target (explosions). Only free-moving targets respond. */
 export function knockTarget(t: Target, dir: Vec3, points: number): void {
-  if (t.kind === 'hopper') vma(t.vel, t.vel, dir, points * KNOCKBACK_PER_POINT);
-  else if (t.body) vma(t.body.velocity, t.body.velocity, dir, points * KNOCKBACK_PER_POINT);
-}
-
-function updateStrafer(t: Target, dt: number, time: number, rng: Rng, speedScale: number): void {
-  const speed = (t.def.speed ?? 8) * speedScale;
-  if (time >= t.nextChange) {
-    t.want = -t.want;
-    t.nextChange = time + rng.range(0.3, 1.3);
-  }
-  const margin = 0.6;
-  if (t.s <= margin && t.want < 0) t.want = 1;
-  else if (t.s >= t.laneLen - margin && t.want > 0) t.want = -1;
-
-  const targetV = t.want * speed;
-  const dv = targetV - t.v1;
-  const maxDv = STRAFE_ACCEL * dt;
-  t.v1 += dv > maxDv ? maxDv : dv < -maxDv ? -maxDv : dv;
-  t.s += t.v1 * dt;
-  if (t.s < 0) {
-    t.s = 0;
-    t.v1 = 0;
-  } else if (t.s > t.laneLen) {
-    t.s = t.laneLen;
-    t.v1 = 0;
-  }
-  vma(t.pos, t.def.a!, t.laneDir, t.s);
-  vset(t.vel, t.laneDir.x * t.v1, t.laneDir.y * t.v1, t.laneDir.z * t.v1);
+  const b = t.body;
+  if (!b) return;
+  vma(b.velocity, b.velocity, dir, points * KNOCKBACK_PER_POINT);
+  b.jolted = true;
 }
 
 function updateFloater(t: Target, dt: number, speedScale: number): void {
@@ -326,58 +247,6 @@ function updateFloater(t: Target, dt: number, speedScale: number): void {
   const pz = t.pos.z;
   pathPosition(t, t.pos);
   vset(t.vel, (t.pos.x - px) / dt, (t.pos.y - py) / dt, (t.pos.z - pz) / dt);
-}
-
-function updateHopper(t: Target, ctx: TargetCtx): boolean {
-  const { dt, col, rng } = ctx;
-  const def = t.def;
-  const v = t.vel;
-  v.y -= ctx.gravity * dt;
-
-  let timeLeft = dt;
-  for (let bump = 0; bump < 3 && timeLeft > 0; bump++) {
-    vma(end, t.pos, v, timeLeft);
-    col.traceSphere(tr, t.pos, end, t.radius, MASK_SHOT);
-    if (tr.allSolid) return false; // wedged inside something: respawn
-    vcopy(t.pos, tr.endpos);
-    if (tr.fraction === 1) break;
-    timeLeft -= timeLeft * tr.fraction;
-
-    const n = tr.normal;
-    if (n.y > 0.7) {
-      // Touched down: hop again, towards wherever we're wandering to.
-      let dx = t.wander.x - t.pos.x;
-      let dz = t.wander.z - t.pos.z;
-      let d = Math.hypot(dx, dz);
-      if (--t.hopsLeft <= 0 || d < 2) {
-        pickWander(t, rng);
-        dx = t.wander.x - t.pos.x;
-        dz = t.wander.z - t.pos.z;
-        d = Math.hypot(dx, dz);
-      }
-      const speed = (def.speed ?? 7) * ctx.speedScale * rng.range(0.75, 1.15);
-      if (d > 1e-3) {
-        v.x = (dx / d) * speed;
-        v.z = (dz / d) * speed;
-      }
-      v.y = (def.jump ?? 8.5) * rng.range(0.9, 1.1);
-    } else {
-      // Wall or ceiling: bounce off and head somewhere else.
-      const into = vdot(v, n);
-      if (into < 0) vma(v, v, n, -1.6 * into);
-      pickWander(t, rng);
-    }
-  }
-
-  const r = def.region!;
-  const slack = 12;
-  return !(
-    t.pos.y < ctx.killY ||
-    t.pos.x < r.minX - slack ||
-    t.pos.x > r.maxX + slack ||
-    t.pos.z < r.minZ - slack ||
-    t.pos.z > r.maxZ + slack
-  );
 }
 
 function updateSentry(t: Target, dt: number, time: number): void {
@@ -398,7 +267,7 @@ function updateSentry(t: Target, dt: number, time: number): void {
  * produces the long arcs over crests that make these worth practising on.
  */
 function updateSkier(t: Target, ctx: TargetCtx): void {
-  const glide = ctx.glide!;
+  const glide = ctx.glide;
   const b = t.body!;
   const o = b.origin;
   const v = b.velocity;
@@ -416,7 +285,6 @@ function updateSkier(t: Target, ctx: TargetCtx): void {
   }
   gx /= gd;
   gz /= gd;
-  input.yaw = Math.atan2(-gx, -gz);
 
   const speed = Math.hypot(v.x, v.z);
   const cruise = SKIER_CRUISE_SPEED * ctx.speedScale;
@@ -426,13 +294,21 @@ function updateSkier(t: Target, ctx: TargetCtx): void {
   const hz = speed > 2 ? v.z / speed : gz;
   const uphill = glide.terrain.height(o.x + hx * look, o.z + hz * look) - glide.terrain.height(o.x, o.z) > look * 0.12;
 
-  if (input.duck) {
+  if (input.boost) {
     // Burning: stop when nearly dry, or once over the top and coasting.
-    if (b.energy < 8 || (!uphill && v.y > 5) || speed > cruise) input.duck = false;
+    if (b.energy < 8 || (!uphill && v.y > 5) || speed > cruise) input.boost = false;
   } else if (b.energy > 65 && speed < cruise && (uphill || speed < 10)) {
-    input.duck = true;
+    input.boost = true;
   }
-  input.forward = speed < cruise ? 1 : 0;
+  if (speed > cruise * 1.15) {
+    // Going too fast for its brief: steer against its own travel, which brakes.
+    input.yaw = Math.atan2(-hx, -hz);
+    input.forward = -1;
+  } else {
+    // Otherwise carve towards the goal, pushing only while below cruising speed.
+    input.yaw = Math.atan2(-gx, -gz);
+    input.forward = 1;
+  }
 
   glideMove(b, input, ctx.dt, glide);
   vset(t.pos, o.x, o.y + GLIDE_HOVER, o.z);
@@ -452,17 +328,8 @@ export function updateTarget(t: Target, ctx: TargetCtx): 'spawned' | null {
     return null;
   }
   switch (t.kind) {
-    case 'strafer':
-      updateStrafer(t, ctx.dt, ctx.time, ctx.rng, ctx.speedScale);
-      break;
     case 'floater':
       updateFloater(t, ctx.dt, ctx.speedScale);
-      break;
-    case 'hopper':
-      if (!updateHopper(t, ctx)) {
-        placeTarget(t, ctx.rng, ctx.time, ctx.glide);
-        return 'spawned';
-      }
       break;
     case 'sentry':
       updateSentry(t, ctx.dt, ctx.time);

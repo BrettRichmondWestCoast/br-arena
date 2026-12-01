@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CollisionWorld, MASK_SHOT, Trace } from '../src/sim/collision';
+import { Trace } from '../src/sim/collision';
 import { ENERGY_MAX, GLIDE_HOVER, type GlideTuning, TICK_DT, TICK_RATE, TUNING_GLIDE } from '../src/sim/constants';
 import { type GlideBody, type GlideEnv, type GlideInput, glideMove, placeOnTerrain } from '../src/sim/glide';
 import { buildDuneSea } from '../src/sim/maps/duneSea';
@@ -29,16 +29,17 @@ function newBody(): GlideBody {
     boosting: false,
     skiing: false,
     outOfBounds: false,
+    jolted: false,
   };
 }
 
 function setup(fn: (x: number, z: number) => number, tuning: Partial<GlideTuning> = {}) {
   const terrain = field(fn);
   const events: GameEvent[] = [];
-  const env: GlideEnv = { terrain, tuning: { ...TUNING_GLIDE, ...tuning }, playRadius: 500, emit: (e) => events.push(e) };
+  const env: GlideEnv = { terrain, tuning: { ...TUNING_GLIDE, ...tuning }, playRadius: 500, ceiling: 2000, emit: (e) => events.push(e) };
   const body = newBody();
   placeOnTerrain(body, terrain, 0, 0);
-  const input: GlideInput = { forward: 0, right: 0, yaw: 0, jump: false, duck: false };
+  const input: GlideInput = { forward: 0, right: 0, yaw: 0, ski: false, boost: false };
   const run = (seconds: number, each?: (i: number) => void): void => {
     const ticks = Math.round(seconds * TICK_RATE);
     for (let i = 0; i < ticks; i++) {
@@ -93,24 +94,29 @@ describe('terrain', () => {
   it('stops rays at the surface and answers line of sight', () => {
     const hill = (x: number, z: number): number => 30 * Math.exp(-(x * x + z * z) / (60 * 60));
     const t = field(hill);
-    const col = new CollisionWorld([], t);
     const tr = new Trace();
     // Straight down onto the hilltop.
-    col.traceRay(tr, vec3(0, 100, 0), vec3(0, -100, 0), MASK_SHOT);
+    t.traceRay(tr, vec3(0, 100, 0), vec3(0, -100, 0));
     expect(tr.fraction).toBeLessThan(1);
     expect(tr.endpos.y).toBeGreaterThan(29.9);
     expect(tr.endpos.y).toBeLessThan(30.1);
     expect(tr.normal.y).toBeGreaterThan(0.99);
-    expect(tr.mat).toBe('terrain');
     // A fast, shallow shot across the map still hits the hill rather than skipping it.
-    col.traceRay(tr, vec3(-400, 15, 0), vec3(400, 15, 0), MASK_SHOT);
+    t.traceRay(tr, vec3(-400, 15, 0), vec3(400, 15, 0));
     expect(tr.fraction).toBeLessThan(0.5);
     expect(Math.abs(tr.endpos.y - hill(tr.endpos.x, 0))).toBeLessThan(0.05);
+    // A shot that clears everything reports a clean run to its end point.
+    t.traceRay(tr, vec3(-400, 80, 0), vec3(400, 60, 0));
+    expect(tr.fraction).toBe(1);
+    expect(tr.endpos.x).toBe(400);
+    expect(tr.endpos.y).toBe(60);
+    // One that starts under the ground says so.
+    t.traceRay(tr, vec3(0, 10, 0), vec3(0, 50, 0));
+    expect(tr.fraction).toBe(0);
+    expect(tr.startSolid).toBe(true);
     // The hill hides what is behind it, but not what is above it.
-    expect(col.rayBlocked(-200, 5, 0, 200, 5, 0, MASK_SHOT)).toBe(true);
-    expect(col.rayBlocked(-200, 40, 0, 200, 40, 0, MASK_SHOT)).toBe(false);
-    expect(col.pointInSolid(0, 10, 0, MASK_SHOT)).toBe(true);
-    expect(col.pointInSolid(0, 31, 0, MASK_SHOT)).toBe(false);
+    expect(t.rayBlocked(-200, 5, 0, 200, 5, 0)).toBe(true);
+    expect(t.rayBlocked(-200, 40, 0, 200, 40, 0)).toBe(false);
   });
 });
 
@@ -140,7 +146,7 @@ describe('glide movement', () => {
   it('skis down a slope with the full pull of gravity and no friction', () => {
     // The surface falls towards -x at 20 degrees.
     const { body, input, run } = setup((x) => SLOPE * x, { drag: 0 });
-    input.jump = true;
+    input.ski = true;
     const seconds = 3;
     run(seconds);
     const expected = G * Math.sin((20 * Math.PI) / 180) * seconds;
@@ -160,7 +166,7 @@ describe('glide movement', () => {
     const { body, input, run, terrain, events } = setup(fn, { drag: 0 });
     placeOnTerrain(body, terrain, -400, 0);
     body.velocity.x = 30;
-    input.jump = true;
+    input.ski = true;
     const energy = (): number => 0.5 * speedOf(body) ** 2 + G * body.origin.y;
     let prev = energy();
     const e0 = prev;
@@ -198,7 +204,7 @@ describe('glide movement', () => {
     const { body, input, run, terrain } = setup(fn, { drag: 0 });
     placeOnTerrain(body, terrain, -320, 0);
     body.velocity.x = 22;
-    input.jump = true;
+    input.ski = true;
     let minSpeed = Infinity;
     let maxSpeed = 0;
     let left = false;
@@ -226,7 +232,7 @@ describe('glide movement', () => {
       const { body, input, run, terrain } = setup(fn, { drag: 0 });
       placeOnTerrain(body, terrain, -150, 0);
       body.velocity.x = speed;
-      input.jump = true;
+      input.ski = true;
       input.forward = 1;
       input.yaw = -Math.PI / 2; // steer +x, to keep the slow one moving over the top
       let airborne = false;
@@ -240,7 +246,7 @@ describe('glide movement', () => {
 
   it('boosts upwards on a limited tank that refills', () => {
     const { body, input, run } = setup(() => 0);
-    input.duck = true;
+    input.boost = true;
     let peak = 0;
     let emptyAt = -1;
     run(8, (i) => {
@@ -254,7 +260,7 @@ describe('glide movement', () => {
     // Still holding the key with an empty tank: back on the ground, no thrust.
     expect(body.onGround).toBe(true);
     expect(body.boosting).toBe(false);
-    input.duck = false;
+    input.boost = false;
     run(ENERGY_MAX / TUNING_GLIDE.energyRegen + 1);
     expect(body.energy).toBe(ENERGY_MAX);
   });
@@ -263,10 +269,10 @@ describe('glide movement', () => {
     // From rest at the foot of a 20 degree slope rising towards +x.
     const climb = (boost: boolean): number => {
       const { body, input, run } = setup((x) => SLOPE * Math.max(0, x));
-      input.jump = true;
+      input.ski = true;
       input.forward = 1;
       input.yaw = -Math.PI / 2;
-      input.duck = boost;
+      input.boost = boost;
       run(3);
       return body.origin.y;
     };
@@ -276,7 +282,7 @@ describe('glide movement', () => {
 
   it('gets going briskly on the flat when you ski from a standstill', () => {
     const { body, input, run } = setup(() => 0, { drag: 0 });
-    input.jump = true;
+    input.ski = true;
     input.forward = 1;
     run(0.5);
     expect(speedOf(body)).toBeGreaterThan(TUNING_GLIDE.skiPushSpeed * 0.95);
@@ -288,7 +294,7 @@ describe('glide movement', () => {
   it('carves: steering while skiing turns you without costing speed', () => {
     const { body, input, run } = setup(() => 0, { drag: 0 });
     body.velocity.x = 40;
-    input.jump = true;
+    input.ski = true;
     input.forward = 1;
     input.yaw = 0; // steer towards -z while travelling +x
     run(2);
@@ -299,7 +305,7 @@ describe('glide movement', () => {
     // Steering against the direction of travel brakes instead.
     const braking = setup(() => 0, { drag: 0 });
     braking.body.velocity.x = 40;
-    braking.input.jump = true;
+    braking.input.ski = true;
     braking.input.forward = 1;
     braking.input.yaw = Math.PI / 2; // steer -x
     braking.run(2);
@@ -312,7 +318,7 @@ describe('glide movement', () => {
     body.origin.y = 30;
     body.onGround = false;
     body.velocity.x = 25;
-    input.jump = true;
+    input.ski = true;
     run(3);
     expect(body.onGround).toBe(true);
     expect(body.velocity.y).toBeCloseTo(0, 5);
@@ -331,7 +337,7 @@ describe('glide movement', () => {
     body.onGround = false;
     body.velocity.x = speed * Math.cos(a);
     body.velocity.y = -speed * Math.sin(a);
-    input.jump = true;
+    input.ski = true;
     let touched = -1;
     run(2, (i) => {
       if (touched < 0 && body.onGround) touched = i;
@@ -344,7 +350,7 @@ describe('glide movement', () => {
     flat.onGround = false;
     flat.velocity.x = speed * Math.cos(a);
     flat.velocity.y = -speed * Math.sin(a);
-    flatInput.jump = true;
+    flatInput.ski = true;
     runFlat(2);
     // The same approach onto flat ground throws the downward part away.
     expect(speedOf(flat)).toBeLessThan(speed * Math.cos(a) + 0.01);
@@ -361,7 +367,7 @@ describe('glide movement', () => {
       body.velocity.x = rng.range(-400, 400);
       body.velocity.y = rng.range(-400, 100);
       body.velocity.z = rng.range(-400, 400);
-      input.jump = rng.next() < 0.5;
+      input.ski = rng.next() < 0.5;
       run(0.5, () => {
         expect(body.origin.y).toBeGreaterThanOrEqual(terrain.height(body.origin.x, body.origin.z) - 1e-6);
       });
@@ -372,7 +378,7 @@ describe('glide movement', () => {
     const { body, input, run, env } = setup(() => 0, { drag: 0 });
     body.origin.x = env.playRadius + 20;
     body.velocity.x = 45;
-    input.jump = true;
+    input.ski = true;
     let furthest = 0;
     let warned = false;
     run(8, () => {
@@ -383,13 +389,119 @@ describe('glide movement', () => {
     expect(furthest).toBeLessThan(env.playRadius + 120);
     expect(Math.hypot(body.origin.x, body.origin.z)).toBeLessThan(env.playRadius + 5);
   });
+  it('cannot be left on foot: nothing you steer takes you further out', () => {
+    for (const ski of [false, true]) {
+      const { body, input, run, env } = setup(() => 0);
+      body.origin.x = env.playRadius - 30;
+      input.yaw = -Math.PI / 2; // facing +x, straight at the edge
+      input.forward = 1;
+      input.ski = ski;
+      let furthest = 0;
+      run(240, () => {
+        furthest = Math.max(furthest, Math.hypot(body.origin.x, body.origin.z));
+      });
+      // Momentum carries you a little past the line; after that you are held at it.
+      expect(furthest, ski ? 'skiing' : 'walking').toBeLessThan(env.playRadius + 12);
+      expect(Math.hypot(body.origin.x, body.origin.z), ski ? 'skiing' : 'walking').toBeLessThan(env.playRadius + 1);
+    }
+  });
+
+  it('has a hard stop beyond the soft edge for anything flung at it', () => {
+    const { body, run, env } = setup(() => 0, { drag: 0 });
+    body.origin.x = env.playRadius - 10;
+    body.origin.y = 200;
+    body.onGround = false;
+    body.velocity.x = 900;
+    let furthest = 0;
+    run(3, () => {
+      furthest = Math.max(furthest, Math.hypot(body.origin.x, body.origin.z));
+    });
+    expect(furthest).toBeLessThan(env.playRadius + 60.01);
+  });
+
+  it('holds still on any slope you can stand on, and slides on steeper ones', () => {
+    const slope = (deg: number) => {
+      const k = Math.tan((deg * Math.PI) / 180);
+      return setup((x) => x * k);
+    };
+    for (const deg of [10, 25, 35, 44]) {
+      const { body, run } = slope(deg);
+      run(5);
+      expect(Math.hypot(body.origin.x, body.origin.z), `${deg} degrees`).toBeLessThan(0.01);
+      expect(speedOf(body), `${deg} degrees`).toBeLessThan(0.01);
+    }
+    const steep = slope(52);
+    steep.run(3);
+    expect(steep.body.origin.x).toBeLessThan(-5);
+  });
+
+  it('walks up and down a hillside at walking speed', () => {
+    const k = Math.tan((30 * Math.PI) / 180);
+    for (const dir of [1, -1]) {
+      const { body, input, run } = setup((x) => x * k);
+      input.yaw = (-dir * Math.PI) / 2; // +x is uphill
+      input.forward = 1;
+      run(3);
+      expect(speedOf(body), dir > 0 ? 'uphill' : 'downhill').toBeGreaterThan(TUNING_GLIDE.runSpeed * 0.9);
+      expect(speedOf(body), dir > 0 ? 'uphill' : 'downhill').toBeLessThan(TUNING_GLIDE.runSpeed * 1.05);
+    }
+  });
+
+  it('never gains speed from steering in the air, with or without the booster', () => {
+    for (const boost of [false, true]) {
+      for (const v0 of [20, 60]) {
+        const { body, input, run } = setup(() => 0, { drag: 0, gravity: 0.001, boostUp: 0 });
+        body.origin.y = 300;
+        body.onGround = false;
+        body.velocity.z = -v0; // travelling "forwards" at yaw 0
+        input.boost = boost;
+        let fastest = 0;
+        run(3, (i) => {
+          // Weave: steer forwards and hard to one side, then the other.
+          input.forward = 1;
+          input.right = Math.floor(i / 40) % 2 ? 1 : -1;
+          fastest = Math.max(fastest, Math.hypot(body.velocity.x, body.velocity.z));
+        });
+        const allowed = Math.max(v0, boost ? TUNING_GLIDE.boostLateralMaxSpeed : TUNING_GLIDE.airPushSpeed);
+        expect(fastest, `boost ${boost}, from ${v0}`).toBeLessThan(allowed + 0.01);
+        // ...but it does turn you.
+        expect(Math.abs(body.velocity.x), `boost ${boost}, from ${v0}`).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  it('treats a shove into the ground as an impact, not as speed', () => {
+    const { body, input, run } = setup(() => 0, { drag: 0 });
+    body.velocity.x = 40;
+    input.ski = true;
+    run(0.5);
+    expect(speedOf(body)).toBeCloseTo(40, 3);
+    // Something explodes overhead and drives the body downwards.
+    body.velocity.y -= 12;
+    body.jolted = true;
+    run(0.5);
+    expect(speedOf(body)).toBeLessThan(40.01);
+    expect(speedOf(body)).toBeGreaterThan(39.9);
+    expect(body.onGround).toBe(true);
+  });
+
+  it('has a roof: the booster gives out below the ceiling', () => {
+    const { body, input, run, env } = setup(() => 0, { boostDrain: 0, boostUp: 60, gravity: 6 });
+    input.boost = true;
+    let highest = 0;
+    run(120, () => {
+      highest = Math.max(highest, body.origin.y);
+    });
+    expect(highest).toBeGreaterThan(env.ceiling - 100);
+    expect(highest).toBeLessThan(env.ceiling + 100.01);
+  });
 });
 
 describe('dune sea', () => {
   const map = buildDuneSea();
 
   it('is a pit: low in the middle, walled at the edge, and big', () => {
-    const t = map.terrain!;
+    const t = map.terrain;
     expect(t.extent).toBeGreaterThan(1000);
     let centre = 0;
     let rim = 0;
@@ -420,11 +532,11 @@ describe('dune sea', () => {
       const p = w.player;
       const startY = p.origin.y;
       expect(p.onGround, `spawn ${i}`).toBe(true);
-      expect(p.origin.y).toBeCloseTo(map.terrain!.height(p.origin.x, p.origin.z), 5);
+      expect(p.origin.y).toBeCloseTo(map.terrain.height(p.origin.x, p.origin.z), 5);
       const cmd = emptyCmd();
       cmd.yaw = p.yaw;
       cmd.forward = 1;
-      cmd.jump = true;
+      cmd.ski = true;
       let top = 0;
       for (let t = 0; t < TICK_RATE * 8; t++) {
         w.step(cmd);
@@ -477,9 +589,8 @@ describe('dune sea', () => {
     }
     expect(impact).toBeDefined();
     if (impact && impact.type === 'impact') {
-      expect(impact.mat).toBe('terrain');
       expect(impact.normal.y).toBeGreaterThan(0.5);
-      expect(Math.abs(impact.pos.y - map.terrain!.height(impact.pos.x, impact.pos.z))).toBeLessThan(0.1);
+      expect(Math.abs(impact.pos.y - map.terrain.height(impact.pos.x, impact.pos.z))).toBeLessThan(0.1);
     }
     expect(w.events.some((e) => e.type === 'selfDamage')).toBe(true);
     expect(peak - ground).toBeGreaterThan(3);
@@ -501,7 +612,7 @@ describe('dune sea', () => {
       cmd.yaw = Math.atan2(-dx, -dz);
       cmd.pitch = Math.atan2(dy, Math.hypot(dx, dz));
     };
-    cmd.duck = true; // hold altitude roughly
+    cmd.boost = true; // hold altitude roughly
     for (let i = 0; i < 40; i++) {
       aim();
       w.step(cmd);
@@ -516,7 +627,7 @@ describe('dune sea', () => {
 
   it('keeps its bots on the sand, in the arena, and on the move', () => {
     const w = new World(map, 3);
-    const t = map.terrain!;
+    const t = map.terrain;
     const skiers = w.targets.filter((x) => x.kind === 'skier');
     expect(skiers.length).toBeGreaterThan(3);
     const travelled = skiers.map(() => 0);
@@ -548,7 +659,7 @@ describe('dune sea', () => {
       w.respawnPlayer();
       expect(Math.hypot(p.origin.x - x, p.origin.z - z)).toBeGreaterThan(50);
       // ...and it is a real spawn: on the ground, at rest, with a full tank.
-      expect(p.origin.y).toBeCloseTo(map.terrain!.height(p.origin.x, p.origin.z), 5);
+      expect(p.origin.y).toBeCloseTo(map.terrain.height(p.origin.x, p.origin.z), 5);
       expect(Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z)).toBe(0);
       expect(p.energy).toBe(ENERGY_MAX);
     }
@@ -560,8 +671,8 @@ describe('dune sea', () => {
       for (let i = 0; i < TICK_RATE * 20; i++) {
         cmd.forward = 1;
         cmd.right = i % 200 < 100 ? 1 : -1;
-        cmd.jump = i % 500 < 440;
-        cmd.duck = i % 300 > 180;
+        cmd.ski = i % 500 < 440;
+        cmd.boost = i % 300 > 180;
         cmd.attack = i % 40 < 20;
         cmd.weapon = (Math.floor(i / 400) % 3) as 0 | 1 | 2;
         cmd.yaw = w.player.yaw + 0.004;
@@ -582,7 +693,7 @@ describe('dune sea', () => {
   it('survives random play: finite, above ground, inside the arena', () => {
     for (const seed of [1, 2, 3]) {
       const w = new World(map, seed);
-      const t = map.terrain!;
+      const t = map.terrain;
       const rng = new Rng(seed * 31);
       const cmd = emptyCmd();
       const p = w.player;
@@ -591,8 +702,8 @@ describe('dune sea', () => {
         if (i % 30 === 0) {
           cmd.forward = rng.next() < 0.7 ? 1 : rng.next() < 0.5 ? -1 : 0;
           cmd.right = rng.next() < 0.3 ? 1 : rng.next() < 0.5 ? -1 : 0;
-          cmd.jump = rng.next() < 0.75;
-          cmd.duck = rng.next() < 0.4;
+          cmd.ski = rng.next() < 0.75;
+          cmd.boost = rng.next() < 0.4;
           cmd.attack = rng.next() < 0.5;
           cmd.weapon = rng.int(3) as 0 | 1 | 2;
           cmd.pitch = rng.next() < 0.3 ? -1.4 : (rng.next() - 0.5) * 1.2;

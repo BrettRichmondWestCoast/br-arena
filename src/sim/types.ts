@@ -24,10 +24,10 @@ export interface UserCmd {
   forward: number;
   /** -1..1, positive is to the right. */
   right: number;
-  /** Space. Jump in arena movement; ski (slide without friction) when gliding. */
-  jump: boolean;
-  /** Shift. Crouch in arena movement; fire the booster when gliding. */
-  duck: boolean;
+  /** Space: slide over the ground with no friction. */
+  ski: boolean;
+  /** Shift: fire the booster. */
+  boost: boolean;
   attack: boolean;
   /** The weapon the player wants to be holding. */
   weapon: WeaponId;
@@ -37,29 +37,31 @@ export interface UserCmd {
 }
 
 export function emptyCmd(): UserCmd {
-  return { forward: 0, right: 0, jump: false, duck: false, attack: false, weapon: W_ROCKET, yaw: 0, pitch: 0 };
+  return { forward: 0, right: 0, ski: false, boost: false, attack: false, weapon: W_ROCKET, yaw: 0, pitch: 0 };
 }
 
 // --- Player ----------------------------------------------------------------
 
 export interface PlayerState {
-  /** Position of the feet (bottom centre of the hull). */
+  /** Where the player touches (or would touch) the ground. The orb, and the eye, float GLIDE_HOVER above it. */
   origin: Vec3;
   velocity: Vec3;
   yaw: number;
   pitch: number;
-  /** Standing on a walkable surface. */
   onGround: boolean;
-  /** Touching a surface below, walkable or not. */
-  groundPlane: boolean;
   groundNormal: Vec3;
-  ducked: boolean;
-  /** Jump was down last tick (only matters with auto-hop off). */
-  jumpHeld: boolean;
-  /** While > 0, ground friction is suspended so knockback carries. */
-  knockbackTime: number;
-  /** Jump pad touched last tick, or -1. */
-  padId: number;
+  /** Booster energy, 0..ENERGY_MAX. */
+  energy: number;
+  /** Time left before energy starts to come back. */
+  energyDelay: number;
+  /** The booster is firing this tick. */
+  boosting: boolean;
+  /** Sliding on the ground with the ski key held. */
+  skiing: boolean;
+  /** Past the edge of the play area and being pushed back. */
+  outOfBounds: boolean;
+  /** Something outside the movement code shoved this body since its last tick. */
+  jolted: boolean;
 
   weapon: WeaponId;
   weaponState: WeaponState;
@@ -73,57 +75,20 @@ export interface PlayerState {
   health: number;
   /** Simulation time of the last damage taken. */
   lastDamageTime: number;
-
-  // --- glide movement only ---
-  /** Booster energy, 0..ENERGY_MAX. */
-  energy: number;
-  /** Time left before energy starts to come back. */
-  energyDelay: number;
-  /** The booster is firing this tick. */
-  boosting: boolean;
-  /** Sliding on the ground with the ski key held. */
-  skiing: boolean;
-  /** Past the edge of the play area and being pushed back. */
-  outOfBounds: boolean;
 }
 
 // --- Map entities ------------------------------------------------------------
-
-export interface JumpPad {
-  id: number;
-  /** Trigger volume. */
-  min: Vec3;
-  max: Vec3;
-  /** Where the launch starts (centre of the pad surface). */
-  from: Vec3;
-  /** Where an untouched launch lands. */
-  target: Vec3;
-  /** Height the arc peaks at. */
-  apex: number;
-  /** Launch velocity, derived from the above and gravity. */
-  velocity: Vec3;
-}
 
 export interface SpawnPoint {
   pos: Vec3;
   yaw: number;
 }
 
-export interface PointLight {
-  pos: Vec3;
-  color: [number, number, number];
-  intensity: number;
-  radius: number;
-}
-
 // --- Events ----------------------------------------------------------------
 // The simulation reports what happened; rendering, audio and the HUD react.
 
 export type GameEvent =
-  | { type: 'jump' }
   | { type: 'land'; speed: number }
-  | { type: 'step'; height: number }
-  | { type: 'jumppad'; padId: number }
   | { type: 'weaponSwitch'; weapon: WeaponId }
   | { type: 'fire'; weapon: WeaponId; projId: number; pos: Vec3; dir: Vec3 }
   | {
@@ -132,9 +97,8 @@ export type GameEvent =
       projId: number;
       pos: Vec3;
       normal: Vec3;
-      /** Hit a target directly rather than the world. */
+      /** Hit a target directly rather than the ground. */
       direct: boolean;
-      mat: string | null;
     }
   | { type: 'projectileExpired'; projId: number }
   | {
