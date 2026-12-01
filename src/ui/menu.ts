@@ -18,6 +18,8 @@ export interface MenuCallbacks {
   onChange(): void;
   onResetStats(): void;
   onRespawn(): void;
+  /** A setting that only takes effect at start-up changed: start again. */
+  onRestart(): void;
 }
 
 const CONTROLS: [string, string][] = [
@@ -114,7 +116,9 @@ export class Menu {
     numeric('Field of view', 'fov', (v) => `${v}`);
     numeric('Zoom field of view', 'zoomFov', (v) => `${v}`);
     numeric('Volume', 'volume', percent);
-    numeric('Render scale', 'renderScale', percent);
+    numeric('Resolution', 'renderScale', percent);
+    this.toggle(form, 'Auto resolution (hold frame rate)', 'autoScale');
+    this.toggle(form, 'Smooth edges (reloads)', 'antialias');
     numeric('Crosshair size', 'crosshairSize', (v) => v.toFixed(1));
     this.choice(form, 'Crosshair', 'crosshairStyle', [
       ['cross', 'Cross'],
@@ -135,9 +139,15 @@ export class Menu {
     const defaults = el('button', 'ghost', 'Default settings');
     defaults.addEventListener('click', () => {
       // Tuning has its own reset.
-      const { tuning } = this.settings;
+      const { tuning, antialias } = this.settings;
       Object.assign(this.settings, DEFAULT_SETTINGS);
       this.settings.tuning = tuning;
+      if (this.settings.antialias !== antialias) {
+        this.refresh();
+        this.changed();
+        this.cb.onRestart();
+        return;
+      }
       this.refresh();
       this.changed();
     });
@@ -338,7 +348,12 @@ export class Menu {
     return panel;
   }
 
-  private toggle(form: HTMLElement, label: string, key: 'viewBob' | 'invertY' | 'showFps' | 'botsShoot', first = false): void {
+  private toggle(
+    form: HTMLElement,
+    label: string,
+    key: 'viewBob' | 'invertY' | 'showFps' | 'botsShoot' | 'autoScale' | 'antialias',
+    first = false,
+  ): void {
     const control = this.row(form, label, first);
     const input = el('input');
     input.type = 'checkbox';
@@ -348,6 +363,8 @@ export class Menu {
     input.addEventListener('change', () => {
       this.settings[key] = input.checked;
       this.changed();
+      // The canvas is created with or without smoothing, once.
+      if (key === 'antialias') this.cb.onRestart();
     });
     control.append(input);
     this.refreshers.push(refresh);

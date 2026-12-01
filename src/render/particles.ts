@@ -39,13 +39,22 @@ void main() {
 }
 `;
 
+// Two shapes from one shader. A glow fades smoothly from its centre to
+// nothing at its edge. A disc (asked for with an alpha above 1) is solid
+// nearly to its edge: a ball of light with a definite size, white-hot in the
+// middle and its own colour towards the rim.
 const FRAG = /* glsl */ `
 varying vec2 vUv;
 varying vec4 vColor;
 void main() {
   float d = length(vUv);
-  float a = 1.0 - smoothstep(0.0, 1.0, d);
-  gl_FragColor = vec4(vColor.rgb, vColor.a * a * a);
+  if (vColor.a > 1.0) {
+    float edge = 1.0 - smoothstep(0.8, 1.0, d);
+    gl_FragColor = vec4(mix(vec3(1.0), vColor.rgb, d * d), (vColor.a - 1.0) * edge);
+  } else {
+    float a = 1.0 - smoothstep(0.0, 1.0, d);
+    gl_FragColor = vec4(vColor.rgb, vColor.a * a * a);
+  }
 }
 `;
 
@@ -134,7 +143,15 @@ export class ParticleSystem {
    * shots), however many of them there are. Call before update().
    */
   sprite(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number): void {
-    this.frame.push(x, y, z, size, r, g, b, a);
+    this.frame.push(x, y, z, size, r, g, b, a > 1 ? 1 : a);
+  }
+
+  /**
+   * Draw one solid ball of light this frame, `size` across: bright white in
+   * the middle, the given colour at its rim, with a definite edge. `a` is 0..1.
+   */
+  disc(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number): void {
+    this.frame.push(x, y, z, size, r, g, b, 1 + (a > 1 ? 1 : a));
   }
 
   update(dt: number): void {

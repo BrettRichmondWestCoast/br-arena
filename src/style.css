@@ -47,11 +47,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* No backdrop blur: it makes the browser re-filter the game behind every panel on every frame. */
 .panel {
   background: var(--panel);
   border: 1px solid var(--panel-edge);
   border-radius: 6px;
-  backdrop-filter: blur(3px);
 }
 
 /* crosshair */

@@ -5,16 +5,17 @@
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx';
 import { Input, type LockResult } from './input/input';
+import { AutoScale } from './render/autoScale';
 import { Dust } from './render/dust';
 import { Effects } from './render/effects';
 import { Gfx, quakeFovToVertical } from './render/gfx';
 import { ProjectileViews } from './render/projectileViews';
 import { Sky } from './render/sky';
 import { TargetViews } from './render/targetViews';
-import { buildBeacons, buildTerrainMesh, createTerrainUniforms } from './render/terrainMesh';
+import { type Ground, type TerrainUniforms, buildBeacons, buildTerrainMesh, createTerrainUniforms } from './render/terrainMesh';
 import { createGlowTexture } from './render/textures';
 import { ViewModel } from './render/viewmodel';
-import { ENERGY_MAX, GLIDE_HOVER, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
+import { ENERGY_MAX, GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import { buildDuneSea } from './sim/maps/duneSea';
 import { type GameEvent, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
@@ -55,8 +56,9 @@ export class Game {
   private targets!: TargetViews;
   private viewmodel!: ViewModel;
   private dust!: Dust;
-  /** The terrain shader's copy of the eye position. */
-  private terrainCam!: THREE.Vector3;
+  /** The ground, and its shader's inputs: both are told where the eye is every frame. */
+  private ground!: Ground;
+  private groundUniforms!: TerrainUniforms;
 
   private state: State = 'loading';
   /** Until the first Play, the arena runs in the background behind the menu. */
@@ -83,6 +85,10 @@ export class Game {
   private zoomAmount = 0;
   private nextSpawn = 1;
   private idleTime = 0;
+  /** Chooses the resolution that keeps the frame rate up, from the frame rate measured here. */
+  private readonly auto = new AutoScale();
+  private rateTime = 0;
+  private rateFrames = 0;
   private reportedEventError = false;
   /** View yaw of the spawn point last used, restored when attract mode ends. */
   private spawnYaw = 0;
@@ -93,7 +99,7 @@ export class Game {
   private warnedBounds = false;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
-    this.gfx = new Gfx(canvas);
+    this.gfx = new Gfx(canvas, this.settings.antialias);
     this.fovV = quakeFovToVertical(this.settings.fov);
     this.world = new World(buildDuneSea());
     this.input = new Input(canvas, this.settings);
@@ -110,6 +116,15 @@ export class Game {
         this.world.respawnPlayer(this.nextSpawn++);
         this.drainEvents();
         this.menu.setNote('Moved to a spawn point.');
+      },
+      onRestart: () => {
+        this.menu.setNote('Restarting…');
+        try {
+          location.reload();
+        } catch {
+          // Fall through to the note below.
+        }
+        window.setTimeout(() => this.menu.setNote('Reload the page for that to take effect.'), 2500);
       },
     });
 
@@ -140,14 +155,14 @@ export class Game {
       if (this.state === 'playing' && this.freeLook) this.pause();
     });
     window.addEventListener('resize', () => {
-      if (this.gfx.resize(this.settings.renderScale)) this.redraw();
+      if (this.gfx.resize(this.renderScale())) this.redraw();
     });
   }
 
   /** Build the level and everything that draws it, then start the frame loop. */
   async init(): Promise<void> {
     const { gfx, world } = this;
-    gfx.resize(this.settings.renderScale);
+    gfx.resize(this.renderScale());
     this.applySettings();
 
     const map = world.map;
@@ -157,9 +172,11 @@ export class Game {
     gfx.camera.far = 6000;
     gfx.camera.updateProjectionMatrix();
     const uniforms = createTerrainUniforms(map);
-    this.terrainCam = uniforms.camPos.value;
-    const mesh = await buildTerrainMesh(map, uniforms, gfx.renderer.capabilities.getMaxAnisotropy(), (f) => this.menu.setLoading(f));
-    gfx.scene.add(mesh.group, buildBeacons(map), new Sky(map.sunDir).mesh);
+    this.groundUniforms = uniforms;
+    const terrain = await buildTerrainMesh(map, uniforms, (f) => this.menu.setLoading(f));
+    this.ground = terrain.ground;
+    gfx.terrainDepth = this.ground.depthMaterial;
+    gfx.scene.add(this.ground.group, buildBeacons(map), new Sky(map.sunDir).mesh);
     this.dust = new Dust();
     gfx.scene.add(this.dust.lines);
     this.effects = new Effects(gfx.scene, uniforms);
@@ -176,9 +193,7 @@ export class Game {
     this.state = 'menu';
     this.menu.setLoading(null);
     this.menu.show(false);
-    console.info(
-      `[arena] ${map.name}: ${mesh.chunks} terrain chunks, ${mesh.triangles} triangles at full detail, built in ${Math.round(mesh.bakeMs)} ms`,
-    );
+    console.info(`[arena] ${map.name}: ground mesh of ${this.ground.triangles} triangles, built in ${Math.round(terrain.bakeMs)} ms`);
 
     this.last = performance.now();
     requestAnimationFrame(this.frame);
@@ -216,8 +231,16 @@ export class Game {
     lance.refire = t.lanceRefire;
     this.sfx.setVolume(s.volume);
     this.hud.applySettings();
-    this.gfx.resize(s.renderScale);
+    this.gfx.resize(this.renderScale());
     this.redraw();
+  }
+
+  /** The fraction of full resolution to draw at right now. */
+  private renderScale(): number {
+    const s = this.settings;
+    const scale = s.autoScale ? s.renderScale * this.auto.scale : s.renderScale;
+    this.hud.renderScale = scale;
+    return scale;
   }
 
   /**
@@ -463,17 +486,51 @@ export class Game {
     let dt = (now - this.last) / 1000;
     this.last = now;
     if (!(dt > 0)) dt = 0;
+    /** The true time since the last frame: what the frame rate is measured from. */
+    const elapsed = dt;
     if (dt > 0.1) dt = 0.1; // tab was in the background, or a long hitch
     if (this.manualStepping) return;
     if (this.state === 'menu' && !this.attract) {
       // Paused: nothing is moving, so redraw only a few times a second
       // (enough to follow setting changes and resizes) and spare the GPU.
       this.idleTime += dt;
+      this.rateTime = 0;
+      this.rateFrames = 0;
       if (this.idleTime < 0.12) return;
       this.idleTime = 0;
+      this.step(dt);
+      return;
     }
+    const before = performance.now();
     this.step(dt);
+    // What a frame costs in script, smoothed, for the FPS readout.
+    this.hud.frameMs += (performance.now() - before - this.hud.frameMs) * 0.05;
+    this.measureRate(elapsed);
   };
+
+  /**
+   * Keep count of the frame rate actually achieved, half a second at a time,
+   * and let the resolution follow it if that is switched on.
+   */
+  private measureRate(dt: number): void {
+    if (dt > 0.5 || dt <= 0) {
+      // The tab was away, or something stalled: not a measurement of anything.
+      // (A machine that is merely slow still counts: it needs this most.)
+      this.rateTime = 0;
+      this.rateFrames = 0;
+      return;
+    }
+    this.rateTime += dt;
+    this.rateFrames++;
+    if (this.rateTime < 0.5) return;
+    const fps = this.rateFrames / this.rateTime;
+    this.rateTime = 0;
+    this.rateFrames = 0;
+    if (this.settings.autoScale && this.auto.update(fps)) {
+      // Changing the canvas size wipes it, so draw this frame again at the new size.
+      if (this.gfx.resize(this.renderScale())) this.redraw();
+    }
+  }
 
   /** Advance by `dt` seconds of real time and draw. */
   step(dt: number): void {
@@ -549,7 +606,7 @@ export class Game {
     const altitude = Math.max(0, cam.position.y - GLIDE_HOVER - ground);
     const pool = Math.max(0, 1 - altitude / 16);
     if (pool > 0) {
-      effects.frameLight(cam.position.x, ground + 1.6, cam.position.z, 0.2 * pool, 0.18 * pool, 0.15 * pool, 6 + altitude * 0.6);
+      effects.frameLight(cam.position.x, ground + GLIDE_HOVER * 0.9, cam.position.z, 0.22 * pool, 0.2 * pool, 0.16 * pool, 8.5 + altitude * 0.6);
     }
 
     if (running && dt > 0) {
@@ -562,7 +619,7 @@ export class Game {
         }
       }
       if (p.boosting) {
-        effects.boostExhaust(cam.position.x, cam.position.y - 0.9, cam.position.z, p.velocity.x, p.velocity.y, p.velocity.z, EXHAUST[0], EXHAUST[1], EXHAUST[2]);
+        effects.boostExhaust(cam.position.x, cam.position.y - GLIDE_RADIUS, cam.position.z, p.velocity.x, p.velocity.y, p.velocity.z, EXHAUST[0], EXHAUST[1], EXHAUST[2]);
       }
       // The bots leave the same traces, which is how you read what they are doing from afar.
       for (let i = 0; i < world.targets.length; i++) {
@@ -574,7 +631,7 @@ export class Game {
         const c = this.targets.colorOf(t.id);
         const v = b.velocity;
         if (b.skiing && Math.random() < dt * 40) effects.skiSpray(b.origin.x, b.origin.y, b.origin.z, v.x, v.y, v.z, c.r, c.g, c.b);
-        if (b.boosting && Math.random() < dt * 50) effects.boostExhaust(t.pos.x, t.pos.y - 0.6, t.pos.z, v.x, v.y, v.z, c.r, c.g, c.b);
+        if (b.boosting && Math.random() < dt * 50) effects.boostExhaust(t.pos.x, t.pos.y - t.radius * 0.8, t.pos.z, v.x, v.y, v.z, c.r, c.g, c.b);
       }
     }
 
@@ -619,7 +676,10 @@ export class Game {
       prev.y + (p.origin.y - prev.y) * alpha + GLIDE_HOVER + this.landDip,
       prev.z + (p.origin.z - prev.z) * alpha,
     );
-    this.terrainCam.copy(cam.position);
+    this.groundUniforms.camPos.value.copy(cam.position);
+    // The ground mesh is centred on the eye, in whole steps so its vertices never slide over the heights.
+    const snap = this.ground.snap;
+    this.groundUniforms.clipCentre.value.set(Math.round(cam.position.x / snap) * snap, Math.round(cam.position.z / snap) * snap);
     // View angles come straight from the mouse: no interpolation, no added
     // latency. Shake and lean only ever roll the view about its own axis, so
     // the centre of the screen is always exactly where shots will go.
@@ -635,6 +695,8 @@ export class Game {
     else this.fovV = targetV;
     if (Math.abs(this.fovV - targetV) < 0.01) this.fovV = targetV;
     gfx.setVerticalFov(this.fovV);
+    // Only the part of the ground the view can take in is drawn.
+    this.ground.aim(input.yaw, input.pitch, this.fovV * DEG, cam.aspect);
     const zoomV = quakeFovToVertical(this.settings.zoomFov);
     this.zoomAmount = zoomV < baseV ? Math.min(1, Math.max(0, (baseV - this.fovV) / (baseV - zoomV))) : 0;
     // Keep the mouse feeling the same on screen while zoomed.

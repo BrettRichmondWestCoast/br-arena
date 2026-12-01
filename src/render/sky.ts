@@ -43,10 +43,15 @@ void main() {
   vec3 col = mix(horizon, midColor, smoothstep(0.0, 0.3, up));
   col = mix(col, zenithColor, smoothstep(0.18, 0.85, up));
 
-  // The sun itself, low and large, and the glow around it.
-  float sd = max(dot(d, normalize(sunDir)), 0.0);
-  col += vec3(1.0, 0.5, 0.22) * pow(sd, 6.0) * 0.3;
-  col += vec3(1.0, 0.66, 0.36) * pow(sd, 60.0) * 0.5;
+  // The sun itself, low and large, and the glow around it. (Powers by
+  // repeated squaring: sd^6 and sd^64.)
+  float sd = max(dot(d, sunDir), 0.0);
+  float sd2 = sd * sd;
+  float sd4 = sd2 * sd2;
+  float sd16 = sd4 * sd4;
+  sd16 *= sd16;
+  col += vec3(1.0, 0.5, 0.22) * (sd4 * sd2 * 0.3);
+  col += vec3(1.0, 0.66, 0.36) * (sd16 * sd16 * sd16 * sd16 * 0.5);
   col += vec3(1.0, 0.86, 0.6) * smoothstep(0.99962, 0.99985, sd);
 
   // A scattering of stars high up.
@@ -88,7 +93,8 @@ export class Sky {
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), material);
     this.mesh.name = 'sky';
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1000;
+    // After the ground, at the far plane: only the pixels where sky actually shows are shaded.
+    this.mesh.renderOrder = 1000;
   }
 
 }

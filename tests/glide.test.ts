@@ -561,6 +561,7 @@ describe('dune sea', () => {
   it('starts the player on a crest, and holding ski alone builds real speed', () => {
     for (let i = 0; i < map.spawns.length; i++) {
       const w = new World(map);
+      w.botsShoot = false; // this is about the ground, not about who is shooting
       w.respawnPlayer(i);
       const p = w.player;
       const startY = p.origin.y;

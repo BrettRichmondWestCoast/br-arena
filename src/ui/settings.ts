@@ -108,8 +108,12 @@ export interface Settings {
   crosshairStyle: CrosshairStyle;
   crosshairColor: string;
   crosshairSize: number;
-  /** Fraction of native resolution to render at. */
+  /** Fraction of native resolution to render at (the most, when the resolution is automatic). */
   renderScale: number;
+  /** Lower the resolution as needed to hold the best frame rate the display can show. */
+  autoScale: boolean;
+  /** Smooth jagged edges, at some cost in frame rate. Fixed when the page loads. */
+  antialias: boolean;
   tuning: Tuning;
 }
 
@@ -126,6 +130,8 @@ export const DEFAULT_SETTINGS: Settings = {
   crosshairColor: '#7dff8a',
   crosshairSize: 1,
   renderScale: 1,
+  autoScale: true,
+  antialias: false,
   tuning: { ...DEFAULT_TUNING },
 };
 

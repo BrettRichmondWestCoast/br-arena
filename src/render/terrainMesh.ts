@@ -1,12 +1,18 @@
 // Renders a heightfield as smooth, untextured sand.
 //
-// Built for frame rate. Lighting (low sun with soft shadows, sky light) is
-// computed once per grid vertex at load and stored as vertex colour, so the
-// fragment shader has almost nothing to do: add a few dynamic lights, a faint
-// ripple near the camera so speed is readable, and distance haze. The ground
-// is split into chunks that are frustum-culled and drawn at one of three
-// levels of detail by distance, which keeps a two-and-a-half kilometre
-// landscape to a few tens of thousands of triangles on screen.
+// Built for frame rate. The ground is ONE mesh: a set of square rings centred
+// on the camera, each twice as coarse as the one inside it, whose vertices
+// read their heights from a texture as they are drawn. It moves with the
+// camera in steps of the coarsest ring's spacing, so every vertex always
+// lands on the same height samples: nothing swims, and the finest ring is
+// the simulation's own grid. That makes all the ground, out to the horizon,
+// two draw calls: depth first, then colour, so each pixel is shaded once
+// however many hills lie behind one another.
+//
+// Lighting (low sun with soft shadows, sky light, beacon glow) is baked at
+// load into one texture laid over the whole map. The fragment shader looks
+// that up, adds whichever dynamic lights are on and a faint ripple near the
+// camera so speed is readable, and fades to haze worked out per vertex.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -15,6 +21,12 @@ import type { Heightfield } from '../sim/terrain';
 
 export const TERRAIN_DLIGHTS = 6;
 export const TERRAIN_RINGS = 3;
+/**
+ * The ground is also on this layer, so the renderer can draw it on its own
+ * first, depth only: after that each of its pixels is shaded exactly once,
+ * however many hills lie behind one another.
+ */
+export const TERRAIN_LAYER = 1;
 
 /** Horizon colours for the dusk look, shared with the sky so haze and sky meet seamlessly. */
 export const DUSK = {
@@ -27,7 +39,29 @@ export const DUSK = {
 const SAND_LIGHT: RGB = [0.9, 0.77, 0.6];
 const SAND_DARK: RGB = [0.8, 0.64, 0.5];
 
+/** Cells along one side of each ring of the ground mesh, and how many rings there are. */
+const RING_CELLS = 128;
+const RING_LEVELS = 5;
+/**
+ * The ground mesh is cut like a cake into this many wedges about its centre,
+ * so that only the ones in front of the camera need drawing. Everything
+ * within CORE_RADIUS of the centre is always drawn, because the camera is
+ * somewhere in there and can see the ground around it in any direction.
+ */
+const WEDGES = 16;
+const CORE_RADIUS = 160;
+/** Brightness down the middle of a beacon pillar seen from afar (over 1 burns out to white). */
+const BEACON_STRENGTH = 1.7;
+
 export interface TerrainUniforms {
+  /** The heights themselves, one texel per sample, read by the vertex shader. */
+  heightTex: { value: THREE.Texture | null };
+  /** World (x, z) of height sample (0, 0), samples per metre, and samples per side. */
+  mapOrigin: { value: number };
+  mapInvCell: { value: number };
+  mapSize: { value: number };
+  /** Where the ground mesh is centred this frame: the camera, snapped to the coarsest ring's spacing. */
+  clipCentre: { value: THREE.Vector2 };
   /**
    * Baked light for the whole terrain, one texel per height sample: surface
    * normal (x, z), how much sun reaches it, and how strongly a beacon lights it.
@@ -50,10 +84,13 @@ export interface TerrainUniforms {
   fogDensity: { value: number };
   dlPos: { value: THREE.Vector4[] };
   dlColor: { value: THREE.Vector3[] };
+  /** How many of the lights are in use this frame: the shader stops there. */
+  lightCount: { value: number };
   /** Expanding rings of light on the ground: xyz centre, w current radius. */
   ringPos: { value: THREE.Vector4[] };
   /** rgb colour (premultiplied by strength), w band width. */
   ringCol: { value: THREE.Vector4[] };
+  ringCount: { value: number };
 }
 
 export function createTerrainUniforms(map: MapData): TerrainUniforms {
@@ -61,6 +98,11 @@ export function createTerrainUniforms(map: MapData): TerrainUniforms {
   const t = map.terrain;
   const n = t.cells + 1;
   return {
+    heightTex: { value: null },
+    mapOrigin: { value: t.origin },
+    mapInvCell: { value: 1 / t.cellSize },
+    mapSize: { value: n },
+    clipCentre: { value: new THREE.Vector2() },
     lightTex: { value: null },
     poolTex: { value: null },
     // Texel centres sit exactly on the height samples.
@@ -77,21 +119,62 @@ export function createTerrainUniforms(map: MapData): TerrainUniforms {
     fogDensity: { value: 1 / 1500 },
     dlPos: { value: Array.from({ length: TERRAIN_DLIGHTS }, () => new THREE.Vector4(0, -1e4, 0, 1)) },
     dlColor: { value: Array.from({ length: TERRAIN_DLIGHTS }, () => new THREE.Vector3()) },
+    lightCount: { value: 0 },
     ringPos: { value: Array.from({ length: TERRAIN_RINGS }, () => new THREE.Vector4(0, -1e4, 0, 0)) },
     ringCol: { value: Array.from({ length: TERRAIN_RINGS }, () => new THREE.Vector4(0, 0, 0, 1)) },
+    ringCount: { value: 0 },
   };
 }
 
+/**
+ * Where a vertex of the ground mesh is in the world. `position` holds its
+ * offset from the mesh's centre in x and z, and in y how far a skirt vertex
+ * hangs below the surface (0 for the surface itself). Beyond the edge of the
+ * map the outermost samples carry on for ever, and those are level.
+ *
+ * Shared by the depth and colour passes, which must agree to the last bit.
+ */
+const GROUND_POSITION = /* glsl */ `
+uniform sampler2D heightTex;
+uniform float mapOrigin;
+uniform float mapInvCell;
+uniform float mapSize;
+uniform vec2 clipCentre;
+vec4 groundPosition() {
+  vec2 xz = position.xz + clipCentre;
+  ivec2 cell = ivec2(clamp(floor((xz - mapOrigin) * mapInvCell + 0.5), 0.0, mapSize - 1.0));
+  return vec4(xz.x, texelFetch(heightTex, cell, 0).r - position.y, xz.y, 1.0);
+}
+`;
+
+// Everything that changes slowly across the ground is worked out per vertex
+// (the haze, and how close the ripples are), leaving the per-pixel work as
+// one texture lookup, a little lighting arithmetic, and whichever dynamic
+// lights happen to be on.
 const VERT = /* glsl */ `
+${GROUND_POSITION}
+uniform vec3 camPos;
+uniform vec2 sunAz;
+uniform vec3 fogWarm;
+uniform vec3 fogCool;
+uniform float fogDensity;
 varying vec3 vWorld;
+varying vec4 vHaze;
+varying float vNear;
 void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vec4 wp = groundPosition();
   vWorld = wp.xyz;
+  // Haze towards the horizon, warm on the sunward side.
+  vec3 toVert = wp.xyz - camPos;
+  float dist = length(toVert);
+  float s = dot(toVert.xz, sunAz) / max(length(toVert.xz), 1e-4) * 0.5 + 0.5;
+  vHaze = vec4(mix(fogCool, fogWarm, s * s), 1.0 - exp(-pow(dist * fogDensity, 1.5)));
+  vNear = max(1.0 - dist / 75.0, 0.0);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
 
-// All of the shading comes from two textures laid over the whole terrain, so
+// All of the shading comes from one texture laid over the whole terrain, so
 // it is the same whatever level of detail the geometry underneath is at, and
 // a shadow's edge is a smooth line rather than a row of triangle teeth.
 const FRAG = /* glsl */ `
@@ -103,16 +186,15 @@ uniform vec3 sunDir;
 uniform vec3 sunColor;
 uniform vec3 skyColor;
 uniform vec3 ambientColor;
-uniform vec3 camPos;
-uniform vec2 sunAz;
-uniform vec3 fogWarm;
-uniform vec3 fogCool;
-uniform float fogDensity;
 uniform vec4 dlPos[${TERRAIN_DLIGHTS}];
 uniform vec3 dlColor[${TERRAIN_DLIGHTS}];
+uniform int lightCount;
 uniform vec4 ringPos[${TERRAIN_RINGS}];
 uniform vec4 ringCol[${TERRAIN_RINGS}];
+uniform int ringCount;
 varying vec3 vWorld;
+varying vec4 vHaze;
+varying float vNear;
 void main() {
   vec2 uv = vWorld.xz * texScale + texOffset;
   vec4 baked = texture2D(lightTex, uv);
@@ -125,23 +207,21 @@ void main() {
   // no pixel is near one, so almost none pays for the second lookup.
   if (baked.a > 0.004) light += textureLod(poolTex, uv, 0.0).rgb * baked.a;
   // Sand: one colour, drifting very slightly lighter on crests and darker on steep faces.
-  vec3 sand = mix(vec3(${SAND_DARK.join(', ')}), vec3(${SAND_LIGHT.join(', ')}), clamp(0.5 + (n.y - 0.92) * 4.0, 0.0, 1.0));
-  vec3 c = sand * light;
-  vec3 toFrag = vWorld - camPos;
-  float dist = length(toFrag);
+  vec3 c = mix(vec3(${SAND_DARK.join(', ')}), vec3(${SAND_LIGHT.join(', ')}), clamp(0.5 + (n.y - 0.92) * 4.0, 0.0, 1.0)) * light;
 
   // Wind ripples: barely there, and only close by. Without something on the
   // sand to slide past, there is no sense of how fast you are going.
-  float near = clamp(1.0 - dist / 75.0, 0.0, 1.0);
-  if (near > 0.0) {
+  if (vNear > 0.0) {
     vec2 p = vWorld.xz;
     float r = sin(dot(p, vec2(1.9, 1.1)) + sin(dot(p, vec2(-0.16, 0.27))) * 1.7);
-    c *= 1.0 + r * 0.04 * near * near;
+    c *= 1.0 + r * 0.04 * vNear * vNear;
   }
 
-  // Dynamic lights: shots and orbs light the sand as they pass.
+  // Dynamic lights: shots and orbs light the sand as they pass. Only the ones
+  // in use this frame are looked at, which is usually one or two.
   vec3 l = vec3(0.0);
   for (int i = 0; i < ${TERRAIN_DLIGHTS}; i++) {
+    if (i >= lightCount) break;
     vec3 d = dlPos[i].xyz - vWorld;
     float dl = length(d);
     float a = max(0.0, 1.0 - dl / dlPos[i].w);
@@ -149,6 +229,7 @@ void main() {
     l += dlColor[i] * (a * a * ndl);
   }
   for (int i = 0; i < ${TERRAIN_RINGS}; i++) {
+    if (i >= ringCount) break;
     float dr = (distance(vWorld, ringPos[i].xyz) - ringPos[i].w) / ringCol[i].w;
     l += ringCol[i].rgb * exp(-dr * dr);
   }
@@ -156,22 +237,9 @@ void main() {
   float m = max(c.r, max(c.g, c.b));
   if (m > 1.0) c = mix(c / m, vec3(1.0), min((m - 1.0) * 0.4, 0.7));
 
-  // Haze towards the horizon, warm on the sunward side.
-  float f = 1.0 - exp(-pow(dist * fogDensity, 1.5));
-  float s = dot(normalize(toFrag.xz + vec2(1e-5)), sunAz) * 0.5 + 0.5;
-  c = mix(c, mix(fogCool, fogWarm, s * s), f);
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(mix(c, vHaze.rgb, vHaze.a), 1.0);
 }
 `;
-
-/** Cells along one side of a chunk. Must divide the terrain size and be divisible by every LOD stride. */
-const CHUNK = 64;
-/** Brightness down the middle of a beacon pillar seen from afar (over 1 burns out to white). */
-const BEACON_STRENGTH = 1.7;
-const LOD_STRIDES = [1, 2, 4, 8];
-const LOD_DISTANCES = [0, 400, 800, 1500];
-/** Skirts hang this far below chunk edges to hide the seams between detail levels. */
-const SKIRT = 5;
 
 /** Radius of the pool of light a beacon throws on the sand. */
 const POOL_RADIUS = 110;
@@ -242,6 +310,8 @@ async function bake(t: Heightfield, map: MapData, onProgress?: (f: number) => vo
           step *= 1.09;
         }
       }
+      // The outermost samples also stand for everything beyond the map, which is open, sunlit plain.
+      if (i < 2 || j < 2 || i > n - 3 || j > n - 3) lit = 1;
       light[k * 4] = byte(nx * 0.5 + 0.5);
       light[k * 4 + 1] = byte(nz * 0.5 + 0.5);
       light[k * 4 + 2] = byte(lit);
@@ -265,18 +335,28 @@ async function bake(t: Heightfield, map: MapData, onProgress?: (f: number) => vo
       slice = performance.now();
     }
   }
+  // Soften the shadows by a texel each way: a hard edge stored at one sample
+  // per four metres would otherwise show as a staircase when seen up close.
+  const row = new Float32Array(n);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) row[i] = light[(j * n + i) * 4 + 2];
+    for (let i = 1; i < n - 1; i++) light[(j * n + i) * 4 + 2] = (row[i - 1] + 2 * row[i] + row[i + 1]) / 4;
+  }
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) row[j] = light[(j * n + i) * 4 + 2];
+    for (let j = 1; j < n - 1; j++) light[(j * n + i) * 4 + 2] = (row[j - 1] + 2 * row[j] + row[j + 1]) / 4;
+  }
   return light;
 }
 
 /** Wrap baked data as a smoothly filtered texture covering the terrain. */
-function lightTexture(data: Uint8Array, size: number, anisotropy: number): THREE.DataTexture {
+function lightTexture(data: Uint8Array, size: number): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = anisotropy;
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -318,114 +398,245 @@ function poolColorTexture(t: Heightfield, map: MapData): THREE.DataTexture {
   return tex;
 }
 
-/** Geometry for one chunk at one level of detail, positions relative to (cx, cy, cz). */
-function chunkGeometry(t: Heightfield, i0: number, j0: number, stride: number, cx: number, cy: number, cz: number): THREE.BufferGeometry {
+/** The heights as a texture the vertex shader can read, one sample per texel, unfiltered. */
+function heightTexture(t: Heightfield): THREE.DataTexture {
   const n = t.cells + 1;
-  const m = CHUNK / stride;
-  const side = m + 1;
-  const count = side * side + side * 4;
-  const pos = new Float32Array(count * 3);
-  let v = 0;
-  const put = (gi: number, gj: number, drop: number): void => {
-    pos[v * 3] = t.origin + gi * t.cellSize - cx;
-    pos[v * 3 + 1] = t.heights[gj * n + gi] - drop - cy;
-    pos[v * 3 + 2] = t.origin + gj * t.cellSize - cz;
-    v++;
-  };
-  for (let b = 0; b <= m; b++) for (let a = 0; a <= m; a++) put(i0 + a * stride, j0 + b * stride, 0);
+  // A copy: the texture hands its buffer to the GPU, and the simulation keeps its own.
+  const tex = new THREE.DataTexture(new Float32Array(t.heights), n, n, THREE.RedFormat, THREE.FloatType);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
-  const idx: number[] = [];
-  for (let b = 0; b < m; b++) {
-    for (let a = 0; a < m; a++) {
-      const k = b * side + a;
-      idx.push(k, k + side, k + 1, k + 1, k + side, k + side + 1);
+/** Which wedge of the ground mesh the point (x, z) from its centre belongs to, or -1 for the core. */
+export function wedgeOf(x: number, z: number): number {
+  if (x * x + z * z < CORE_RADIUS * CORE_RADIUS) return -1;
+  const turn = Math.atan2(z, x) / (Math.PI * 2);
+  return Math.floor((turn - Math.floor(turn)) * WEDGES) % WEDGES;
+}
+
+/**
+ * The ground mesh: square rings about the origin, the first a full grid of
+ * `cell`-sized squares and each one after it twice as coarse with the middle
+ * left out, where the finer ring is. Where two rings meet, the finer one has
+ * twice as many vertices along the join, so the surfaces can part by a
+ * little; a skirt hanging from each side of every join fills the gap.
+ *
+ * Returns the vertices, and the triangles sorted into the core and the wedges
+ * around it (see WEDGES).
+ */
+function ringGeometry(cell: number, cells: number, levels: number): { positions: Float32Array; core: number[]; wedges: number[][] } {
+  const half = cells / 2;
+  const quarter = cells / 4;
+  const positions: number[] = [];
+  const core: number[] = [];
+  const wedges: number[][] = Array.from({ length: WEDGES }, () => []);
+  /** File a triangle under the core or the wedge its centre lies in. */
+  const triangle = (a: number, b: number, c: number): void => {
+    const x = (positions[a * 3] + positions[b * 3] + positions[c * 3]) / 3;
+    const z = (positions[a * 3 + 2] + positions[b * 3 + 2] + positions[c * 3 + 2]) / 3;
+    const w = wedgeOf(x, z);
+    if (w < 0) core.push(a, b, c);
+    else wedges[w].push(a, b, c);
+  };
+  for (let level = 0; level < levels; level++) {
+    const s = cell * 2 ** level;
+    const ids = new Map<number, number>();
+    /** The surface vertex at grid position (i, j) of this ring. */
+    const vertex = (i: number, j: number): number => {
+      const key = (j + half) * (cells + 1) + (i + half);
+      let id = ids.get(key);
+      if (id === undefined) {
+        id = positions.length / 3;
+        positions.push(i * s, 0, j * s);
+        ids.set(key, id);
+      }
+      return id;
+    };
+    const inHole = (i: number, j: number): boolean => level > 0 && i >= -quarter && i < quarter && j >= -quarter && j < quarter;
+    for (let j = -half; j < half; j++) {
+      for (let i = -half; i < half; i++) {
+        if (inHole(i, j)) continue;
+        const a = vertex(i, j);
+        const b = vertex(i + 1, j);
+        const c = vertex(i, j + 1);
+        const d = vertex(i + 1, j + 1);
+        triangle(a, c, b);
+        triangle(b, c, d);
+      }
+    }
+    /** A strip hanging `drop` below the surface along the edge from (i0, j0) to (i1, j1). */
+    const skirt = (i0: number, j0: number, i1: number, j1: number, drop: number): void => {
+      const a = vertex(i0, j0);
+      const b = vertex(i1, j1);
+      const c = positions.length / 3;
+      positions.push(i0 * s, drop, j0 * s, i1 * s, drop, j1 * s);
+      triangle(a, c, b);
+      triangle(b, c, c + 1);
+    };
+    // Outer edge: this ring is the finer side of the join with the next one out.
+    for (let k = -half; k < half; k++) {
+      skirt(k, -half, k + 1, -half, s * 2);
+      skirt(k, half, k + 1, half, s * 2);
+      skirt(-half, k, -half, k + 1, s * 2);
+      skirt(half, k, half, k + 1, s * 2);
+    }
+    // Inner edge: the coarser side of the join with the ring inside.
+    if (level > 0) {
+      for (let k = -quarter; k < quarter; k++) {
+        skirt(k, -quarter, k + 1, -quarter, s);
+        skirt(k, quarter, k + 1, quarter, s);
+        skirt(-quarter, k, -quarter, k + 1, s);
+        skirt(quarter, k, quarter, k + 1, s);
+      }
     }
   }
-  // Skirts: a strip hanging down from each edge.
-  const edge = (at: (s: number) => [number, number], top: (s: number) => number): void => {
-    const base = v;
-    for (let s = 0; s <= m; s++) {
-      const [gi, gj] = at(s);
-      put(gi, gj, SKIRT * stride);
-    }
-    for (let s = 0; s < m; s++) idx.push(top(s), base + s, top(s + 1), top(s + 1), base + s, base + s + 1);
-  };
-  edge((s) => [i0 + s * stride, j0], (s) => s);
-  edge((s) => [i0 + s * stride, j0 + CHUNK], (s) => m * side + s);
-  edge((s) => [i0, j0 + s * stride], (s) => s * side);
-  edge((s) => [i0 + CHUNK, j0 + s * stride], (s) => s * side + m);
+  return { positions: new Float32Array(positions), core, wedges };
+}
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1));
-  geo.computeBoundingSphere();
-  return geo;
+/**
+ * The ground, as two meshes sharing their vertices: the core, which is always
+ * drawn, and the wedges, of which `aim` selects the ones the camera can see.
+ */
+export class Ground {
+  readonly group = new THREE.Group();
+  /** Draws the same ground, depth only. */
+  readonly depthMaterial: THREE.ShaderMaterial;
+  /** The mesh is re-centred on the camera in steps of this many metres. */
+  readonly snap: number;
+  readonly triangles: number;
+  /** The wedges chosen by the last call to aim(): this many, starting at this one and going round. */
+  firstWedge = 0;
+  wedgeCount = WEDGES;
+  private readonly arc: THREE.BufferGeometry;
+  /** Where each wedge's triangles start in the arc's index list, which holds every wedge twice over. */
+  private readonly starts: number[] = [];
+  private readonly total: number;
+
+  constructor(cellSize: number, uniforms: TerrainUniforms) {
+    const { positions, core, wedges } = ringGeometry(cellSize, RING_CELLS, RING_LEVELS);
+    this.snap = cellSize * 2 ** (RING_LEVELS - 1);
+    const position = new THREE.BufferAttribute(positions, 3);
+
+    const coreGeometry = new THREE.BufferGeometry();
+    coreGeometry.setAttribute('position', position);
+    coreGeometry.setIndex(new THREE.BufferAttribute(new Uint32Array(core), 1));
+
+    // Every wedge twice, one lap after another: any run of neighbouring
+    // wedges, including one that wraps past the last, is then one unbroken
+    // stretch of the list and so one draw call.
+    const list: number[] = [];
+    for (let lap = 0; lap < 2; lap++) {
+      for (const w of wedges) {
+        this.starts.push(list.length);
+        for (let i = 0; i < w.length; i++) list.push(w[i]);
+      }
+    }
+    this.starts.push(list.length);
+    this.total = list.length / 2;
+    this.arc = new THREE.BufferGeometry();
+    this.arc.setAttribute('position', position);
+    this.arc.setIndex(new THREE.BufferAttribute(new Uint32Array(list), 1));
+    this.triangles = (core.length + this.total) / 3;
+
+    const shared = uniforms as unknown as Record<string, THREE.IUniform>;
+    const material = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      uniforms: shared,
+      // Skirts are seen from either side; nothing else is ever seen from below.
+      side: THREE.DoubleSide,
+    });
+    // Depth only, from exactly the same positions, pushed back a hair: the
+    // colour pass that follows then always passes the depth test where it is
+    // the nearest surface, and fails everywhere it would have been drawn over.
+    this.depthMaterial = new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `
+        ${GROUND_POSITION}
+        void main() {
+          gl_Position = projectionMatrix * viewMatrix * groundPosition();
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        void main() {
+          gl_FragColor = vec4(0.0);
+        }
+      `,
+      uniforms: shared,
+      colorWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 2,
+    });
+
+    this.group.name = 'terrain';
+    for (const geometry of [coreGeometry, this.arc]) {
+      const mesh = new THREE.Mesh(geometry, material);
+      // It is wherever the camera is: there is nothing to cull or to move.
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.layers.enable(TERRAIN_LAYER);
+      // The core is nearest, so it goes first and hides what it can of the rest.
+      mesh.renderOrder = geometry === coreGeometry ? -2 : -1;
+      this.group.add(mesh);
+    }
+  }
+
+  /**
+   * Choose which wedges to draw for a camera looking along `yaw` and `pitch`
+   * (radians, as the game measures them) with the given fields of view.
+   * Returns how many triangles of the ground that leaves.
+   */
+  aim(yaw: number, pitch: number, verticalFov: number, aspect: number): number {
+    const tanV = Math.tan(verticalFov / 2);
+    const tanH = tanV * aspect;
+    // How far to either side of straight ahead the corners of the view reach,
+    // measured round the compass. It widens as the view tilts up or down, and
+    // once the view takes in the point overhead or underfoot it is everything.
+    const ahead = Math.cos(Math.abs(pitch)) - tanV * Math.sin(Math.abs(pitch));
+    let first = 0;
+    let count = WEDGES;
+    if (ahead > 0.12) {
+      // Plus a margin, because wedges are measured from the mesh's centre and the camera is only near it.
+      const reach = Math.atan2(tanH, ahead) + (24 * Math.PI) / 180;
+      if (reach < Math.PI) {
+        // The game's yaw 0 looks down -z and turns anticlockwise seen from above.
+        const heading = Math.atan2(-Math.cos(yaw), -Math.sin(yaw));
+        const size = (Math.PI * 2) / WEDGES;
+        const from = Math.floor((heading - reach) / size);
+        const to = Math.floor((heading + reach) / size);
+        count = Math.min(WEDGES, to - from + 1);
+        first = ((from % WEDGES) + WEDGES) % WEDGES;
+      }
+    }
+    this.firstWedge = first;
+    this.wedgeCount = count;
+    const start = this.starts[first];
+    const end = this.starts[first + count];
+    this.arc.setDrawRange(start, end - start);
+    return (this.group.children[0] as THREE.Mesh).geometry.index!.count / 3 + (end - start) / 3;
+  }
 }
 
 export interface TerrainMesh {
-  group: THREE.Group;
-  /** Triangles at full detail, and how many chunks there are. */
-  triangles: number;
-  chunks: number;
+  ground: Ground;
   bakeMs: number;
 }
 
-export async function buildTerrainMesh(
-  map: MapData,
-  uniforms: TerrainUniforms,
-  maxAnisotropy: number,
-  onProgress?: (f: number) => void,
-): Promise<TerrainMesh> {
+export async function buildTerrainMesh(map: MapData, uniforms: TerrainUniforms, onProgress?: (f: number) => void): Promise<TerrainMesh> {
   const t0 = performance.now();
   const t = map.terrain;
-  if (t.cells % CHUNK !== 0) throw new Error('terrain size must be a multiple of the chunk size');
   const light = await bake(t, map, onProgress);
-  // A little anisotropic filtering keeps the shading crisp where the ground is seen edge-on.
-  uniforms.lightTex.value = lightTexture(light, t.cells + 1, Math.min(4, maxAnisotropy));
+  uniforms.lightTex.value = lightTexture(light, t.cells + 1);
   uniforms.poolTex.value = poolColorTexture(t, map);
-
-  const material = new THREE.ShaderMaterial({
-    vertexShader: VERT,
-    fragmentShader: FRAG,
-    uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
-    // Skirts are seen from either side; nothing else is ever seen from below.
-    side: THREE.DoubleSide,
-  });
-
-  const group = new THREE.Group();
-  group.name = 'terrain';
-  const perSide = t.cells / CHUNK;
-  let triangles = 0;
-  let slice = performance.now();
-  for (let cj = 0; cj < perSide; cj++) {
-    for (let ci = 0; ci < perSide; ci++) {
-      const i0 = ci * CHUNK;
-      const j0 = cj * CHUNK;
-      const cx = t.origin + (i0 + CHUNK / 2) * t.cellSize;
-      const cz = t.origin + (j0 + CHUNK / 2) * t.cellSize;
-      const cy = t.at(i0 + CHUNK / 2, j0 + CHUNK / 2);
-      // Out past the rim nobody ever gets close: only the coarsest level is built.
-      const remote = Math.hypot(cx, cz) > map.playRadius + 320;
-      const lod = new THREE.LOD();
-      lod.position.set(cx, cy, cz);
-      for (let level = remote ? LOD_STRIDES.length - 1 : 0; level < LOD_STRIDES.length; level++) {
-        const mesh = new THREE.Mesh(chunkGeometry(t, i0, j0, LOD_STRIDES[level], cx, cy, cz), material);
-        mesh.matrixAutoUpdate = false;
-        lod.addLevel(mesh, remote ? 0 : LOD_DISTANCES[level], 0.06);
-        if (level === 0) triangles += (CHUNK * CHUNK * 2) | 0;
-      }
-      lod.updateMatrix();
-      lod.matrixAutoUpdate = false;
-      group.add(lod);
-    }
-    if (performance.now() - slice > 14) {
-      onProgress?.(0.8 + (cj / perSide) * 0.2);
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      slice = performance.now();
-    }
-  }
+  uniforms.heightTex.value = heightTexture(t);
+  const ground = new Ground(t.cellSize, uniforms);
   onProgress?.(1);
-  return { group, triangles, chunks: perSide * perSide, bakeMs: performance.now() - t0 };
+  return { ground, bakeMs: performance.now() - t0 };
 }
 
 const BEACON_VERT = /* glsl */ `

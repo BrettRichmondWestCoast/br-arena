@@ -3,7 +3,7 @@
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
 
-![Skiing through the Dune Sea at 139 km/h as a lance bolt reaches its target](docs/dune-sea.jpg)
+![Cresting a dune at 189 km/h as a lance bolt reaches a bot](docs/dune-sea.jpg)
 
 Built with [three.js](https://threejs.org/), TypeScript and Vite. No art or audio assets: everything you see is
 generated at load time and every sound is synthesised.
@@ -19,6 +19,20 @@ Other scripts: `npm run build` (type-check and bundle to `dist/`), `npm run prev
 `npm test` (simulation unit tests), `npm run typecheck`.
 
 A desktop browser with a keyboard and mouse is required.
+
+### Frame rate
+
+The game is built to run as fast as the display can show. A browser never draws more frames than the display
+refreshes, so 200 frames a second needs a display of 200 Hz or more; on anything slower the ceiling is the
+display's own rate. Turn on *Show FPS* in the settings to see the rate, the time the game's own code spends on
+each frame, and the resolution in use.
+
+- **Auto resolution** (on by default) lowers the rendering resolution when that is what it takes to hold the
+  best frame rate the display can show, up to 200, and raises it again when there is room. It works by trying:
+  you may see the picture soften for a moment in the first seconds while it finds out what the machine can do.
+- **Smooth edges** (off by default) is multisample anti-aliasing. It is the most expensive thing on offer, and
+  the page reloads when you change it.
+- **Resolution** caps the resolution by hand.
 
 ## Controls
 
@@ -41,14 +55,14 @@ The Dune Sea is a bowl 1.8 km from rim to rim. Its floor is sand mountains: with
 the ground typically rises and falls 75 m, and as much as 170 m, with faces commonly 15 to 35 degrees and up to
 the limit of what you can stand on. The wall around it stands another hundred metres clear above the highest of
 them, so the whole arena is one enormous half-pipe that hands your speed back. Pillars of light mark the centre
-and the rim.
+and the rim. Beyond the rim the desert runs level to the horizon.
 
 It looks like almost nothing on purpose: smooth sand with no texture beyond a faint ripple near your feet, a
 plain dusk sky, long shadows. The only bright things are lights, and everything that matters is one.
 
 ## Movement
 
-You hover just above the sand. Hold `Space` and friction is gone: gravity pulls you down every slope and you
+You are an orb 2.6 m across, hovering just above the sand. Hold `Space` and friction is gone: gravity pulls you down every slope and you
 keep whatever speed you gain, so the hills become the engine. Steering while skiing carves, turning your
 velocity without costing speed, and steering against your direction of travel brakes. Let go of `Space` and you
 are back to an ordinary hover-walk, which holds you still on any slope you can stand on.
@@ -86,7 +100,8 @@ being destroyed, and the HUD tracks accuracy per weapon.
 
 ![Under fire: a red arc shows where the last hit came from](docs/under-fire.jpg)
 
-The six pink ones are bots that ski and boost by exactly the rules you do, and fight:
+The six big pink ones are the other players: bots the same size as you, which ski and boost by exactly the
+rules you do, and fight:
 
 - The nearest three come after you, circling in; the rest wander.
 - A bot fires only with a clear line of sight inside 280 m, and only after having had you in view for a moment.
@@ -113,12 +128,13 @@ src/
     targets.ts     Target behaviours, including how the skier bots ski and hunt
     aim.ts         Leading a moving target
     maps/          duneSea.ts: the shape of the dunes and what is in them
-  render/     three.js presentation: terrain mesh and its baked lighting, sky, shots, effects, weapon motes
+  render/     three.js presentation: the ground mesh and its baked lighting, sky, shots, effects, weapon
+              motes, and the controller that picks the resolution
   audio/      Synthesised sound effects and the wind / ski / booster layers
   input/      Keyboard and mouse -> per-tick commands
   ui/         HUD, menu, settings
   game.ts     Fixed-tick loop, interpolation, and turning sim events into sights and sounds
-tests/        Simulation tests (movement, terrain, weapons, bots, randomised stress tests)
+tests/        Tests: movement, terrain, weapons, bots, randomised stress tests; ground culling; auto resolution
 ```
 
 A few decisions that matter for where this is going:
@@ -135,14 +151,18 @@ A few decisions that matter for where this is going:
 - **Collision is exact and cheap rather than a physics engine.** The ground is a heightfield sampled
   bicubically, so the surface and its normals are smooth and the skiing code can treat contact analytically
   (which is what lets it conserve speed). A full simulation tick, bots and all, costs under twenty microseconds.
-- **Frame rate comes before detail.** The terrain is 100 chunks with four levels of detail, drawing about 65 to
-  85 thousand triangles of its 557 thousand. Its lighting (low sun with soft shadows marched across the
-  heightfield, sky light, beacon glow) is baked at load into one texture laid over the whole map, so the ground
-  shader does a single texture lookup per pixel and shading is identical at every level of detail. Everything
-  else is additive light batched into a few instanced draw calls: every glow in one, every comet tail in one,
-  every pool of light under a target in one. A frame is 45 to 90 draw calls, and the game's own script work per
-  frame is about 0.15 ms (measured headless; the GPU's share depends on the machine, and *Show FPS* in the
-  settings will tell you).
+- **Frame rate comes before detail.** All of the ground, out to the horizon, is one mesh: square rings centred
+  on the camera, each twice as coarse as the one inside it, whose vertices read their heights from a texture as
+  they are drawn. It follows the camera in whole steps of its coarsest spacing, so vertices always land on the
+  same height samples and nothing swims. Only the wedges of it that the view takes in are drawn, first as depth
+  alone and then in colour, so each pixel of ground is shaded exactly once however many hills lie behind one
+  another. Its lighting (low sun with soft shadows marched across the heightfield, sky light, beacon glow) is
+  baked at load into one texture laid over the whole map, so the shader does a single plain texture lookup per
+  pixel; haze is worked out per vertex, and only the dynamic lights actually in use are evaluated. Everything
+  else is additive light batched into instanced draw calls: every glow in one, every comet tail in one, every
+  pool of light under a target in one, every health bar in one. A frame is about a dozen draw calls and
+  typically around 160 thousand triangles, and the game's own script work per frame is about a quarter of a
+  millisecond (measured headless; the GPU's share depends on the machine).
 
 ## Tuning
 

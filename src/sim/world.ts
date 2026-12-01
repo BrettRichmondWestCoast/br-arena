@@ -89,8 +89,8 @@ const BOT_REACTION = 0.6;
 /** Nobody is shot at for this long after appearing. */
 const SPAWN_GRACE = 2.5;
 /** Aim error (standard deviation, radians) of a perfect shot and of a hopeless one. */
-const BOT_ERROR_BEST = (0.35 * Math.PI) / 180;
-const BOT_ERROR_WORST = (4.2 * Math.PI) / 180;
+const BOT_ERROR_BEST = (0.6 * Math.PI) / 180;
+const BOT_ERROR_WORST = (7.5 * Math.PI) / 180;
 /** The lance's aim error as a fraction of the other weapons'. */
 const BOT_LANCE_CARE = 0.22;
 const BOT_BURST = 5;

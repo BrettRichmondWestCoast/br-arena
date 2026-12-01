@@ -2,6 +2,7 @@
 // which is drawn on top with its own fixed field of view).
 
 import * as THREE from 'three';
+import { TERRAIN_LAYER } from './terrainMesh';
 
 const DEG = Math.PI / 180;
 const MAX_PIXELS = 2560 * 1440;
@@ -19,12 +20,16 @@ export class Gfx {
   readonly vmCamera: THREE.PerspectiveCamera;
   width = 0;
   height = 0;
+  /** Set once the ground exists: it is then drawn depth-only first (see render). */
+  terrainDepth: THREE.Material | null = null;
   private pixelRatio = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, antialias: boolean) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      // Multisampling is the one thing that cannot be changed once the canvas
+      // exists. It is off unless asked for: it costs more than anything else here.
+      antialias,
       powerPreference: 'high-performance',
       stencil: false,
     });
@@ -73,6 +78,17 @@ export class Gfx {
   render(): void {
     const r = this.renderer;
     r.clear();
+    if (this.terrainDepth) {
+      // The ground first, depth only. Hills hide hills several deep here, and
+      // the ground's shading is most of what a frame costs, so this pass
+      // (which costs almost nothing) is what stops each pixel paying for it
+      // more than once.
+      this.camera.layers.set(TERRAIN_LAYER);
+      this.scene.overrideMaterial = this.terrainDepth;
+      r.render(this.scene, this.camera);
+      this.scene.overrideMaterial = null;
+      this.camera.layers.set(0);
+    }
     r.render(this.scene, this.camera);
     r.clearDepth();
     r.render(this.vmScene, this.vmCamera);

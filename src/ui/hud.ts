@@ -93,6 +93,9 @@ export class Hud {
   private toastTimer = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
+  /** Script time per frame (smoothed) and the fraction of full resolution in use, for the FPS readout. */
+  frameMs = 0;
+  renderScale = 1;
 
   constructor(parent: HTMLElement, settings: Settings) {
     this.settings = settings;
@@ -372,11 +375,15 @@ export class Hud {
     }
 
     // --- fps ---
+    // Frames per second as displayed, the time the game itself spends on a
+    // frame (so there is something to read when the display is the limit),
+    // and the resolution when it has been lowered to keep up.
     if (this.settings.showFps) {
       this.fpsAccum += dt;
       this.fpsFrames++;
       if (this.fpsAccum >= 0.5) {
-        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps`;
+        const scale = this.renderScale < 0.995 ? `  ·  ${Math.round(this.renderScale * 100)}% res` : '';
+        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps  ·  ${this.frameMs.toFixed(1)} ms${scale}`;
         this.fpsAccum = 0;
         this.fpsFrames = 0;
       }

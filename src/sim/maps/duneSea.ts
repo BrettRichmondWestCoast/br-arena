@@ -10,6 +10,7 @@
 // The ground is generated from deterministic noise, so every client and a
 // future server build the identical surface from this code alone.
 
+import { GLIDE_RADIUS } from '../constants';
 import type { Beacon, MapData } from '../mapdef';
 import type { TargetDef } from '../targets';
 import { Heightfield, fbm2, noise2 } from '../terrain';
@@ -26,6 +27,10 @@ const RIM_RADIUS = 900;
 const RIM_HEIGHT = 230;
 /** Players are turned back here, most of the way up the wall. */
 const PLAY_RADIUS = 850;
+/** Between these distances from the centre the ground levels out, to this height, for good. */
+const OUTER_FLAT_START = 1150;
+const OUTER_FLAT_END = 1250;
+const OUTER_LEVEL = 24 + RIM_HEIGHT - 110;
 /** Skier bots begin at least this far from the first spawn point. */
 const BOT_START_DISTANCE = 300;
 
@@ -64,7 +69,11 @@ export function duneHeight(x: number, z: number): number {
   // The wall itself is smoother, so it works as a ramp.
   const onWall = 1 - 0.85 * smooth((r - PIT_RADIUS + 60) / (RIM_RADIUS - PIT_RADIUS));
 
-  return dish + wall + beyond + (massif + (big + hills) * drama + swell) * onWall;
+  const h = dish + wall + beyond + (massif + (big + hills) * drama + swell) * onWall;
+  // Far outside the rim everything settles to one level, and stays there: the
+  // map ends on a perfectly flat plain, which the renderer can carry on to the horizon.
+  const flat = smooth((r - OUTER_FLAT_START) / (OUTER_FLAT_END - OUTER_FLAT_START));
+  return h + (OUTER_LEVEL - h) * flat;
 }
 
 function buildTerrain(): Heightfield {
@@ -211,7 +220,7 @@ export function buildDuneSea(): MapData {
     const [x, z] = highestNear(terrain, home.x + cx, home.z + cz, 40);
     targets.push({ kind: 'sentry', radius, health: 60, pos: hover(x, z, lift), bob: 0.35 });
   }
-  // Skiers: bots moving the way players do.
+  // Skiers: bots moving the way players do, and the size players are.
   for (const [r, a] of [
     [150, 60],
     [190, 180],
@@ -229,7 +238,7 @@ export function buildDuneSea(): MapData {
       x = home.x + (dx / d) * BOT_START_DISTANCE;
       z = home.z + (dz / d) * BOT_START_DISTANCE;
     }
-    targets.push({ kind: 'skier', radius: R, health: 100, home: vec3(x, 0, z) });
+    targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: 100, home: vec3(x, 0, z) });
   }
 
   // --- landmarks: pillars of light at the centre and around the rim ---

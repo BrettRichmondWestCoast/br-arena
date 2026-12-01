@@ -6,16 +6,18 @@ import * as THREE from 'three';
 import type { Vec3 } from '../sim/vec';
 import { ParticleSystem } from './particles';
 
-/** Dynamic point lights, as consumed by whichever ground shader is in use. */
+/** Dynamic point lights, as consumed by the ground shader. */
 export interface LightUniforms {
   dlPos: { value: THREE.Vector4[] };
   dlColor: { value: THREE.Vector3[] };
+  lightCount: { value: number };
 }
 
 /** Rings of light drawn by the terrain shader, so they follow the dunes exactly. */
 export interface RingUniforms {
   ringPos: { value: THREE.Vector4[] };
   ringCol: { value: THREE.Vector4[] };
+  ringCount: { value: number };
 }
 
 interface TimedLight {
@@ -229,6 +231,7 @@ export class Effects {
     }
     const pos = this.lightUniforms.dlPos.value;
     const col = this.lightUniforms.dlColor.value;
+    this.lightUniforms.lightCount.value = Math.min(n, max);
     for (let i = 0; i < max; i++) {
       if (i < n) {
         const e = list[i];
@@ -547,6 +550,7 @@ export class Effects {
       list[i].age += dt;
       if (list[i].age >= list[i].life) list.splice(i, 1);
     }
+    this.ringUniforms.ringCount.value = Math.min(list.length, pos.length);
     for (let i = 0; i < pos.length; i++) {
       const g = list[i];
       if (!g) {
