@@ -312,7 +312,15 @@ export function glideMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
   if (boosting) {
     // Lift, fading out below the roof of the arena.
     const headroom = (env.ceiling - o.y) / CEILING_FADE;
-    ay += T.boostUp * (headroom >= 1 ? 1 : headroom > 0 ? headroom : 0);
+    // Full lift close to the ground, where it carries you up a slope; less
+    // and less the higher above it you are, until it cannot hold you up.
+    const high = T.boostHigh * T.gravity;
+    let lift = T.boostUp;
+    if (lift > high) {
+      const up = (o.y - env.terrain.height(o.x, o.z) - T.boostNear) / (T.boostFar - T.boostNear);
+      if (up > 0) lift = up >= 1 ? high : lift + (high - lift) * up;
+    }
+    ay += lift * (headroom >= 1 ? 1 : headroom > 0 ? headroom : 0);
     if (wish > 0) {
       // Sideways thrust turns you and brakes you at any speed, and gets you
       // moving when you are slow, but never takes you past the speed you

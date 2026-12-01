@@ -67,9 +67,11 @@ gravity pulls you down every slope and you keep whatever speed you gain. The hil
 carves, turning your velocity without costing speed, and steering against your direction of travel brakes.
 There is one movement key.
 
-`Space` fires the booster: mostly upward thrust, with a push in the direction you are steering. It drains a tank
-that lasts three seconds and only refills while the booster is off. Use it to carry speed over the next crest
-rather than to climb from a standstill. In the air, steering (with or without the booster) turns you and can
+`Space` fires the booster: upward thrust, with a push in the direction you are steering. It is for climbing,
+not for flying. It gives its full lift only within a few metres of the ground, where it carries your speed up
+a slope and over the crest; the higher above the sand you are the weaker it gets, and by 14 m up it can no
+longer hold you there. A whole tank from a standstill lifts you about 20 m. The tank lasts three seconds and
+only refills while the booster is off. In the air, steering (with or without the booster) turns you and can
 slow you, but never adds to the speed you have.
 
 While you stay on the surface your speed is conserved through dips and over crests, apart from a little air

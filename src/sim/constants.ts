@@ -40,6 +40,14 @@ export interface GlideTuning {
   airAccel: number;
   /** Booster: upward acceleration. It has to beat gravity to lift you. */
   boostUp: number;
+  /**
+   * The booster is for climbing, not for flying: it gives its full lift only
+   * within `boostNear` metres of the ground, and by `boostFar` metres up it
+   * is down to `boostHigh` times gravity, which is not enough to stay there.
+   */
+  boostNear: number;
+  boostFar: number;
+  boostHigh: number;
   /** Booster: sideways acceleration in the direction you are steering... */
   boostLateral: number;
   /** ...which tapers off as you approach this speed in that direction. */
@@ -69,6 +77,9 @@ export const TUNING_GLIDE: GlideTuning = {
   airPushSpeed: 8,
   airAccel: 8,
   boostUp: 30,
+  boostNear: 3,
+  boostFar: 14,
+  boostHigh: 0.5,
   boostLateral: 13,
   boostLateralMaxSpeed: 30,
   boostDrain: 33,

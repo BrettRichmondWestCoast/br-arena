@@ -255,12 +255,14 @@ describe('glide movement', () => {
     });
     expect(emptyAt).toBeGreaterThan(ENERGY_MAX / TUNING_GLIDE.boostDrain - 0.1);
     expect(emptyAt).toBeLessThan(ENERGY_MAX / TUNING_GLIDE.boostDrain + 0.1);
-    // Lift while the tank lasts, then coasting up on the speed that built.
+    // It gets you off the ground, but not far: the lift fades with height
+    // until it cannot hold you, so a whole tank is a hop, not a flight.
+    expect(peak).toBeGreaterThan(TUNING_GLIDE.boostNear + 3);
+    expect(peak).toBeLessThan(TUNING_GLIDE.boostFar + 8);
+    // (At full lift all the way up, as it used to be, it would have been several times as high.)
     const net = TUNING_GLIDE.boostUp - TUNING_GLIDE.gravity;
     const burn = ENERGY_MAX / TUNING_GLIDE.boostDrain;
-    const expected = 0.5 * net * burn * burn + (net * burn) ** 2 / (2 * TUNING_GLIDE.gravity);
-    expect(peak).toBeGreaterThan(expected * 0.9);
-    expect(peak).toBeLessThan(expected * 1.02);
+    expect(peak).toBeLessThan((0.5 * net * burn * burn + (net * burn) ** 2 / (2 * TUNING_GLIDE.gravity)) / 3);
     // Still holding the key with an empty tank: back on the ground, no thrust.
     expect(body.onGround).toBe(true);
     expect(body.boosting).toBe(false);
@@ -490,7 +492,7 @@ describe('glide movement', () => {
   });
 
   it('has a roof: the booster gives out below the ceiling', () => {
-    const { body, input, run, env } = setup(() => 0, { boostDrain: 0, boostUp: 60, gravity: 6 });
+    const { body, input, run, env } = setup(() => 0, { boostDrain: 0, boostUp: 60, gravity: 6, boostNear: 1e6, boostFar: 2e6 });
     input.boost = true;
     let highest = 0;
     run(120, () => {
