@@ -363,7 +363,7 @@ export class Game {
           this.cmd.yaw,
           this.cmd.pitch,
         );
-        this.projectiles.spawn(world, e.projId, e.weapon, muzzle);
+        this.projectiles.spawn(world, e.projId, e.weapon, muzzle, false);
         const c = WEAPONS[e.weapon].color;
         effects.addLight(
           muzzle.x,
@@ -378,7 +378,7 @@ export class Game {
         break;
       }
       case 'impact': {
-        this.projectiles.end(e.projId, e.pos);
+        this.projectiles.end(e.projId);
         const def = world.weapons[e.weapon];
         if (e.weapon === W_ROCKET) {
           effects.blast(e.pos, e.normal, !e.direct, def.splashRadius);
@@ -396,7 +396,7 @@ export class Game {
         break;
       }
       case 'projectileExpired':
-        this.projectiles.end(e.projId, null);
+        this.projectiles.end(e.projId);
         break;
       case 'hit': {
         const t = world.targets[e.targetId];
@@ -492,8 +492,7 @@ export class Game {
     this.presentGlide(fxDt, running);
 
     this.targets.update(world, alpha, fxDt, cam);
-    this.muzzleFrom(cam.position.x, cam.position.y, cam.position.z, input.yaw, input.pitch);
-    this.projectiles.update(alpha, fxDt, muzzle);
+    this.projectiles.update(alpha, fxDt, cam.position);
     this.viewmodel.update(
       fxDt,
       p,

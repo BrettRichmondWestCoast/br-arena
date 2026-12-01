@@ -67,16 +67,17 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     color: 0x3fe8ff,
   },
   {
-    // Near-instant bolt with a long cooldown: the precision weapon.
+    // One very fast bolt with a long cooldown: the precision weapon. It goes
+    // exactly where the crosshair is, with none of the shooter's velocity.
     id: W_LASER,
     name: 'Light Lance',
     refire: 1.5,
-    speed: 900,
+    speed: 450,
     damage: 100,
     splashDamage: 0,
     splashRadius: 0,
-    hitRadius: 0.15,
-    lifetime: 1.6,
+    hitRadius: 0.2,
+    lifetime: 2.4,
     inherit: 0,
     color: 0xff3df2,
   },

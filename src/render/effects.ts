@@ -91,6 +91,23 @@ function hemi(nx: number, ny: number, nz: number, spread = 1): void {
 
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
+type RGBA = readonly [number, number, number, number];
+
+/**
+ * The same light, in the colour of something that is trying to hurt you.
+ * Saturated colours go to a hot red; whites stay white, so cores still read
+ * as bright.
+ */
+function hostileTint(c: RGBA): RGBA {
+  const max = Math.max(c[0], c[1], c[2]);
+  const min = Math.min(c[0], c[1], c[2]);
+  const k = max > 0 ? Math.sqrt((max - min) / max) : 0;
+  return [c[0] + (max - c[0]) * k, c[1] + (max * 0.14 - c[1]) * k, c[2] + (max * 0.26 - c[2]) * k, c[3]];
+}
+const asIs = (c: RGBA): RGBA => c;
+/** Ring and shell colour for hostile bursts. */
+const HOSTILE_HEX = 0xff3a52;
+
 export class Effects {
   readonly additive = new ParticleSystem(4000, true);
 
@@ -263,8 +280,13 @@ export class Effects {
 
   // --- the effects themselves ----------------------------------------------------
 
-  /** Blast orb bursting. `splashRadius` sizes the ring and shell so the damage area is readable. */
-  blast(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number): void {
+  /**
+   * Blast orb bursting. `splashRadius` sizes the ring and shell so the damage
+   * area is readable. Every burst and wake takes `hostile`: shots that were
+   * fired at you are drawn in red.
+   */
+  blast(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number, hostile = false): void {
+    const tint = hostile ? hostileTint : asIs;
     const { x, y, z } = pos;
     const nx = normal.x;
     const ny = normal.y;
@@ -275,7 +297,8 @@ export class Effects {
     const cz = z + nz * 0.3;
     const scale = Math.max(1, splashRadius / 3.75);
 
-    this.addLight(cx, cy, cz, 2.6, 1.7, 0.8, 14 * scale, 0.55);
+    const glow = tint([2.6, 1.7, 0.8, 1]);
+    this.addLight(cx, cy, cz, glow[0], glow[1], glow[2], 14 * scale, 0.55);
 
     // Core flash.
     this.additive.spawn({ x: cx, y: cy, z: cz, life: 0.13, size0: 3 * scale, size1: 6.5 * scale, color0: [1, 0.96, 0.85, 1] });
@@ -293,8 +316,8 @@ export class Effects {
         life: rand(0.22, 0.5),
         size0: rand(0.9, 1.6) * scale,
         size1: rand(2.0, 3.2) * scale,
-        color0: [1, 0.78, 0.4, 0.8],
-        color1: [1, 0.45, 0.12, 0],
+        color0: tint([1, 0.78, 0.4, 0.8]),
+        color1: tint([1, 0.45, 0.12, 0]),
         drag: 3.2,
       });
     }
@@ -312,21 +335,23 @@ export class Effects {
         life: rand(0.4, 1.1),
         size0: rand(0.12, 0.24),
         size1: 0.03,
-        color0: [1, 0.9, 0.6, 1],
-        color1: [1, 0.5, 0.15, 0],
+        color0: tint([1, 0.9, 0.6, 1]),
+        color1: tint([1, 0.5, 0.15, 0]),
         gravity: 9,
         drag: 1.4,
       });
     }
 
-    this.shell({ x: cx, y: cy, z: cz }, splashRadius * 0.25, splashRadius, 0.32, 0xffb060, 0.55);
-    if (onSurface) this.groundRing(pos, 0.4, splashRadius, 0.36, 0xffb868, 0.9);
+    this.shell({ x: cx, y: cy, z: cz }, splashRadius * 0.25, splashRadius, 0.32, hostile ? HOSTILE_HEX : 0xffb060, 0.55);
+    if (onSurface) this.groundRing(pos, 0.4, splashRadius, 0.36, hostile ? HOSTILE_HEX : 0xffb868, 0.9);
   }
 
-  pulseImpact(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number): void {
+  pulseImpact(pos: Vec3, normal: Vec3, onSurface: boolean, splashRadius: number, hostile = false): void {
+    const tint = hostile ? hostileTint : asIs;
     const { x, y, z } = pos;
-    this.addLight(x + normal.x * 0.2, y + normal.y * 0.2, z + normal.z * 0.2, 0.35, 1.1, 1.3, 5, 0.18);
-    this.additive.spawn({ x, y, z, life: 0.1, size0: 0.7, size1: 1.5, color0: [0.7, 1, 1, 1] });
+    const glow = tint([0.35, 1.1, 1.3, 1]);
+    this.addLight(x + normal.x * 0.2, y + normal.y * 0.2, z + normal.z * 0.2, glow[0], glow[1], glow[2], 5, 0.18);
+    this.additive.spawn({ x, y, z, life: 0.1, size0: 0.7, size1: 1.5, color0: tint([0.7, 1, 1, 1]) });
     for (let i = 0; i < 7; i++) {
       hemi(normal.x, normal.y, normal.z, 1);
       const s = rand(2, 7);
@@ -340,18 +365,20 @@ export class Effects {
         life: rand(0.12, 0.3),
         size0: rand(0.16, 0.3),
         size1: 0.04,
-        color0: [0.4, 0.95, 1, 1],
-        color1: [0.1, 0.4, 1, 0],
+        color0: tint([0.4, 0.95, 1, 1]),
+        color1: tint([0.1, 0.4, 1, 0]),
         drag: 4,
       });
     }
-    if (onSurface) this.groundRing(pos, 0.12, Math.max(splashRadius, 0.7), 0.18, 0x58e8ff, 0.8);
+    if (onSurface) this.groundRing(pos, 0.12, Math.max(splashRadius, 0.7), 0.18, hostile ? HOSTILE_HEX : 0x58e8ff, 0.8);
   }
 
-  lanceImpact(pos: Vec3, normal: Vec3, onSurface: boolean): void {
+  lanceImpact(pos: Vec3, normal: Vec3, onSurface: boolean, hostile = false): void {
+    const tint = hostile ? hostileTint : asIs;
     const { x, y, z } = pos;
-    this.addLight(x + normal.x * 0.2, y + normal.y * 0.2, z + normal.z * 0.2, 1.6, 0.4, 1.5, 8, 0.28);
-    this.additive.spawn({ x, y, z, life: 0.12, size0: 1.2, size1: 2.8, color0: [1, 0.8, 1, 1] });
+    const glow = tint([1.6, 0.4, 1.5, 1]);
+    this.addLight(x + normal.x * 0.2, y + normal.y * 0.2, z + normal.z * 0.2, glow[0], glow[1], glow[2], 9, 0.3);
+    this.additive.spawn({ x, y, z, life: 0.14, size0: 1.6, size1: 3.6, color0: [1, 0.85, 1, 1] });
     for (let i = 0; i < 18; i++) {
       hemi(normal.x, normal.y, normal.z, 0.9);
       const s = rand(5, 18);
@@ -365,13 +392,13 @@ export class Effects {
         life: rand(0.2, 0.55),
         size0: rand(0.08, 0.16),
         size1: 0.02,
-        color0: [1, 0.7, 1, 1],
-        color1: [0.9, 0.1, 0.8, 0],
+        color0: tint([1, 0.7, 1, 1]),
+        color1: tint([0.9, 0.1, 0.8, 0]),
         gravity: 8,
         drag: 2,
       });
     }
-    if (onSurface) this.groundRing(pos, 0.1, 1.4, 0.24, 0xff60f0, 0.9);
+    if (onSurface) this.groundRing(pos, 0.1, 2.2, 0.26, hostile ? HOSTILE_HEX : 0xff60f0, 0.9);
   }
 
   /** A target going out: a burst of its own light. */
@@ -407,7 +434,8 @@ export class Effects {
   }
 
   /** The wake a blast orb leaves; called at even spacing along its path. */
-  blastTrail(x: number, y: number, z: number): void {
+  blastTrail(x: number, y: number, z: number, hostile = false): void {
+    const tint = hostile ? hostileTint : asIs;
     this.additive.spawn({
       x: x + rand(-0.05, 0.05),
       y: y + rand(-0.05, 0.05),
@@ -415,12 +443,13 @@ export class Effects {
       life: rand(0.22, 0.4),
       size0: 0.55,
       size1: 0.08,
-      color0: [1, 0.72, 0.32, 0.55],
-      color1: [1, 0.35, 0.08, 0],
+      color0: tint([1, 0.72, 0.32, 0.55]),
+      color1: tint([1, 0.35, 0.08, 0]),
     });
   }
 
-  orbTrail(x: number, y: number, z: number): void {
+  orbTrail(x: number, y: number, z: number, hostile = false): void {
+    const tint = hostile ? hostileTint : asIs;
     this.additive.spawn({
       x,
       y,
@@ -428,8 +457,23 @@ export class Effects {
       life: 0.1,
       size0: 0.3,
       size1: 0.08,
-      color0: [0.25, 0.85, 1, 0.5],
-      color1: [0.05, 0.3, 1, 0],
+      color0: tint([0.25, 0.85, 1, 0.5]),
+      color1: tint([0.05, 0.3, 1, 0]),
+    });
+  }
+
+  /** What a lance bolt leaves hanging in the air for a moment: the line it took. */
+  lanceTrail(x: number, y: number, z: number, hostile = false): void {
+    const tint = hostile ? hostileTint : asIs;
+    this.additive.spawn({
+      x,
+      y,
+      z,
+      life: rand(0.28, 0.42),
+      size0: 0.42,
+      size1: 0.1,
+      color0: tint([1, 0.4, 0.95, 0.5]),
+      color1: tint([0.8, 0.05, 0.7, 0]),
     });
   }
 

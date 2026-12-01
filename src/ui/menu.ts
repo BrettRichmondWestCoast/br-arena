@@ -279,7 +279,7 @@ export class Menu {
       ['Time between shots', 'pulseRefire', secs],
     ]);
     group('Light Lance', [
-      ['Beam speed', 'lanceSpeed', units],
+      ['Bolt speed', 'lanceSpeed', units],
       ['Time between shots', 'lanceRefire', secs],
     ]);
     group('Shots and targets', [

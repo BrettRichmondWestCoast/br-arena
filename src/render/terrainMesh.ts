@@ -28,9 +28,12 @@ const SAND_LIGHT: RGB = [0.9, 0.77, 0.6];
 const SAND_DARK: RGB = [0.8, 0.64, 0.5];
 
 export interface TerrainUniforms {
-  /** Baked light for the whole terrain, one texel per height sample: surface normal (x, z) and how much sun reaches it. */
+  /**
+   * Baked light for the whole terrain, one texel per height sample: surface
+   * normal (x, z), how much sun reaches it, and how strongly a beacon lights it.
+   */
   lightTex: { value: THREE.Texture | null };
-  /** Pools of coloured light around the beacons, on the same grid. */
+  /** A coarse map of which beacon's colour applies where. */
   poolTex: { value: THREE.Texture | null };
   /** World (x, z) to texture coordinates: uv = xz * scale + offset. */
   texScale: { value: number };
@@ -118,7 +121,9 @@ void main() {
 
   // Low sun with its baked soft shadow, sky light from above, a little from everywhere.
   vec3 light = sunColor * (baked.b * max(dot(n, sunDir), 0.0)) + skyColor * (0.55 + 0.45 * n.y) + ambientColor;
-  light += texture2D(poolTex, uv).rgb;
+  // Beacons throw a pool of their own colour on the sand around them. Almost
+  // no pixel is near one, so almost none pays for the second lookup.
+  if (baked.a > 0.004) light += textureLod(poolTex, uv, 0.0).rgb * baked.a;
   // Sand: one colour, drifting very slightly lighter on crests and darker on steep faces.
   vec3 sand = mix(vec3(${SAND_DARK.join(', ')}), vec3(${SAND_LIGHT.join(', ')}), clamp(0.5 + (n.y - 0.92) * 4.0, 0.0, 1.0));
   vec3 c = sand * light;
@@ -168,21 +173,19 @@ const LOD_DISTANCES = [0, 400, 800, 1500];
 /** Skirts hang this far below chunk edges to hide the seams between detail levels. */
 const SKIRT = 5;
 
+/** Radius of the pool of light a beacon throws on the sand. */
+const POOL_RADIUS = 110;
+
 /**
- * Light for the whole terrain, one RGBA texel per height sample.
- * `light`: surface normal x and z, then how much of the sun gets through.
- * `pools`: the coloured light beacons throw on the sand around them.
+ * Light for the whole terrain, one RGBA texel per height sample: surface
+ * normal x and z, how much of the sun gets through, and how strongly the
+ * nearest beacon lights the sand there.
  */
-async function bake(
-  t: Heightfield,
-  map: MapData,
-  onProgress?: (f: number) => void,
-): Promise<{ light: Uint8Array; pools: Uint8Array }> {
+async function bake(t: Heightfield, map: MapData, onProgress?: (f: number) => void): Promise<Uint8Array> {
   const n = t.cells + 1;
   const cs = t.cellSize;
   const H = t.heights;
   const light = new Uint8Array(n * n * 4);
-  const pools = new Uint8Array(n * n * 4);
   const sun = map.sunDir;
   const maxY = t.maxY;
   const origin = t.origin;
@@ -242,21 +245,19 @@ async function bake(
       light[k * 4] = byte(nx * 0.5 + 0.5);
       light[k * 4 + 1] = byte(nz * 0.5 + 0.5);
       light[k * 4 + 2] = byte(lit);
-      light[k * 4 + 3] = 255;
 
-      // Landmarks cast a pool of their own colour onto the sand around them.
+      // Landmarks cast a pool of light onto the sand around them.
+      let pool = 0;
       for (const bc of map.beacons) {
         const dx = x - bc.x;
         const dz = z - bc.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 < 110 * 110) {
-          const f = 1 - Math.sqrt(d2) / 110;
-          pools[k * 4] = byte(pools[k * 4] / 255 + bc.color[0] * f * f * 0.9);
-          pools[k * 4 + 1] = byte(pools[k * 4 + 1] / 255 + bc.color[1] * f * f * 0.9);
-          pools[k * 4 + 2] = byte(pools[k * 4 + 2] / 255 + bc.color[2] * f * f * 0.9);
+        if (d2 < POOL_RADIUS * POOL_RADIUS) {
+          const f = 1 - Math.sqrt(d2) / POOL_RADIUS;
+          pool = Math.max(pool, f * f * 0.9);
         }
       }
-      pools[k * 4 + 3] = 255;
+      light[k * 4 + 3] = byte(pool);
     }
     if (performance.now() - slice > 14) {
       onProgress?.((j / n) * 0.8);
@@ -264,11 +265,11 @@ async function bake(
       slice = performance.now();
     }
   }
-  return { light, pools };
+  return light;
 }
 
 /** Wrap baked data as a smoothly filtered texture covering the terrain. */
-function dataTexture(data: Uint8Array, size: number, anisotropy: number): THREE.DataTexture {
+function lightTexture(data: Uint8Array, size: number, anisotropy: number): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -276,6 +277,42 @@ function dataTexture(data: Uint8Array, size: number, anisotropy: number): THREE.
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = anisotropy;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Which beacon's colour lights the sand where: the colour of the nearest one,
+ * on a coarse grid. Pools are far smaller than the gaps between beacons, so
+ * the grid's blocky edges fall where no pool reaches.
+ */
+function poolColorTexture(t: Heightfield, map: MapData): THREE.DataTexture {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const x = t.origin + ((i + 0.5) / size) * t.cells * t.cellSize;
+      const z = t.origin + ((j + 0.5) / size) * t.cells * t.cellSize;
+      let best = Infinity;
+      let color: RGB = [0, 0, 0];
+      for (const bc of map.beacons) {
+        const d = (x - bc.x) ** 2 + (z - bc.z) ** 2;
+        if (d < best) {
+          best = d;
+          color = bc.color;
+        }
+      }
+      const k = (j * size + i) * 4;
+      data[k] = Math.round(Math.min(1, color[0]) * 255);
+      data[k + 1] = Math.round(Math.min(1, color[1]) * 255);
+      data[k + 2] = Math.round(Math.min(1, color[2]) * 255);
+      data[k + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -342,11 +379,10 @@ export async function buildTerrainMesh(
   const t0 = performance.now();
   const t = map.terrain;
   if (t.cells % CHUNK !== 0) throw new Error('terrain size must be a multiple of the chunk size');
-  const { light, pools } = await bake(t, map, onProgress);
+  const light = await bake(t, map, onProgress);
   // A little anisotropic filtering keeps the shading crisp where the ground is seen edge-on.
-  const anisotropy = Math.min(4, maxAnisotropy);
-  uniforms.lightTex.value = dataTexture(light, t.cells + 1, anisotropy);
-  uniforms.poolTex.value = dataTexture(pools, t.cells + 1, anisotropy);
+  uniforms.lightTex.value = lightTexture(light, t.cells + 1, Math.min(4, maxAnisotropy));
+  uniforms.poolTex.value = poolColorTexture(t, map);
 
   const material = new THREE.ShaderMaterial({
     vertexShader: VERT,
