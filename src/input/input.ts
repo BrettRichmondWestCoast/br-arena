@@ -43,6 +43,7 @@ export class Input {
   private attackBuffer = 0;
   private lastWeapon: WeaponId = W_ORB;
   private wheelAccum = 0;
+  private requestInFlight = false;
 
   constructor(canvas: HTMLCanvasElement, settings: Settings) {
     this.canvas = canvas;
@@ -52,7 +53,11 @@ export class Input {
       this.pointerLocked = document.pointerLockElement === canvas;
       this.onLockChange?.(this.pointerLocked);
     });
-    document.addEventListener('pointerlockerror', () => this.onLockError?.());
+    document.addEventListener('pointerlockerror', () => {
+      // Browsers that return a promise from requestPointerLock report failure
+      // there; this event is the only signal on those that don't.
+      if (!this.requestInFlight) this.onLockError?.();
+    });
 
     document.addEventListener('mousemove', (e) => this.onMouseMove(e));
     document.addEventListener('mousedown', (e) => this.onMouseButton(e, true));
@@ -97,6 +102,7 @@ export class Input {
       requestPointerLock(options?: { unadjustedMovement?: boolean }): Promise<void> | void;
     };
     if (typeof el.requestPointerLock !== 'function') return 'unsupported';
+    this.requestInFlight = true;
     try {
       await el.requestPointerLock({ unadjustedMovement: true });
       return 'ok';
@@ -114,6 +120,8 @@ export class Input {
       }
       if (message.includes('sandbox')) return 'blocked';
       return 'failed';
+    } finally {
+      this.requestInFlight = false;
     }
   }
 

@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { Sfx } from './audio/sfx';
-import { Input } from './input/input';
+import { Input, type LockResult } from './input/input';
 import { Effects } from './render/effects';
 import { Gfx, quakeFovToVertical } from './render/gfx';
 import { ProjectileViews } from './render/projectileViews';
@@ -123,6 +123,7 @@ export class Game {
         if (this.state === 'playing' && !this.freeLook) this.pause();
       }
     };
+    this.input.onLockError = () => this.lockFailed('failed');
     this.input.onAction = (action) => {
       if (action === 'pause') {
         if (this.freeLook) this.pause();
@@ -217,8 +218,12 @@ export class Game {
       return;
     }
     const result = await this.input.requestLock();
-    if (result === 'ok') return; // pointerlockchange takes it from here
+    if (result !== 'ok') this.lockFailed(result);
+    // On success, pointerlockchange takes it from here.
+  }
 
+  private lockFailed(result: LockResult): void {
+    if (this.state !== 'menu' || this.freeLook) return;
     if (result === 'unsupported' || result === 'blocked') {
       this.startFreeLook();
     } else if (performance.now() - this.lastUnlock < RELOCK_COOLDOWN_MS) {
