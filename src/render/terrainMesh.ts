@@ -126,6 +126,8 @@ void main() {
 
 /** Cells along one side of a chunk. Must divide the terrain size and be divisible by every LOD stride. */
 const CHUNK = 64;
+/** Brightness down the middle of a beacon pillar seen from afar (over 1 burns out to white). */
+const BEACON_STRENGTH = 1.7;
 const LOD_STRIDES = [1, 2, 4, 8];
 const LOD_DISTANCES = [0, 400, 800, 1500];
 /** Skirts hang this far below chunk edges to hide the seams between detail levels. */
@@ -362,58 +364,71 @@ export async function buildTerrainMesh(
   return { group, triangles, chunks: perSide * perSide, bakeMs: performance.now() - t0 };
 }
 
-/** Landmark pillars of light. Purely additive, so they cost almost nothing. */
+const BEACON_VERT = /* glsl */ `
+attribute vec3 color;
+varying vec3 vColor;
+varying vec3 vNormal;
+varying vec3 vView;
+varying float vUp;
+void main() {
+  vColor = color;
+  vUp = uv.y;
+  vNormal = normal;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vView = cameraPosition - wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const BEACON_FRAG = /* glsl */ `
+varying vec3 vColor;
+varying vec3 vNormal;
+varying vec3 vView;
+varying float vUp;
+void main() {
+  // Brightest down the middle and fading to nothing at the edges, so a
+  // pillar reads as a soft column of light rather than a solid tube.
+  float facing = max(dot(normalize(vNormal.xz), normalize(vView.xz + vec2(1e-5))), 0.0);
+  // Bright where it meets the sand, thinning out with height.
+  float lift = 1.0 - vUp;
+  float height = lift * sqrt(lift) * (0.55 + 0.45 * exp(-vUp * 25.0));
+  // From far away it is a beacon; standing next to it, it must not white out the view.
+  float near = mix(0.22, 1.0, smoothstep(40.0, 320.0, length(vView.xz)));
+  gl_FragColor = vec4(vColor * (facing * facing * height * near), 1.0);
+}
+`;
+
+/** Landmark pillars of light. Purely additive and all in one mesh, so they cost almost nothing. */
 export function buildBeacons(map: MapData): THREE.Group {
   const group = new THREE.Group();
   group.name = 'beacons';
   if (map.beacons.length === 0 || !map.terrain) return group;
 
-  // Vertical gradient: bright at the base, fading out towards the top.
-  const canvas = document.createElement('canvas');
-  canvas.width = 4;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 128, 0, 0);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.12, 'rgba(255,255,255,0.55)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 4, 128);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  // Every pillar goes into one mesh, coloured per vertex, so they are a single draw call.
   const parts: THREE.BufferGeometry[] = [];
   const m = new THREE.Matrix4();
   for (const b of map.beacons) {
     const base = map.terrain.height(b.x, b.z) - 4;
-    for (const [scale, strength] of [
-      [1, 0.3],
-      [0.3, 0.75],
-    ] as const) {
-      const geo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0);
-      m.makeScale(b.radius * scale, b.height, b.radius * scale).setPosition(b.x, base, b.z);
-      geo.applyMatrix4(m);
-      const count = geo.getAttribute('position').count;
-      const colors = new Float32Array(count * 3);
-      for (let i = 0; i < count; i++) {
-        colors[i * 3] = b.color[0] * strength;
-        colors[i * 3 + 1] = b.color[1] * strength;
-        colors[i * 3 + 2] = b.color[2] * strength;
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      parts.push(geo);
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true).translate(0, 0.5, 0);
+    m.makeScale(b.radius, b.height, b.radius).setPosition(b.x, base, b.z);
+    geo.applyMatrix4(m);
+    const count = geo.getAttribute('position').count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = b.color[0] * BEACON_STRENGTH;
+      colors[i * 3 + 1] = b.color[1] * BEACON_STRENGTH;
+      colors[i * 3 + 2] = b.color[2] * BEACON_STRENGTH;
     }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    parts.push(geo);
   }
   const mesh = new THREE.Mesh(
     mergeGeometries(parts),
-    new THREE.MeshBasicMaterial({
-      map: tex,
-      vertexColors: true,
+    new THREE.ShaderMaterial({
+      vertexShader: BEACON_VERT,
+      fragmentShader: BEACON_FRAG,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
     }),
   );
   mesh.renderOrder = 3;

@@ -302,7 +302,7 @@ export class ProjectileViews {
 
   /**
    * Submit this frame's shots. `muzzle` is where the weapon mote is right now:
-   * beams still in flight stay attached to it. Call before Effects.update().
+   * beams stay attached to it. Call before Effects.update().
    */
   update(alpha: number, dt: number, muzzle: THREE.Vector3): void {
     const fx = this.effects;
@@ -368,17 +368,20 @@ export class ProjectileViews {
     for (const b of this.beams) {
       if (!b.active) continue;
       let strength = 1;
+      // The beam always comes from wherever the mote is now, in flight and
+      // while it fades. At these speeds a trail left hanging in the world
+      // would be behind you within a few frames, swinging across the view
+      // from somewhere over your shoulder. (Other players' beams would start
+      // at their orb instead.)
+      b.sx = muzzle.x;
+      b.sy = muzzle.y;
+      b.sz = muzzle.z;
       if (b.fade < 0) {
         const p = b.proj;
         if (!p || !p.active || p.id !== b.projId) {
           b.fade = 0;
           b.proj = null;
         } else {
-          // While the bolt is still flying the beam comes from wherever the
-          // mote is now, so moving fast never leaves its near end behind you.
-          b.sx = muzzle.x;
-          b.sy = muzzle.y;
-          b.sz = muzzle.z;
           b.ex = p.prev.x + (p.pos.x - p.prev.x) * alpha;
           b.ey = p.prev.y + (p.pos.y - p.prev.y) * alpha;
           b.ez = p.prev.z + (p.pos.z - p.prev.z) * alpha;

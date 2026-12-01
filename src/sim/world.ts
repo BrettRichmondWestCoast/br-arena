@@ -194,8 +194,24 @@ export class World {
   /** Move the player to a spawn point (a specific one, or a random one). */
   respawnPlayer(index = -1): void {
     const spawns = this.map.spawns;
-    const sp = spawns[index >= 0 ? index % spawns.length : this.rng.int(spawns.length)];
     const p = this.player;
+    let pick = index >= 0 ? index % spawns.length : this.rng.int(spawns.length);
+    if (index < 0 && spawns.length > 1) {
+      // Never the spawn nearest to where you are now: respawning should
+      // always take you somewhere else, not put you back where you stand.
+      let nearest = 0;
+      let best = Infinity;
+      for (let i = 0; i < spawns.length; i++) {
+        const s = spawns[i].pos;
+        const d = (s.x - p.origin.x) ** 2 + (s.y - p.origin.y) ** 2 + (s.z - p.origin.z) ** 2;
+        if (d < best) {
+          best = d;
+          nearest = i;
+        }
+      }
+      if (pick === nearest) pick = (pick + 1 + this.rng.int(spawns.length - 1)) % spawns.length;
+    }
+    const sp = spawns[pick];
     vcopy(p.origin, sp.pos);
     vset(p.velocity, 0, 0, 0);
     // On terrain, spawn points only say where; the ground says how high.

@@ -539,6 +539,21 @@ describe('dune sea', () => {
     });
   });
 
+  it('always respawns you somewhere else', () => {
+    const w = new World(map, 5);
+    const p = w.player;
+    for (let i = 0; i < 40; i++) {
+      const x = p.origin.x;
+      const z = p.origin.z;
+      w.respawnPlayer();
+      expect(Math.hypot(p.origin.x - x, p.origin.z - z)).toBeGreaterThan(50);
+      // ...and it is a real spawn: on the ground, at rest, with a full tank.
+      expect(p.origin.y).toBeCloseTo(map.terrain!.height(p.origin.x, p.origin.z), 5);
+      expect(Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z)).toBe(0);
+      expect(p.energy).toBe(ENERGY_MAX);
+    }
+  });
+
   it('is deterministic', () => {
     const play = (w: World): void => {
       const cmd = emptyCmd();
