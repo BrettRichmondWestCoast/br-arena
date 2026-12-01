@@ -13,7 +13,7 @@ export const GLIDE_HOVER = 2.0;
  * Radius of a player's orb: what shots have to hit, for you and for the bots
  * alike. Big, because everyone here is moving fast and a long way off.
  */
-export const GLIDE_RADIUS = 1.3;
+export const GLIDE_RADIUS = 1.6;
 export const ENERGY_MAX = 100;
 
 export interface GlideTuning {

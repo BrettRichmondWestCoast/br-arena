@@ -3,7 +3,8 @@
 // how high one is). The colour says how it moves. This is the look other
 // players will have, too.
 //
-// How bright one is says how much health it has; there are no health bars.
+// A ring of light round each says how much health it has: wide when it has
+// plenty, tight when it is nearly gone. There are no health bars.
 //
 // Every glow goes through the shared sprite batch and every pool through one
 // instanced mesh, so thirty orbs cost two draw calls, not a hundred.
@@ -152,39 +153,36 @@ export class TargetViews {
       // Far-off orbs dim into the haze but never shrink to nothing: they are what you navigate by.
       const haze = Math.exp(-Math.pow(dist / this.hazeDistance, 1.5));
       const R = t.radius * s;
-      // How bright an orb is says how much health it has left: a dim one is
-      // nearly gone. And one whose maximum has grown past the usual, from
-      // the damage it has done, glows further out than the others do.
-      const full = t.def.health;
-      const hp = Math.min(1, Math.max(0, t.health / full));
-      const lit = (0.16 + 0.84 * hp) * haze;
-      const reach = 1 + Math.max(0, t.maxHealth / full - 1) * 2;
-      // A soft aura and halo of its colour, and in the middle the orb itself:
-      // a solid ball exactly the size of what a shot has to hit, which flares white when one does.
-      glows.sprite(x, y, z, Math.max(R * 7, dist * 0.024) * breathe * reach, v.r, v.g, v.b, (0.26 * hp + f * 0.3) * haze);
-      glows.sprite(x, y, z, Math.max(R * 4.4, dist * 0.012) * breathe * (1 + f * 0.5) * reach, v.r, v.g, v.b, 0.9 * lit);
-      const k = 0.35 + 0.65 * hp;
-      const br = v.r * k + (1 - v.r * k) * f;
-      const bg = v.g * k + (1 - v.g * k) * f;
-      const bb = v.b * k + (1 - v.b * k) * f;
+      // A soft aura and halo of its colour, and in the middle the body itself,
+      // always at full strength: a solid shape the size of what a shot has
+      // to hit, which flares white when one does.
+      glows.sprite(x, y, z, Math.max(R * 7, dist * 0.024) * breathe, v.r, v.g, v.b, (0.26 + f * 0.3) * haze);
+      glows.sprite(x, y, z, Math.max(R * 4.4, dist * 0.012) * breathe * (1 + f * 0.5), v.r, v.g, v.b, 0.9 * haze);
+      const br = v.r + (1 - v.r) * f;
+      const bg = v.g + (1 - v.g) * f;
+      const bb = v.b + (1 - v.b) * f;
       const size = Math.max(R * 2, dist * 0.006) * (1 + f * 0.15);
       // Players are polygons, each their own; everything else is round. (A
       // polygon is drawn a little over size, so that it covers what a shot has to hit.)
-      if (v.shape >= 0) glows.poly(x, y, z, size * 1.22, br, bg, bb, haze * (0.45 + 0.55 * hp), v.shape);
-      else glows.disc(x, y, z, size, br, bg, bb, haze * (0.45 + 0.55 * hp));
+      if (v.shape >= 0) glows.poly(x, y, z, size * 1.22, br, bg, bb, haze, v.shape);
+      else glows.disc(x, y, z, size, br, bg, bb, haze);
 
-      // Double damage shows: a ring of gold standing off from the orb, turning slowly brighter and dimmer.
-      if (t.damageUntil > time) {
-        const size = Math.max(R * 3.6, dist * 0.011);
-        glows.ring(x, y, z, size, 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);
-      }
+      // Health is a ring of light standing off from the body: wide at full
+      // health (wider still for a maximum raised past the usual), closing
+      // in on the body as the health goes, and gone with the last of it.
+      const hp = Math.max(0, t.health / t.def.health);
+      const ring = size * (1.3 + 1.5 * hp);
+      if (hp > 0.02) glows.ring(x, y, z, ring, v.r, v.g, v.b, 0.85 * haze);
+
+      // Double damage shows too: a ring of gold outside that one, turning slowly brighter and dimmer.
+      if (t.damageUntil > time) glows.ring(x, y, z, Math.max(ring * 1.3, size * 2.6), 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);
 
       // Pool of light on the sand underneath.
       world.terrain.sample(x, z, surf);
       const height = y - surf.y - t.radius;
       if (height < 26 && surf.ny > 0.3) {
         const k = Math.max(0, 1 - height / 26);
-        const strength = (0.5 * k * k * (0.2 + 0.8 * hp) + f * 0.25) * haze;
+        const strength = (0.5 * k * k + f * 0.25) * haze;
         if (strength > 0.01) {
           position.set(x + surf.nx * 0.12, surf.y + surf.ny * 0.12, z + surf.nz * 0.12);
           quat.setFromUnitVectors(Z_AXIS, normal.set(surf.nx, surf.ny, surf.nz));

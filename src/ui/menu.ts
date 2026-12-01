@@ -53,7 +53,7 @@ const TIPS: string[] = [
   'Both weapons are always to hand, one on each mouse button, and you can fire them together. Both hit hardest up close, the blast orb out to further than the repeater. Hurting other players raises your maximum health a little; getting hurt takes that back.',
   'The glowing polygons are bots, each with its own colour and shape, and they shoot back in that colour. In a deathmatch the nearest three come after you. A red arc by the crosshair shows where a hit came from. They aim at where you will be if you carry on as you are, so do not. The Tuning tab sets how good they are, or turns them off.',
   'The pillars of light mark the centre and the rim. The wall is a ramp: ski up it to turn round.',
-  'In a battle royale the edge never stops closing in, and the number of spare lives you can hold drops as it does: three, then two, then one. An orb\'s brightness is its health: go for the dim ones. You can fly out over the drop for as long as your booster lasts, and a blast can knock someone else into it.',
+  'In a battle royale the edge never stops closing in, and the number of spare lives you can hold drops as it does: three, then two, then one. The ring of light round a player is their health: go for the ones whose ring is tight. You can fly out over the drop for as long as your booster lasts, and a blast can knock someone else into it.',
 ];
 
 const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';

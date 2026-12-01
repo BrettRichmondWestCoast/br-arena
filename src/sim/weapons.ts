@@ -74,7 +74,7 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     damage: 66,
     splashDamage: 66,
     splashRadius: 10,
-    splashMin: 0.4,
+    splashMin: 0.2,
     knock: 1.5,
     hitRadius: 0.3,
     lifetime: 8,

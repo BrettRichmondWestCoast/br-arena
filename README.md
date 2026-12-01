@@ -62,7 +62,7 @@ plain dusk sky, long shadows. The only bright things are lights, and everything 
 
 ## Movement
 
-You are an orb 2.6 m across, hovering just above the sand, and you are always skiing: there is no friction, so
+You are an orb 3.2 m across, hovering just above the sand, and you are always skiing: there is no friction, so
 gravity pulls you down every slope and you keep whatever speed you gain. The hills are the engine. Steering
 carves, turning your velocity without costing speed, and steering against your direction of travel brakes.
 There is one movement key.
@@ -89,7 +89,7 @@ and nothing to zoom.
 
 | Weapon | Button | Speed | Damage | Refire | Full damage to | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Blast Orb | Left | 150 m/s | 66 direct; splash from 66 at the centre to 26 at its edge | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
+| Blast Orb | Left | 150 m/s | 66 direct; splash from 66 at the centre to 13 at its edge | 1.0 s | 140 m | Falls as it flies; 10 m splash, and knockback you can jump with |
 | Pulse Repeater | Right | 200 m/s | 14 (+8 splash) | 0.1 s | 60 m | Dead straight; a rapid stream for tracking |
 
 Both carry half of your own velocity, so you do not outrun your shots but must allow for your own motion.
@@ -124,8 +124,9 @@ diamond, pentagon, hexagon or octagon) in its own colour, dealt out afresh each 
 colour wheel so that no two are alike. Everyone's shots, wakes and blasts are in their colour too, yours
 included, so you can tell at a glance whose fire it is. The practice targets in a deathmatch stay round.
 
-**An orb's brightness is its health.** Nothing has a health bar. A player at full health is a bright, solid
-ball; one that is nearly gone is dim. One whose maximum has been raised glows further out than the rest.
+**A ring of light is their health.** Nothing has a health bar, and nobody fades. Each player's body is always
+solid and bright; around it stands a ring of their colour, wide at full health and closing in on the body as
+they are hurt. A maximum raised past the usual makes the ring wider still.
 
 ## Drops from the sky
 
@@ -136,7 +137,7 @@ Whoever gets within five metres first has it. The bots go out of their way for t
 
 - **Health** (green, marked `+100`): 100 more maximum health, and 100 health with it.
 - **Double damage** (gold, marked `2x`): your shots do twice the damage to other people for 15 seconds. Anyone carrying it
-  wears a gold ring around their orb, and your own shows as a timer above the bars.
+  wears a second, gold ring outside their health ring, and your own shows as a timer above the bars.
 
 ## Deathmatch: targets, and bots that shoot back
 
