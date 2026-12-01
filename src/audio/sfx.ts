@@ -26,11 +26,15 @@ export class Sfx {
   /** Where the listener is, and when each sound now playing out in the world will be done. */
   private readonly ear = { x: 0, y: 0, z: 0 };
   private readonly voices: number[] = [];
-  /** Continuous layers for gliding: rushing air, ski hiss, booster. */
+  /** Continuous layers for gliding: rushing air, the hum of gliding, booster. */
   private ambience: {
     wind: GainNode;
     windFilter: BiquadFilterNode;
-    hiss: GainNode;
+    hum: GainNode;
+    humTone: OscillatorNode;
+    humOver: OscillatorNode;
+    humFilter: BiquadFilterNode;
+    humRate: OscillatorNode;
     boost: GainNode;
     boostTone: GainNode;
   } | null = null;
@@ -109,7 +113,7 @@ export class Sfx {
 
   /**
    * Continuous movement sound for gliding, set every frame: wind that rises
-   * with speed, a hiss while skis are on sand, and the booster's rumble.
+   * with speed, a fluttering hum while gliding over the ground, higher and louder the faster you go, and the booster's rumble.
    * Pass zero speed and false to fade everything out (paused, or not gliding).
    */
   setAmbience(speed: number, skiing: boolean, boosting: boolean): void {
@@ -131,7 +135,33 @@ export class Sfx {
         return [filter, gain];
       };
       const [windFilter, wind] = layer('bandpass', 400, 0.55);
-      const [, hiss] = layer('highpass', 3200, 0.7);
+      // Gliding over the ground: a hum with a flutter in it, rising in pitch and getting louder with speed.
+      const hum = ctx.createGain();
+      hum.gain.value = 0;
+      const humFilter = ctx.createBiquadFilter();
+      humFilter.type = 'lowpass';
+      humFilter.frequency.value = 500;
+      humFilter.Q.value = 0.7;
+      const flutter = ctx.createGain();
+      flutter.gain.value = 0.65;
+      const humTone = ctx.createOscillator();
+      humTone.type = 'sawtooth';
+      humTone.frequency.value = 70;
+      const humOver = ctx.createOscillator();
+      humOver.type = 'triangle';
+      humOver.frequency.value = 105;
+      const humRate = ctx.createOscillator();
+      humRate.type = 'sine';
+      humRate.frequency.value = 16;
+      const depth = ctx.createGain();
+      depth.gain.value = 0.35;
+      humRate.connect(depth).connect(flutter.gain);
+      humTone.connect(humFilter);
+      humOver.connect(humFilter);
+      humFilter.connect(flutter).connect(hum).connect(this.master);
+      humTone.start();
+      humOver.start();
+      humRate.start();
       const [, boost] = layer('lowpass', 240, 1.1);
       const osc = ctx.createOscillator();
       osc.type = 'sine';
@@ -141,14 +171,19 @@ export class Sfx {
       osc.connect(boostTone).connect(this.master);
       src.start();
       osc.start();
-      this.ambience = { wind, windFilter, hiss, boost, boostTone };
+      this.ambience = { wind, windFilter, hum, humTone, humOver, humFilter, humRate, boost, boostTone };
     }
     const a = this.ambience;
     const t = ctx.currentTime;
     const k = Math.min(1, Math.max(0, (speed - 6) / 70));
     a.wind.gain.setTargetAtTime(Math.pow(k, 1.2) * 0.5, t, 0.1);
     a.windFilter.frequency.setTargetAtTime(260 + Math.min(speed, 110) * 14, t, 0.1);
-    a.hiss.gain.setTargetAtTime(skiing ? Math.min(1, speed / 70) * 0.13 : 0, t, 0.06);
+    const h = Math.min(1, speed / 80);
+    a.hum.gain.setTargetAtTime(skiing && speed > 1 ? 0.05 + h * 0.16 : 0, t, 0.06);
+    a.humTone.frequency.setTargetAtTime(62 + h * 75, t, 0.12);
+    a.humOver.frequency.setTargetAtTime((62 + h * 75) * 1.5, t, 0.12);
+    a.humFilter.frequency.setTargetAtTime(380 + h * 900, t, 0.12);
+    a.humRate.frequency.setTargetAtTime(13 + h * 16, t, 0.12);
     a.boost.gain.setTargetAtTime(boosting ? 0.5 : 0, t, 0.05);
     a.boostTone.gain.setTargetAtTime(boosting ? 0.26 : 0, t, 0.05);
   }

@@ -73,7 +73,7 @@ a slope and over the crest; the higher above the sand you are the weaker it gets
 longer hold you there. A whole tank from a standstill lifts you about 20 m. The tank lasts three seconds and
 only refills while the booster is off.
 
-**The burst** (`Shift`) is a shove of 32 m/s, all at once, in whatever direction your movement keys point
+**The burst** (`Shift`) throws away any speed you had the other way and then gives a shove of 32 m/s, all at once, in whatever direction your movement keys point
 (straight ahead with none held), on the ground or in the air. It takes twenty seconds to recover; the column
 up the right-hand side fills as it does and turns white when it is ready.
 

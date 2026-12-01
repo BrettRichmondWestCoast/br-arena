@@ -823,4 +823,24 @@ describe('the burst', () => {
     expect(v.x).toBeLessThan(-BURST_SPEED * 0.8);
     expect(Math.abs(v.z)).toBeLessThan(BURST_SPEED * 0.4);
   });
+
+  it('throws away the speed you had against it', () => {
+    const w = new World(buildDuneSea());
+    w.botsShoot = false;
+    const p = w.player;
+    // Going fast to the right; burst to the left.
+    p.velocity.x = 50;
+    p.velocity.z = 0;
+    const cmd = emptyCmd();
+    cmd.right = -1;
+    cmd.burst = true;
+    w.step(cmd);
+    expect(p.velocity.x).toBeLessThan(-BURST_SPEED * 0.8);
+    // Going the same way, it still adds to what you have.
+    const w2 = new World(buildDuneSea());
+    w2.botsShoot = false;
+    w2.player.velocity.x = -20;
+    w2.step(cmd);
+    expect(w2.player.velocity.x).toBeLessThan(-(20 + BURST_SPEED) * 0.9);
+  });
 });

@@ -455,8 +455,16 @@ export class World {
         const bx = -sy * f + cy * cmd.right;
         const bz = -cy * f - sy * cmd.right;
         const bl = Math.hypot(bx, bz) || 1;
-        p.velocity.x += (bx / bl) * BURST_SPEED;
-        p.velocity.z += (bz / bl) * BURST_SPEED;
+        const ux = bx / bl;
+        const uz = bz / bl;
+        // Whatever speed you had against it is thrown away first: a burst the other way sends you the other way.
+        const along = p.velocity.x * ux + p.velocity.z * uz;
+        if (along < 0) {
+          p.velocity.x -= ux * along;
+          p.velocity.z -= uz * along;
+        }
+        p.velocity.x += ux * BURST_SPEED;
+        p.velocity.z += uz * BURST_SPEED;
         p.burstAt = this.time + BURST_COOLDOWN;
         this.events.push({ type: 'burst' });
       }
