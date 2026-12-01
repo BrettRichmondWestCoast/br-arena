@@ -154,7 +154,7 @@ export class Game {
   private warnedBounds = false;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
-    this.gfx = new Gfx(canvas, this.settings.antialias);
+    this.gfx = new Gfx(canvas, this.settings.antialias, this.settings.lowLatency);
     this.fovV = quakeFovToVertical(this.settings.fov);
     this.baseMap = buildDuneSea();
     // Behind the start menu it is always the open arena, with nobody shooting.
@@ -255,7 +255,7 @@ export class Game {
     this.dust = new Dust();
     gfx.scene.add(this.dust.lines);
     this.effects = new Effects(gfx.scene, uniforms);
-    this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive, 1 / uniforms.fogDensity.value, this.assignLooks());
+    this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive, this.effects.solid, 1 / uniforms.fogDensity.value, this.assignLooks());
     this.projectiles = new ProjectileViews(gfx.scene, this.effects);
 
     // Compile every shader up front so the first burst of effects doesn't hitch.
@@ -427,7 +427,7 @@ export class Game {
     // Every battle royale is a different one; the practice arena is always the same.
     this.world = new World(map, royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
     this.targets.dispose();
-    this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
+    this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, this.effects.solid, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
     this.projectiles.clear();
     this.applyTuning();
     this.hud.newMatch(
@@ -526,7 +526,7 @@ export class Game {
       // (From green round to magenta: reds and yellows are left out with orange, being too like it. Neighbours on the
       // wheel take turns being deep and pale, so that close hues still tell apart.)
       const hue = 95 + ((turn + order[i - 1] / Math.max(1, n)) % 1) * 225;
-      tone.setHSL(hue / 360, 0.95, order[i - 1] % 2 ? 0.76 : 0.52, THREE.SRGBColorSpace);
+      tone.setHSL(hue / 360, 0.95, order[i - 1] % 2 ? 0.7 : 0.5, THREE.SRGBColorSpace);
       const hex = tone.getHex(THREE.SRGBColorSpace);
       this.hues.set(i, hue);
       const rgb: [number, number, number] = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];

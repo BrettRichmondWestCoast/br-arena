@@ -22,9 +22,18 @@ export class Gfx {
   terrainDepth: THREE.Material | null = null;
   private pixelRatio = 0;
 
-  constructor(canvas: HTMLCanvasElement, antialias: boolean) {
+  constructor(canvas: HTMLCanvasElement, antialias: boolean, lowLatency = false) {
+    // Asked for, the canvas goes to the screen without waiting its turn behind the rest of the page, where the
+    // browser can manage that: up to a frame less between the mouse and the picture, at the risk of tearing.
+    // (three.js does not pass the hint on, so the context is made here and handed over.)
+    let context: WebGL2RenderingContext | undefined;
+    if (lowLatency) {
+      const attrs = { alpha: false, depth: true, stencil: false, antialias, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' as const, desynchronized: true };
+      context = (canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null) ?? undefined;
+    }
     this.renderer = new THREE.WebGLRenderer({
       canvas,
+      context,
       // Multisampling is the one thing that cannot be changed once the canvas
       // exists. It is off unless asked for: it costs more than anything else here.
       antialias,

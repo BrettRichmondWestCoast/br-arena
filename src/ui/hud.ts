@@ -82,6 +82,8 @@ export class Hud {
   private readonly numbers: DamageNumber[] = [];
   /** What each thing fallen from the sky is, written over it. */
   private readonly tags: HTMLDivElement[] = [];
+  /** Teams: a pin over each team mate, wherever they are, with their name. */
+  private readonly pins: HTMLDivElement[] = [];
   // Battle royale: who is left, lives in hand, what the edge is doing; who got whom; how it ended.
   private readonly royale: HTMLDivElement;
   private readonly aliveValue: HTMLSpanElement;
@@ -287,6 +289,7 @@ export class Hud {
   /** A new match has begun: show what its mode calls for, and forget the last one. */
   newMatch(world: World, mates: string[] = []): void {
     this.mateNames.forEach((n, i) => (n.textContent = mates[i] ?? ''));
+    this.pins.forEach((pin, i) => ((pin.firstChild as HTMLElement).textContent = mates[i] ?? ''));
     const royale = world.royale;
     this.royale.classList.toggle('hidden', !royale);
     this.lives.classList.toggle('hidden', !royale);
@@ -462,6 +465,29 @@ export class Hud {
       tag.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
     }
     for (let i = used; i < this.tags.length; i++) this.tags[i].style.opacity = '0';
+
+    // --- a pin over each team mate ---
+    for (let i = 0; i < 2; i++) {
+      let pin = this.pins[i];
+      if (!pin) {
+        pin = el('div', 'pin');
+        pin.append(el('span', 'pin-name', this.mateNames[i]?.textContent ?? ''), el('i'));
+        this.damageLayer.append(pin);
+        this.pins.push(pin);
+      }
+      const t = world.teams.length ? world.targets[world.teams[0].members[i + 1]] : undefined;
+      if (!t || !t.alive || t.out) {
+        pin.style.opacity = '0';
+        continue;
+      }
+      tmp.set(t.pos.x, t.pos.y + 2.4, t.pos.z).project(camera);
+      if (tmp.z > 1 || tmp.z < -1) {
+        pin.style.opacity = '0';
+        continue;
+      }
+      pin.style.opacity = '1';
+      pin.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
+    }
 
     // --- damage numbers ---
     for (const n of this.numbers) {

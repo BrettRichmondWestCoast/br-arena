@@ -181,6 +181,7 @@ export class Menu {
     numeric('Resolution', 'renderScale', percent);
     this.toggle(form, 'Auto resolution (hold frame rate)', 'autoScale');
     this.toggle(form, 'Smooth edges (reloads)', 'antialias');
+    this.toggle(form, 'Low-latency display (reloads)', 'lowLatency');
     numeric('Crosshair size', 'crosshairSize', (v) => v.toFixed(1));
     this.choice(form, 'Crosshair', 'crosshairStyle', [
       ['cross', 'Cross'],
@@ -421,7 +422,7 @@ export class Menu {
   private toggle(
     form: HTMLElement,
     label: string,
-    key: 'invertY' | 'showFps' | 'botsShoot' | 'autoScale' | 'antialias',
+    key: 'invertY' | 'showFps' | 'botsShoot' | 'autoScale' | 'antialias' | 'lowLatency',
     first = false,
   ): void {
     const control = this.row(form, label, first);
@@ -434,7 +435,7 @@ export class Menu {
       this.settings[key] = input.checked;
       this.changed();
       // The canvas is created with or without smoothing, once.
-      if (key === 'antialias') this.cb.onRestart();
+      if (key === 'antialias' || key === 'lowLatency') this.cb.onRestart();
     });
     control.append(input);
     this.refreshers.push(refresh);

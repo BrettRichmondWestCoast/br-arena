@@ -53,6 +53,7 @@ export class TargetViews {
   private readonly views: TView[] = [];
   private readonly scene: THREE.Scene;
   private readonly glows: ParticleSystem;
+  private readonly bodies: ParticleSystem;
   private readonly pools: THREE.InstancedMesh;
   /** Distance over which haze dims far-off orbs. */
   private readonly hazeDistance: number;
@@ -63,11 +64,13 @@ export class TargetViews {
     world: World,
     glowTex: THREE.Texture,
     glows: ParticleSystem,
+    bodies: ParticleSystem,
     hazeDistance: number,
     looks: ReadonlyMap<number, { color: number; shape: number }>,
   ) {
     this.scene = scene;
     this.glows = glows;
+    this.bodies = bodies;
     this.hazeDistance = hazeDistance;
 
     for (const t of world.targets) {
@@ -159,8 +162,8 @@ export class TargetViews {
       // until someone nearly gone is little more than the bare shape.
       const hp = Math.max(0, t.health / (t.body ? world.healthBase : t.def.health));
       const size = Math.max(R * 2, dist * 0.006) * (1 + f * 0.15);
-      glows.sprite(x, y, z, size * (1.3 + 2.2 * hp) * breathe, v.r, v.g, v.b, (0.13 + 0.17 * Math.min(1, hp) + f * 0.3) * haze);
-      glows.sprite(x, y, z, size * (1.15 + 1.1 * hp) * breathe * (1 + f * 0.5), v.r, v.g, v.b, 0.62 * haze);
+      glows.sprite(x, y, z, size * (1.3 + 2.2 * hp) * breathe, v.r, v.g, v.b, (0.08 + 0.1 * Math.min(1, hp) + f * 0.3) * haze);
+      glows.sprite(x, y, z, size * (1.15 + 1.1 * hp) * breathe * (1 + f * 0.5), v.r, v.g, v.b, 0.34 * haze);
       // The body itself is always at full strength: a solid shape the size
       // of what a shot has to hit, which flares white when one does.
       const br = v.r + (1 - v.r) * f;
@@ -168,8 +171,8 @@ export class TargetViews {
       const bb = v.b + (1 - v.b) * f;
       // Players are polygons, each their own; everything else is round. (A
       // polygon is drawn a little over size, so that it covers what a shot has to hit.)
-      if (v.shape >= 0) glows.poly(x, y, z, size * 1.22, br, bg, bb, 0.86 * haze, v.shape);
-      else glows.disc(x, y, z, size, br, bg, bb, 0.86 * haze);
+      if (v.shape >= 0) this.bodies.poly(x, y, z, size * 1.22, br, bg, bb, Math.min(1, 0.4 + haze), v.shape);
+      else this.bodies.disc(x, y, z, size, br, bg, bb, Math.min(1, 0.4 + haze));
 
       // Double damage shows as a ring of gold standing off from the body, turning slowly brighter and dimmer.
       if (t.damageUntil > time) glows.ring(x, y, z, size * 2.6, 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);

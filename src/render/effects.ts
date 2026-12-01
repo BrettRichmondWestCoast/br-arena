@@ -130,6 +130,8 @@ function hexOf(color: Tint, fallback: number): number {
 
 export class Effects {
   readonly additive = new ParticleSystem(4000, true);
+  /** Players' bodies: drawn solid, so that each keeps its colour whatever is behind it. */
+  readonly solid = new ParticleSystem(256, false);
 
   private readonly lightUniforms: LightUniforms;
   private readonly ringUniforms: RingUniforms;
@@ -147,6 +149,7 @@ export class Effects {
     this.ringUniforms = ground;
     this.maxLights = ground.dlPos.value.length;
     scene.add(this.additive.mesh);
+    scene.add(this.solid.mesh);
 
     // Blast shells are bubbles: nearly clear face-on, bright at the rim.
     const shellGeo = new THREE.SphereGeometry(1, 40, 24);
@@ -564,6 +567,7 @@ export class Effects {
 
   update(dt: number, cameraPos: THREE.Vector3): void {
     this.additive.update(dt);
+    this.solid.update(dt);
 
     for (const l of this.lights) if (l.life > 0) l.life -= dt;
     this.uploadLights(cameraPos);

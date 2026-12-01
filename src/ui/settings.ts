@@ -152,6 +152,8 @@ export interface Settings {
   autoScale: boolean;
   /** Smooth jagged edges, at some cost in frame rate. Fixed when the page loads. */
   antialias: boolean;
+  /** Ask the browser to put frames on screen sooner, where it can. Needs a reload. */
+  lowLatency: boolean;
   tuning: Tuning;
 }
 
@@ -170,6 +172,7 @@ export const DEFAULT_SETTINGS: Settings = {
   renderScale: 1,
   autoScale: true,
   antialias: false,
+  lowLatency: false,
   tuning: { ...DEFAULT_TUNING },
 };
 

@@ -646,6 +646,35 @@ body {
   white-space: nowrap;
   will-change: transform, opacity;
 }
+/* a pin over a team mate: their name, and a point down at them */
+.pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  will-change: transform, opacity;
+}
+.pin-name {
+  font: 700 11px var(--ui-font);
+  letter-spacing: 0.08em;
+  color: #ffd2b0;
+  text-shadow:
+    0 0 4px #000,
+    0 1px 2px #000;
+  white-space: nowrap;
+}
+.pin i {
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 12px solid #ff7a2a;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
 .tag.gold {
   color: #ffd040;
 }
