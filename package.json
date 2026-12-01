@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Browser arena shooter prototype: movement, projectile weapons and a training arena.",
+  "description": "Browser shooter prototype: skiing and boosting over sand mountains, projectile weapons, bots that shoot back.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

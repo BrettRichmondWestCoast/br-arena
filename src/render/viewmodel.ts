@@ -1,7 +1,7 @@
 // What you hold is not a gun but a mote of light, floating at the edge of
 // your view: you are an orb, and your shots are pieces of you. Each weapon
-// has its own mote (a heavy warm orb, a cluster of quick sparks, a sliver of
-// beam) that swells back as it recharges and flares when it fires.
+// has its own mote (a heavy warm orb, a cluster of quick sparks, a bright
+// sliver) that swells back as it recharges and flares when it fires.
 
 import * as THREE from 'three';
 import { WEAPON_DROP_TIME, WEAPON_RAISE_TIME } from '../sim/constants';
@@ -98,7 +98,7 @@ export class ViewModel {
     this.motes.push(make(0xfff1d2, 0xff9a30, 0.075, 0.19, 1, 0.05, 0.07, 8));
     // Pulse: a small core with three sparks racing round it.
     this.motes.push(make(0xe6ffff, 0x35dfff, 0.045, 0.13, 3, 0.036, 0.018, 26));
-    // Lance: a sliver of beam.
+    // Lance: a sliver of light.
     this.motes.push(make(0xffe9ff, 0xff4bf0, [0.006, 0.006, 0.09], 0.1, 0, 0, 0.06, 6));
 
     this.motes[this.current].group.visible = true;
