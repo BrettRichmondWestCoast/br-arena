@@ -131,10 +131,10 @@ export class TargetViews {
       }
       // Hit: brief white flash and a squeeze.
       if (v.flash > 0) {
-        v.flash = Math.max(0, v.flash - dt * 7);
+        v.flash = Math.max(0, v.flash - dt * 9);
         s *= 1 - 0.1 * v.flash;
       }
-      v.material.emissive.copy(white).multiplyScalar(v.flash * 0.85);
+      v.material.emissive.copy(white).multiplyScalar(v.flash * 0.6);
       v.ball.scale.setScalar(t.radius * s);
 
       // Roll in the direction of travel.

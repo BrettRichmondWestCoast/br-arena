@@ -216,9 +216,10 @@ export class Input {
       return;
     }
     if (e.code === 'Escape') {
-      // With a real pointer lock the browser handles Escape itself and we hear
-      // about it through pointerlockchange. This covers fallback mode.
-      if (this.active && !this.pointerLocked) this.onAction?.('pause');
+      // Browsers normally release a pointer lock on Escape themselves (and we
+      // then hear about it through pointerlockchange), but ask anyway so the
+      // key always works, including when there is no lock at all.
+      if (this.active) this.onAction?.('pause');
       return;
     }
     if (!this.active) return;

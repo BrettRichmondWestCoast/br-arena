@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 
 const DEG = Math.PI / 180;
+const MAX_PIXELS = 2560 * 1440;
 
 /** Convert a Quake-style FOV (horizontal degrees at 4:3) to three.js vertical degrees. */
 export function quakeFovToVertical(fov: number): number {
@@ -43,8 +44,12 @@ export class Gfx {
     const h = Math.max(1, window.innerHeight);
     this.width = w;
     this.height = h;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2) * renderScale;
-    this.renderer.setPixelRatio(ratio);
+    let ratio = Math.min(window.devicePixelRatio || 1, 2);
+    // Frame rate matters more than pixel count here: don't shade more than
+    // roughly a 1440p frame however dense the display is.
+    const budget = MAX_PIXELS / (w * h * ratio * ratio);
+    if (budget < 1) ratio *= Math.sqrt(budget);
+    this.renderer.setPixelRatio(ratio * renderScale);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

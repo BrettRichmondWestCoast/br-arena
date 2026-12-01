@@ -117,10 +117,22 @@ export class Menu {
       this.cb.onChange();
     });
     this.sessionButtons.append(reset, respawn, defaults);
+    if (document.fullscreenEnabled) {
+      const full = el('button', 'ghost', 'Fullscreen');
+      full.addEventListener('click', () => {
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void document.documentElement.requestFullscreen().catch(() => this.setNote('Fullscreen is not available here.'));
+      });
+      this.sessionButtons.append(full);
+    }
     right.append(this.sessionButtons);
 
     columns.append(left, right);
     card.append(header, this.note, columns);
+    // Phones and tablets can load the arena but have nothing to play it with.
+    if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
+      this.setNote('This needs a keyboard and mouse — open it on a desktop or laptop to play.');
+    }
     this.root.append(card);
     parent.append(this.root);
   }

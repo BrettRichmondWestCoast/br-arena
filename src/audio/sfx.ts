@@ -6,6 +6,9 @@ import type { Vec3 } from '../sim/vec';
 
 type Ctx = AudioContext;
 
+/** Sources keep running this many times their nominal duration so the decay finishes. */
+const TAIL = 1.6;
+
 export class Sfx {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
@@ -100,6 +103,16 @@ export class Sfx {
     return p;
   }
 
+  /**
+   * Quick attack, then a natural exponential decay that is about 40 dB down
+   * after `dur` seconds and inaudible by the time the source stops.
+   */
+  private envelope(param: AudioParam, t: number, attack: number, dur: number, gain: number): void {
+    param.setValueAtTime(0, t);
+    param.linearRampToValueAtTime(gain, t + attack);
+    param.setTargetAtTime(0, t + attack, dur / 4.5);
+  }
+
   /** Oscillator with a pitch sweep and a decaying envelope. */
   private tone(
     dest: AudioNode,
@@ -118,12 +131,10 @@ export class Sfx {
     osc.frequency.setValueAtTime(Math.max(1, f0), t);
     osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    this.envelope(g.gain, t, attack, dur, gain);
     osc.connect(g).connect(dest);
     osc.start(t);
-    osc.stop(t + dur + 0.02);
+    osc.stop(t + dur * TAIL + 0.02);
   }
 
   /** Burst of filtered noise with a filter sweep and a decaying envelope. */
@@ -151,12 +162,10 @@ export class Sfx {
     filter.frequency.setValueAtTime(f0, t);
     filter.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    this.envelope(g.gain, t, attack, dur, gain);
     src.connect(filter).connect(g).connect(dest);
     src.start(t, Math.random() * 1.5);
-    src.stop(t + dur + 0.02);
+    src.stop(t + dur * TAIL + 0.02);
   }
 
   // --- weapons ---------------------------------------------------------------------
@@ -174,10 +183,10 @@ export class Sfx {
       this.tone(o, 'sine', 620 * jitter, 180, 0.07, 0.22);
       this.burst(o, 'bandpass', 3200, 1400, 0.035, 0.14, 1.2);
     } else if (weapon === W_LASER) {
-      this.tone(o, 'sawtooth', 2600, 170, 0.36, 0.32);
-      this.tone(o, 'sine', 3400, 420, 0.2, 0.2);
-      this.tone(o, 'sine', 190, 46, 0.26, 0.75);
-      this.burst(o, 'highpass', 5000, 2000, 0.05, 0.4);
+      this.tone(o, 'sawtooth', 2600, 170, 0.36, 0.26);
+      this.tone(o, 'sine', 3400, 420, 0.2, 0.16);
+      this.tone(o, 'sine', 190, 46, 0.26, 0.6);
+      this.burst(o, 'highpass', 5000, 2000, 0.05, 0.32);
       // A soft slap-back makes it sound like a big, distant report.
       this.tone(o, 'sawtooth', 1500, 140, 0.26, 0.09, 0.11);
       this.tone(o, 'sawtooth', 1000, 120, 0.24, 0.045, 0.23);
@@ -209,8 +218,8 @@ export class Sfx {
   weaponSwitch(): void {
     const o = this.out();
     if (!o) return;
-    this.burst(o, 'bandpass', 2200, 1800, 0.03, 0.3, 3);
-    this.burst(o, 'bandpass', 3400, 2600, 0.035, 0.25, 3, 0.05);
+    this.burst(o, 'bandpass', 2200, 1800, 0.04, 1.3, 3);
+    this.burst(o, 'bandpass', 3400, 2600, 0.045, 1.1, 3, 0.05);
   }
 
   // --- feedback ----------------------------------------------------------------------
@@ -220,16 +229,16 @@ export class Sfx {
     const o = this.out();
     if (!o) return;
     const f = damage >= 75 ? 540 : damage >= 45 ? 700 : damage >= 22 ? 880 : 1080;
-    this.tone(o, 'triangle', f, f * 0.96, 0.09, 0.42, 0, 0.002);
-    this.tone(o, 'sine', f * 2, f * 1.9, 0.05, 0.14);
+    this.tone(o, 'triangle', f, f * 0.96, 0.1, 0.62, 0, 0.002);
+    this.tone(o, 'sine', f * 2, f * 1.9, 0.06, 0.2);
   }
 
   kill(): void {
     const o = this.out();
     if (!o) return;
-    this.tone(o, 'triangle', 780, 780, 0.09, 0.35, 0.03);
-    this.tone(o, 'triangle', 1170, 1170, 0.16, 0.38, 0.11);
-    this.tone(o, 'sine', 1560, 1560, 0.22, 0.14, 0.11);
+    this.tone(o, 'triangle', 780, 780, 0.1, 0.5, 0.03);
+    this.tone(o, 'triangle', 1170, 1170, 0.18, 0.55, 0.11);
+    this.tone(o, 'sine', 1560, 1560, 0.24, 0.2, 0.11);
   }
 
   targetPop(at: Vec3): void {
@@ -251,8 +260,8 @@ export class Sfx {
   jump(): void {
     const o = this.out();
     if (!o) return;
-    this.tone(o, 'sine', 150, 250, 0.09, 0.16, 0, 0.01);
-    this.burst(o, 'lowpass', 500, 250, 0.07, 0.14);
+    this.tone(o, 'sine', 150, 250, 0.09, 0.22, 0, 0.01);
+    this.burst(o, 'lowpass', 500, 250, 0.07, 0.2);
   }
 
   land(speed: number): void {
@@ -269,8 +278,8 @@ export class Sfx {
     if (!o) return;
     this.stepFlip = !this.stepFlip;
     const f = this.stepFlip ? 900 : 700;
-    this.burst(o, 'bandpass', f, f * 0.6, 0.05, 0.11, 1.2);
-    this.tone(o, 'sine', 95, 60, 0.05, 0.1);
+    this.burst(o, 'bandpass', f, f * 0.6, 0.05, 0.2, 1.2);
+    this.tone(o, 'sine', 95, 60, 0.05, 0.14);
   }
 
   jumpPad(): void {
