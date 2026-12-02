@@ -45,7 +45,7 @@ import {
   TICK_DT,
   TUNING_GLIDE,
 } from './constants';
-import { type GlideEnv, glideMove, placeOnTerrain } from './glide';
+import { type GlideBody, type GlideEnv, glideMove, placeOnTerrain } from './glide';
 import type { MapData } from './mapdef';
 import { Rng } from './rng';
 import { TARGET_RESPAWN_DELAY, type Target, type TargetCtx, createTarget, knockTarget, placeTarget, updateTarget } from './targets';
@@ -58,6 +58,7 @@ import {
   type PickupKind,
   type PlayerState,
   type UserCmd,
+  emptyCmd,
   WEAPON_COUNT,
   W_ORB,
   W_ROCKET,
@@ -117,6 +118,35 @@ export interface WeaponStats {
   kills: number;
 }
 
+/**
+ * The burst: a shove, all at once, the way the movement keys point (straight
+ * ahead with none held). Whatever speed the body had against it is thrown
+ * away first: a burst the other way sends you the other way. Returns whether
+ * it went off (it does nothing unless asked for and `ready`).
+ */
+function burstMove(b: GlideBody, cmd: UserCmd, ready: boolean): boolean {
+  if (!cmd.burst || !ready) return false;
+  const f = cmd.forward === 0 && cmd.right === 0 ? 1 : cmd.forward;
+  const sy = Math.sin(cmd.yaw);
+  const cy = Math.cos(cmd.yaw);
+  const bx = -sy * f + cy * cmd.right;
+  const bz = -cy * f - sy * cmd.right;
+  const bl = Math.hypot(bx, bz) || 1;
+  const ux = bx / bl;
+  const uz = bz / bl;
+  const along = b.velocity.x * ux + b.velocity.z * uz;
+  if (along < 0) {
+    b.velocity.x -= ux * along;
+    b.velocity.z -= uz * along;
+  }
+  b.velocity.x += ux * BURST_SPEED;
+  b.velocity.z += uz * BURST_SPEED;
+  return true;
+}
+
+/** What a person at the controls of a target is taken to be holding before any word has come from them. */
+const IDLE: UserCmd = { ...emptyCmd(), ski: true };
+
 const tr = new Trace();
 const eye = vec3();
 const fwd = vec3();
@@ -151,6 +181,9 @@ const BOT_BURST = 5;
 const BOT_BURST_SPACING = 0.13;
 /** A bot in a free-for-all keeps after whoever it has unless someone else is this much closer. */
 const BOT_LOYALTY = 1.3;
+
+/** The most a shot is ever started ahead for a far-off player: a tenth of a second. */
+const MAX_LEAD_TICKS = 12;
 
 /** Battle royale: anyone this far below where the sand used to be is gone. */
 const VOID_DEPTH = 50;
@@ -223,6 +256,12 @@ export class World {
   pulseCoolTime = PULSE_COOL_TIME;
   /** Battle royale: how fast the ground's timetable runs. */
   zonePace = 1;
+
+  /**
+   * How long word from each far-off player takes to get here and back, in seconds, by who they are
+   * (PLAYER or a target id). Their shots are started that far along (see launch).
+   */
+  readonly lag = new Map<number, number>();
 
   private readonly rng: Rng;
   private readonly glideEnv: GlideEnv;
@@ -432,6 +471,69 @@ export class World {
     return GLIDE_HOVER;
   }
 
+  /**
+   * The player's own movement for one tick: the burst, and the glide. This
+   * is all of a tick that a far-off player's own machine works out ahead of
+   * being told (see net/client.ts), so it is kept apart, and can be run
+   * `quiet`, saying nothing of what happened, when it is being gone over again.
+   */
+  movePlayer(cmd: UserCmd, time: number, quiet: boolean): void {
+    const p = this.player;
+    if (burstMove(p, cmd, time >= p.burstAt)) {
+      p.burstAt = time + BURST_COOLDOWN;
+      if (!quiet) this.events.push({ type: 'burst' });
+    }
+    glideMove(p, cmd, TICK_DT, quiet ? this.botEnv : this.glideEnv);
+  }
+
+  /**
+   * A far-off player's own machine, getting ahead of the news: their own
+   * movement and their own triggers for one tick, and the clock. Everything
+   * else in the world is as it was last told.
+   */
+  predict(cmd: UserCmd): void {
+    const p = this.player;
+    vcopy(this.prevOrigin, p.origin);
+    p.yaw = cmd.yaw;
+    p.pitch = cmd.pitch;
+    if (this.playerUp) {
+      this.movePlayer(cmd, this.time, false);
+      this.updateGun(p, cmd, TICK_DT, PLAYER);
+    }
+    this.tick++;
+    this.time = this.tick * TICK_DT;
+  }
+
+  /** Put a person at the controls of a target (a skier), in place of the bot. Their inputs go in its `cmd`. */
+  setHuman(id: number): void {
+    const t = this.targets[id];
+    if (!t || !t.body) throw new Error(`target ${id} cannot be played`);
+    t.human = true;
+    t.prey = NOBODY;
+    t.hunting = false;
+  }
+
+  /** Number the shots fired from here on from `n` (so that two numberings need never meet). */
+  projectileIdsFrom(n: number): void {
+    this.nextProjectileId = n;
+  }
+
+  /** One tick of a target with a person at its controls: what the player's own tick is, with their inputs. */
+  private updateHuman(t: Target, dt: number): void {
+    const cmd = t.cmd ?? IDLE;
+    const b = t.body!;
+    if (burstMove(b, cmd, this.time >= t.burstAt)) t.burstAt = this.time + BURST_COOLDOWN;
+    glideMove(b, cmd, dt, this.botEnv);
+    vset(t.pos, b.origin.x, b.origin.y + GLIDE_HOVER, b.origin.z);
+    vcopy(t.vel, b.velocity);
+    this.updateGun(t, cmd, dt, t.id);
+  }
+
+  /** Bots do less than full damage to people (`botDamage`); people do all of theirs to one another. */
+  private soften(attacker: number): number {
+    return attacker >= 0 && !this.targets[attacker].human ? this.botDamage : 1;
+  }
+
   /** Advance the whole simulation by one fixed tick. */
   step(cmd: UserCmd): void {
     const dt = TICK_DT;
@@ -447,32 +549,11 @@ export class World {
     p.pitch = cmd.pitch;
     if (p.down && p.alive && this.time >= p.respawnAt) this.revivePlayer();
     if (this.playerUp) {
-      if (cmd.burst && this.time >= p.burstAt) {
-        // The burst: a shove, all at once, the way the movement keys point (straight ahead with none held).
-        const f = cmd.forward === 0 && cmd.right === 0 ? 1 : cmd.forward;
-        const sy = Math.sin(cmd.yaw);
-        const cy = Math.cos(cmd.yaw);
-        const bx = -sy * f + cy * cmd.right;
-        const bz = -cy * f - sy * cmd.right;
-        const bl = Math.hypot(bx, bz) || 1;
-        const ux = bx / bl;
-        const uz = bz / bl;
-        // Whatever speed you had against it is thrown away first: a burst the other way sends you the other way.
-        const along = p.velocity.x * ux + p.velocity.z * uz;
-        if (along < 0) {
-          p.velocity.x -= ux * along;
-          p.velocity.z -= uz * along;
-        }
-        p.velocity.x += ux * BURST_SPEED;
-        p.velocity.z += uz * BURST_SPEED;
-        p.burstAt = this.time + BURST_COOLDOWN;
-        this.events.push({ type: 'burst' });
-      }
-      glideMove(p, cmd, dt, this.glideEnv);
+      this.movePlayer(cmd, this.time, false);
       // When you are flying, all of your speed counts.
       const speed = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z);
       if (speed > this.topSpeed) this.topSpeed = speed;
-      this.updateWeapon(cmd, dt);
+      this.updateGun(p, cmd, dt, PLAYER);
     }
     this.updateProjectiles(dt);
 
@@ -505,6 +586,10 @@ export class World {
         if (this.time >= t.respawnAt) this.reviveTarget(t);
         continue;
       }
+      if (t.human) {
+        this.updateHuman(t, dt);
+        continue;
+      }
       if (t.body && t.prey !== NOBODY) this.followPrey(t);
       updateTarget(t, ctx);
       if (t.body) this.updateBotFire(t, dt);
@@ -535,8 +620,7 @@ export class World {
    * every shot heats it, it cools whenever it is not firing, and if it gets
    * all the way hot it shuts off until it is stone cold again.
    */
-  private updateWeapon(cmd: UserCmd, dt: number): void {
-    const p = this.player;
+  private updateGun(p: { refire: [number, number]; heat: number; overheated: boolean }, cmd: UserCmd, dt: number, owner: number): void {
     const refire = p.refire;
     let pulsed = false;
     for (let i = 0; i < WEAPON_COUNT; i++) {
@@ -548,7 +632,7 @@ export class World {
         if (refire[i] < 0) refire[i] = 0;
       } else if (refire[i] <= 0) {
         const def = this.weapons[i];
-        this.fire(def, cmd);
+        this.fire(def, cmd, owner);
         refire[i] += def.refire;
         if (i === W_ORB) {
           pulsed = true;
@@ -571,9 +655,12 @@ export class World {
     }
   }
 
-  private fire(def: WeaponDef, cmd: UserCmd): void {
+  private fire(def: WeaponDef, cmd: UserCmd, owner: number): void {
+    const t = owner === PLAYER ? null : this.targets[owner];
     const p = this.player;
-    vset(eye, p.origin.x, p.origin.y + this.eyeHeight(), p.origin.z);
+    // The eye is the centre of the orb, whoever's it is.
+    if (t) vcopy(eye, t.pos);
+    else vset(eye, p.origin.x, p.origin.y + this.eyeHeight(), p.origin.z);
     angleVectors(cmd.yaw, cmd.pitch, fwd);
 
     // Shots come from the eye so they land exactly on the crosshair. They
@@ -582,12 +669,12 @@ export class World {
     this.terrain.traceRay(tr, eye, start);
     if (tr.fraction < 1) vcopy(start, tr.endpos);
 
-    this.launch(def, PLAYER, start, fwd, p.velocity);
-    this.stats[def.id].shots++;
+    this.launch(def, owner, start, fwd, t ? t.body!.velocity : p.velocity, this.lag.get(owner) ?? 0);
+    if (!t) this.stats[def.id].shots++;
   }
 
   /** Put a projectile into the world. `velocity` is the shooter's own, part of which the shot may carry. */
-  private launch(def: WeaponDef, owner: number, from: Vec3, direction: Vec3, velocity: Vec3): void {
+  private launch(def: WeaponDef, owner: number, from: Vec3, direction: Vec3, velocity: Vec3, lag = 0): void {
     let pr = this.projectiles.find((x) => !x.active);
     if (!pr) {
       pr = { id: 0, weapon: def.id, owner, active: false, from: vec3(), pos: vec3(), prev: vec3(), vel: vec3(), age: 0 };
@@ -609,7 +696,13 @@ export class World {
       direction.y * def.speed + velocity.y * k,
       direction.z * def.speed + velocity.z * k,
     );
-    this.events.push({ type: 'fire', weapon: def.id, projId: pr.id, owner, pos: vclone(from), dir: vclone(direction) });
+    // A far-off player pressed the trigger a moment before the word of it got here: the shot is put
+    // where it would by now have been, so that it is where they see it.
+    const ticks = Math.min(MAX_LEAD_TICKS, Math.max(0, Math.round(lag / TICK_DT)));
+    const e: GameEvent = { type: 'fire', weapon: def.id, projId: pr.id, owner, pos: vclone(from), dir: vclone(direction), vel: vclone(pr.vel) };
+    if (ticks > 0) e.lead = ticks * TICK_DT;
+    this.events.push(e);
+    for (let i = 0; i < ticks && pr.active; i++) this.advanceProjectile(pr, TICK_DT);
   }
 
   // --- bots ----------------------------------------------------------------
@@ -686,7 +779,7 @@ export class World {
   private choosePrey(): void {
     const p = this.player;
     for (const t of this.targets) {
-      if (!t.body || !t.alive) continue;
+      if (!t.body || !t.alive || t.human) continue;
       if (!this.botsShoot) {
         this.setPrey(t, NOBODY);
         continue;
@@ -834,19 +927,28 @@ export class World {
     } else {
       placeTarget(t, this.rng, this.time, this.botEnv);
     }
+    if (t.human) {
+      t.burstAt = 0;
+      t.refire[0] = 0;
+      t.refire[1] = 0;
+    }
     this.events.push({ type: 'targetSpawn', targetId: t.id });
   }
 
   // --- projectiles -----------------------------------------------------------
 
   private updateProjectiles(dt: number): void {
+    for (const pr of this.projectiles) if (pr.active) this.advanceProjectile(pr, dt);
+  }
+
+  /** One shot, one tick: on its way, or into something. */
+  private advanceProjectile(pr: Projectile, dt: number): void {
     const { boundsMin: bmin, boundsMax: bmax } = this.map;
     const p = this.player;
     // In a deathmatch a bot's shot passes through everything but the player.
     // In a battle royale it is every bot for itself.
     const freeForAll = this.royale;
-    for (const pr of this.projectiles) {
-      if (!pr.active) continue;
+    {
       const def = this.weapons[pr.weapon];
       const mine = pr.owner === PLAYER;
       pr.age += dt;
@@ -862,7 +964,7 @@ export class World {
       ) {
         pr.active = false;
         this.events.push({ type: 'projectileExpired', projId: pr.id });
-        continue;
+        return;
       }
 
       // Heavy shots fall as they go.
@@ -938,9 +1040,9 @@ export class World {
         const reach = damageAt(def, Math.hypot(hitPos.x - pr.from.x, hitPos.y - pr.from.y, hitPos.z - pr.from.z));
         let damaged = false;
         if (hitTarget) {
-          damaged = this.damageTarget(hitTarget, def.damage * reach, pr.owner, def.id, hitPos, false, dir);
+          damaged = this.damageTarget(hitTarget, def.damage * reach * (hitTarget.human ? this.soften(pr.owner) : 1), pr.owner, def.id, hitPos, false, dir);
         } else {
-          const points = def.damage * reach * this.botDamage;
+          const points = def.damage * reach * this.soften(pr.owner);
           this.knockPlayer(dir, points * def.knock);
           this.damagePlayer(points, pr.owner, def.id, pr.from);
         }
@@ -1032,7 +1134,9 @@ export class World {
     if (attacker === PLAYER || this.royale) {
       for (const t of this.targets) {
         // (A bot's own blast leaves it alone: they are not that careful.)
-        if (!t.alive || t === struck || t.id === attacker || this.allies(attacker, t.id)) continue;
+        // A person's own is another matter: it throws them, as the player's throws the player.
+        const own = t.id === attacker;
+        if (!t.alive || t === struck || (own ? !t.human : this.allies(attacker, t.id))) continue;
         const dx = t.pos.x - origin.x;
         const dy = t.pos.y - origin.y;
         const dz = t.pos.z - origin.z;
@@ -1043,7 +1147,13 @@ export class World {
         const points = def.splashDamage * reach * (1 - (1 - def.splashMin) * (dist / radius));
         if (centre > 1e-6) vset(dir, dx / centre, dy / centre, dz / centre);
         else vset(dir, 0, 1, 0);
-        if (this.damageTarget(t, points, attacker, def.id, t.pos, true, dir)) hitAny = true;
+        if (own) {
+          // At full strength for the throw, and half for the hurt.
+          knockTarget(t, dir, Math.min(points, 200) * def.knock);
+          this.hurtSelf(t, points * SELF_DAMAGE_SCALE, def.id);
+          continue;
+        }
+        if (this.damageTarget(t, t.human ? points * this.soften(attacker) : points, attacker, def.id, t.pos, true, dir)) hitAny = true;
       }
     }
 
@@ -1065,10 +1175,22 @@ export class World {
       this.knockPlayer(dir, points * def.knock);
       this.damagePlayer(points * SELF_DAMAGE_SCALE, attacker, def.id, from);
     } else {
-      this.knockPlayer(dir, points * this.botDamage * def.knock);
-      this.damagePlayer(points * this.botDamage, attacker, def.id, from);
+      const k = this.soften(attacker);
+      this.knockPlayer(dir, points * k * def.knock);
+      this.damagePlayer(points * k, attacker, def.id, from);
     }
     return hitAny;
+  }
+
+  /** A person at the controls of a target, caught in their own blast. */
+  private hurtSelf(t: Target, amount: number, weapon: WeaponId): void {
+    const dmg = Math.round(amount);
+    if (dmg <= 0) return;
+    t.health -= dmg;
+    if (t.maxHealth > t.def.health) t.maxHealth = Math.max(t.def.health, t.maxHealth - dmg * MAX_HEALTH_LOSS);
+    const killed = t.health <= 0;
+    this.events.push({ type: 'hit', weapon, targetId: t.id, attacker: t.id, damage: dmg, pos: vclone(t.pos), killed, splash: true });
+    if (killed) this.downTarget(t, t.id, false);
   }
 
   private knockPlayer(pushDir: Vec3, points: number): void {
@@ -1121,12 +1243,12 @@ export class World {
     t.alive = false;
     t.health = 0;
     if (killer === PLAYER) this.stats[t.lastHitWeapon].kills++;
-    if (t.body) this.healKiller(killer);
+    if (t.body && killer !== t.id) this.healKiller(killer);
     if (!this.royale || !t.body) {
       t.respawnAt = this.time + TARGET_RESPAWN_DELAY;
       return;
     }
-    this.awardLife(killer);
+    if (killer !== t.id) this.awardLife(killer);
     const team = this.teamOf.get(t.id);
     if (team) t.lives = team.lives;
     if (t.lives > 0 && this.zone.radius > LAST_GROUND) {
@@ -1140,6 +1262,7 @@ export class World {
     }
     this.events.push({ type: 'kill', killer, victim: t.id, fell, eliminated: t.out });
     if (t.out) {
+      if (t.human && !this.teams.length) this.events.push({ type: 'humanOver', id: t.id, won: false, place: this.standing + 1, of: this.players });
       this.memberOut(t.id, killer);
       this.checkOver();
     }
@@ -1222,6 +1345,7 @@ export class World {
     } else if (killer >= 0) {
       const t = this.targets[killer];
       if (t.alive) t.health = Math.min(t.maxHealth, t.health + KILL_HEAL);
+      if (t.human) t.burstAt = 0;
     }
   }
 
@@ -1383,6 +1507,9 @@ export class World {
     if (this.teams.length ? !this.teams[0].out : this.player.alive) {
       this.place = 1;
       this.events.push({ type: 'royaleOver', won: true, place: 1, of: this.players });
+    } else if (!this.teams.length) {
+      const last = this.targets.find((t) => t.human && !t.out);
+      if (last) this.events.push({ type: 'humanOver', id: last.id, won: true, place: 1, of: this.players });
     }
   }
 

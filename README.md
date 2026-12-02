@@ -230,6 +230,34 @@ bots. The edge has further to come here and takes seven and a half minutes over 
 Each other team shares a colour and a shape. No two teams have the same colour (with this many, shapes come
 round again), so the kill feed calls teams by both ("the teal hexagons").
 
+## Online: a two-player test
+
+A first version of playing over the network: two people in one match, with bots filling the rest.
+
+```
+npm run online        # builds the game and the server, then serves both on port 8080
+```
+
+Both players open `http://<that machine>:8080`, and each presses the same button in the menu's
+**Online · 2 players** row (Solo Royale or Team Royale). The match starts when the second one joins;
+in Team Royale the two of you are on one team. `PORT` changes the port. (While developing, `npm run dev`
+beside `npm run build:server && npm run serve` works too: the dev server passes online play through.)
+
+How it works, in short:
+
+- **The server runs the match** (`server/`): the same simulation as the game, 120 ticks a second, in Node.
+  Browsers send only what their player is pressing; the server sends everybody an account of the world
+  30 times a second. Nobody's browser decides who was hit.
+- **Your own player answers at once** (`src/net/client.ts`): the browser moves you and fires your weapons
+  without waiting, then checks itself against each account from the server and replays whatever the
+  server has not yet seen. Corrections are eased in rather than snapped.
+- **Everybody else is drawn a tenth of a second in the past**, between two accounts, so they move smoothly.
+- **Shots allow for your ping**: the server measures it, and starts your projectile as far along as it
+  would be had the shot arrived at once (up to a tenth of a second).
+
+The top-right readout shows your ping while online. This is a test, not the finished thing: two players
+only, tuning fixed at the defaults, no accounts, and one room per mode.
+
 ## The HUD
 
 Deliberately little. Bottom left is your health as a large figure (there is no health bar), and in a battle

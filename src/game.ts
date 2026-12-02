@@ -26,7 +26,10 @@ import {
   createTerrainUniforms,
 } from './render/terrainMesh';
 import { createGlowTexture } from './render/textures';
-import { ENERGY_MAX, GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
+import { NetClient, playerLabel } from './net/client';
+import { NET_PATH, type NetMode, type ServerMsg } from './net/protocol';
+import { applyTuning } from './net/setup';
+import { GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import type { MapData } from './sim/mapdef';
 import { buildDuneSea } from './sim/maps/duneSea';
 import { type GameEvent, type GameMode, NOBODY, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
@@ -34,7 +37,7 @@ import { angleVectors, vec3 } from './sim/vec';
 import { World } from './sim/world';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
-import { loadSettings } from './ui/settings';
+import { DEFAULT_TUNING, loadSettings } from './ui/settings';
 
 type State = 'loading' | 'menu' | 'playing';
 
@@ -69,8 +72,11 @@ const HUE_NAMES: [number, string][] = [
 /** What the bots are called, in the order they join a battle royale. */
 const BOT_NAMES = ['Vega', 'Orion', 'Lyra', 'Rigel', 'Altair', 'Sirius', 'Deneb', 'Mira', 'Atlas', 'Nova', 'Zenith', 'Halo', 'Ember', 'Quill', 'Onyx'];
 
+/** Online: what to call the people among them, by who they are here. */
+const people = new Map<number, string>();
+
 function botName(id: number): string {
-  return BOT_NAMES[id % BOT_NAMES.length];
+  return people.get(id) ?? BOT_NAMES[id % BOT_NAMES.length];
 }
 
 /** 1st, 2nd, 3rd, 4th... */
@@ -135,6 +141,11 @@ export class Game {
   /** When set, every battle royale is this one, rather than a new one each time. Used by automated checks. */
   matchSeed: number | null = null;
 
+  /** Online: this machine's end of the match, the line to the server, and how far along joining one is. */
+  private net: NetClient | null = null;
+  private socket: WebSocket | null = null;
+  private online: 'off' | 'connecting' | 'waiting' | 'playing' = 'off';
+
   private readonly cmd = emptyCmd();
   private acc = 0;
   private last = 0;
@@ -172,9 +183,12 @@ export class Game {
         this.menu.setNote('Moved to a spawn point.');
       },
       onNewMatch: () => {
-        this.wantNewMatch = true;
+        if (this.online === 'playing') this.net?.again();
+        else this.wantNewMatch = true;
         void this.play();
       },
+      onOnline: (mode) => this.goOnline(mode),
+      onLeaveOnline: () => this.leaveOnline(''),
       onRestart: () => {
         this.menu.setNote('Restarting…');
         try {
@@ -213,7 +227,8 @@ export class Game {
       } else if (action === 'restart') {
         // Once a battle royale is decided for you, Enter starts the next.
         const w = this.world;
-        if (w.royale && (w.over || !w.player.alive)) this.beginMatch(w.mode, false);
+        if (this.online === 'playing') this.net?.again();
+        else if (w.royale && (w.over || !w.player.alive)) this.beginMatch(w.mode, false);
       }
     };
     window.addEventListener('blur', () => {
@@ -266,6 +281,7 @@ export class Game {
     this.state = 'menu';
     this.menu.setLoading(null);
     this.menu.show(false);
+    void this.probeOnline();
     console.info(`[arena] ${map.name}: ground mesh of ${this.ground.triangles} triangles, built in ${Math.round(terrain.bakeMs)} ms`);
 
     this.last = performance.now();
@@ -288,40 +304,18 @@ export class Game {
     const s = this.settings;
     const t = s.tuning;
     const world = this.world;
-    const [blast, pulse] = world.weapons;
-    const g = world.glide;
-    g.gravity = t.gravity;
-    g.boostUp = t.boostPower;
-    g.boostDrain = ENERGY_MAX / t.boostTime;
-    g.energyRegen = ENERGY_MAX / t.refillTime;
-    g.runSpeed = t.runSpeed;
-    g.skiPushSpeed = t.runSpeed;
-    g.skiTurn = t.carve;
-    g.airStrafeAccel = t.airStrafe;
-    world.knockbackScale = t.knockback;
-    world.targetSpeed = t.targetSpeed;
+    if (this.online === 'playing') {
+      // Online, the numbers are the server's, and the same for everybody.
+      applyTuning(world, DEFAULT_TUNING);
+      world.botsShoot = true;
+      world.botHard = false;
+      return;
+    }
+    applyTuning(world, t);
     // Nobody shoots at the view behind the start menu. In a battle royale
     // everybody shoots, whatever the deathmatch's practice setting says.
     world.botsShoot = (s.botsShoot || world.royale) && !this.attract;
-    world.botAccuracy = t.botAim;
     world.botHard = s.hardBots;
-    world.botDamage = t.botDamage;
-    world.healthRegen = t.healthRegen;
-    world.healthGain = t.healthGain;
-    world.zonePace = t.zonePace;
-    blast.speed = t.blastSpeed;
-    blast.refire = t.blastRefire;
-    blast.splashRadius = t.blastSplash;
-    blast.inherit = t.inherit;
-    blast.range = t.blastRange;
-    blast.drop = t.blastDrop;
-    pulse.speed = t.pulseSpeed;
-    pulse.refire = t.pulseRefire;
-    pulse.inherit = t.inherit;
-    pulse.range = t.pulseRange;
-    pulse.drop = t.pulseDrop;
-    world.pulseHeatTime = t.pulseHeat;
-    world.pulseCoolTime = t.pulseCool;
   }
 
   /** The fraction of full resolution to draw at right now. */
@@ -395,7 +389,9 @@ export class Game {
     const w = this.world;
     // Carry on with the match behind the menu, unless there is none yet, it
     // is over, or a different game (or a fresh one) has been asked for.
-    if (this.attract || this.wantNewMatch || mode !== w.mode || (w.royale && (w.over || !w.player.alive))) {
+    if (this.online === 'playing') {
+      // An online match goes on whether you are looking or not: there is nothing to start.
+    } else if (this.attract || this.wantNewMatch || mode !== w.mode || (w.royale && (w.over || !w.player.alive))) {
       this.beginMatch(mode, this.attract);
     }
     this.state = 'playing';
@@ -414,18 +410,23 @@ export class Game {
    * new views of everything in it. The ground itself, and what draws it,
    * is the same for every match.
    */
-  private beginMatch(mode: GameMode, first: boolean): void {
+  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; slot: number; humans: number[] }): void {
     this.attract = false;
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
     const big = mode === 'teams';
-    const map = royale ? buildDuneSea(mode, (big ? this.teamsMap : this.baseMap).terrain, this.settings.tuning.royaleBots) : this.baseMap;
+    const map = royale ? buildDuneSea(mode, (big ? this.teamsMap : this.baseMap).terrain, net ? net.bots : this.settings.tuning.royaleBots) : this.baseMap;
     // Draw the ground this match is on.
     useTerrainSet(this.groundUniforms, big ? this.teamsSet : this.baseSet);
     this.baseBeacons.visible = !big;
     this.teamsBeacons.visible = big;
     // Every battle royale is a different one; the practice arena is always the same.
-    this.world = new World(map, royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
+    this.world = new World(map, net ? net.seed : royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
+    people.clear();
+    if (net && this.net) {
+      this.net.attach(this.world, net.slot, net.humans);
+      people.set(this.net.rival, playerLabel(net.slot, false));
+    }
     this.targets.dispose();
     this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, this.effects.solid, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
     this.projectiles.clear();
@@ -440,7 +441,9 @@ export class Game {
     // The world announced where the player starts: face the way that says.
     this.drainEvents();
     this.input.setView(this.spawnYaw, 0);
-    if (royale) {
+    if (net) {
+      this.hud.toast(mode === 'teams' ? 'Online  ·  team royale  ·  the two of you are on one team' : 'Online  ·  solo royale  ·  the other player is out there with the bots', 7);
+    } else if (royale) {
       this.hud.toast(
         mode === 'teams'
           ? 'Team royale  ·  teams of three  ·  you cannot hurt your own side  ·  last team standing wins'
@@ -452,6 +455,104 @@ export class Game {
     } else if (!this.freeLook) {
       this.hud.toast('You ski by yourself  ·  hold Space to boost up the next rise  ·  left click blast, right click pulse', 7);
     }
+  }
+
+  // --- online ---------------------------------------------------------------------------------
+
+  /** Is this page being served by something that runs online matches? If so, offer them. */
+  private async probeOnline(): Promise<void> {
+    try {
+      const res = await fetch('online', { cache: 'no-store' });
+      const body = (await res.json()) as { online?: boolean };
+      if (body.online && this.online === 'off') this.menu.setOnline('idle');
+    } catch {
+      // Not that kind of server: the game is as it always was.
+    }
+  }
+
+  /** Join (or start) the online match of this kind, and wait for someone to play it with. */
+  private goOnline(mode: NetMode): void {
+    if (this.online !== 'off') return;
+    this.sfx.unlock();
+    const url = new URL(NET_PATH.slice(1), location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(url);
+    } catch {
+      this.menu.setNote('Could not reach the server.');
+      return;
+    }
+    this.socket = socket;
+    this.online = 'connecting';
+    this.menu.setOnline('connecting');
+    const net = new NetClient(
+      {
+        send: (m) => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));
+        },
+      },
+      () => performance.now() / 1000,
+    );
+    this.net = net;
+    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode }));
+    socket.onmessage = (ev) => {
+      if (this.socket !== socket) return;
+      let msg: ServerMsg;
+      try {
+        msg = JSON.parse(String(ev.data)) as ServerMsg;
+      } catch {
+        return;
+      }
+      if (msg.t === 'wait') {
+        this.online = 'waiting';
+        this.menu.setOnline('waiting');
+      } else if (msg.t === 'start') {
+        this.online = 'playing';
+        this.menu.setOnline('playing');
+        this.beginMatch(msg.mode, false, msg);
+        if (this.state === 'menu') {
+          this.menu.show(true, msg.mode, false);
+          this.menu.setNote('The match has started — press Play.');
+        }
+        this.sfx.life();
+      } else if (msg.t === 'gone') {
+        // The match is over for want of anyone to play it with: back to waiting.
+        net.detach();
+        this.hud.toast('The other player has left', 4);
+        this.menu.setNote('The other player has left. Waiting for someone else…');
+        this.backToMenu();
+      } else {
+        net.receive(msg);
+      }
+    };
+    socket.onclose = (ev) => {
+      if (this.socket === socket) this.leaveOnline(ev.reason || 'The connection to the server was lost.');
+    };
+  }
+
+  /** Stop playing online (or stop waiting to), and say why if there is a reason. */
+  private leaveOnline(note: string): void {
+    const socket = this.socket;
+    this.socket = null;
+    if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
+    const was = this.online;
+    this.net = null;
+    this.online = 'off';
+    this.hud.pingMs = -1;
+    people.clear();
+    this.menu.setOnline('idle');
+    // What is on screen is a match that is no more: the next Play starts a fresh one here.
+    if (was === 'playing') this.wantNewMatch = true;
+    this.backToMenu();
+    this.menu.setNote(note);
+  }
+
+  /** Put the menu up, giving the mouse back if it is held. */
+  private backToMenu(): void {
+    if (this.state !== 'playing') return;
+    if (this.input.pointerLocked) this.input.releaseLock();
+    else this.pause();
   }
 
   private pause(): void {
@@ -761,7 +862,7 @@ export class Game {
     const elapsed = dt;
     if (dt > 0.1) dt = 0.1; // tab was in the background, or a long hitch
     if (this.manualStepping) return;
-    if (this.state === 'menu' && !this.attract) {
+    if (this.state === 'menu' && !this.attract && !this.net?.world) {
       // Paused: nothing is moving, so redraw only a few times a second
       // (enough to follow setting changes and resizes) and spare the GPU.
       this.idleTime += dt;
@@ -806,9 +907,31 @@ export class Game {
   /** Advance by `dt` seconds of real time and draw. */
   step(dt: number): void {
     const { world, input } = this;
-    const running = this.state === 'playing' || (this.state === 'menu' && this.attract);
+    // Online, the match carries on whatever this machine is doing: there is always something to draw.
+    const net = this.net?.world === world ? this.net : null;
+    const running = net !== null || this.state === 'playing' || (this.state === 'menu' && this.attract);
 
-    if (running) {
+    if (net) {
+      net.frame(dt);
+      this.drainEvents();
+      this.acc += dt;
+      let ticks = 0;
+      while (this.acc >= TICK_DT && ticks < MAX_TICKS_PER_FRAME) {
+        if (this.state === 'playing') {
+          input.buildCmd(this.cmd, TICK_DT);
+        } else {
+          // Behind the menu: let go of everything, and keep looking where you were.
+          Object.assign(this.cmd, emptyCmd(), { ski: true, yaw: input.yaw, pitch: input.pitch });
+        }
+        net.tick(this.cmd);
+        this.drainEvents();
+        this.acc -= TICK_DT;
+        ticks++;
+      }
+      if (ticks === MAX_TICKS_PER_FRAME) this.acc = 0;
+      net.flush();
+      this.hud.pingMs = net.rtt * 1000;
+    } else if (running) {
       this.acc += dt;
       let ticks = 0;
       while (this.acc >= TICK_DT && ticks < MAX_TICKS_PER_FRAME) {
@@ -935,6 +1058,9 @@ export class Game {
       prev.y + (p.origin.y - prev.y) * alpha + GLIDE_HOVER,
       prev.z + (p.origin.z - prev.z) * alpha,
     );
+    // (Online: whatever is left of a correction to where you are, being eased away.)
+    const net = this.net;
+    if (net && net.world === world) cam.position.set(cam.position.x + net.offset.x, cam.position.y + net.offset.y, cam.position.z + net.offset.z);
     this.groundUniforms.camPos.value.copy(cam.position);
     // What is left of the ground, in a battle royale.
     const fallen = this.groundUniforms.collapse.value;

@@ -1,0 +1,356 @@
+import { describe, expect, it } from 'vitest';
+import { Room } from '../server/room';
+import { NetClient } from '../src/net/client';
+import type { ClientMsg, NetMode, ServerMsg } from '../src/net/protocol';
+import { applyTuning } from '../src/net/setup';
+import { GLIDE_HOVER, TICK_DT } from '../src/sim/constants';
+import { TEAMS_SCALE, buildDuneSea, buildTerrain } from '../src/sim/maps/duneSea';
+import type { Heightfield } from '../src/sim/terrain';
+import { type GameEvent, PLAYER, type UserCmd, emptyCmd } from '../src/sim/types';
+import { World } from '../src/sim/world';
+import { DEFAULT_TUNING } from '../src/ui/settings';
+
+const terrains: Partial<Record<NetMode, Heightfield>> = {};
+function terrainFor(mode: NetMode): Heightfield {
+  return (terrains[mode] ??= buildTerrain(mode === 'teams' ? TEAMS_SCALE : 1));
+}
+
+/** One player's machine, as far as the game goes: a world, the client, what they are holding down, and what they have been shown. */
+class Seat {
+  world: World | null = null;
+  slot = PLAYER;
+  readonly cmd: UserCmd = { ...emptyCmd(), ski: true };
+  readonly seen: GameEvent[] = [];
+  readonly net: NetClient;
+  waiting = 0;
+  constructor(
+    readonly mode: NetMode,
+    send: (m: ClientMsg) => void,
+    now: () => number,
+  ) {
+    this.net = new NetClient({ send }, now);
+  }
+  receive(msg: ServerMsg): void {
+    if (msg.t === 'wait') this.waiting = msg.n;
+    else if (msg.t === 'start') {
+      this.world = new World(buildDuneSea(msg.mode, terrainFor(msg.mode), msg.bots), msg.seed);
+      applyTuning(this.world, DEFAULT_TUNING);
+      this.world.events.length = 0;
+      this.slot = msg.slot;
+      this.net.attach(this.world, msg.slot, msg.humans);
+    } else this.net.receive(msg);
+  }
+  drain(): void {
+    const w = this.world;
+    if (!w) return;
+    this.seen.push(...w.events);
+    w.events.length = 0;
+  }
+  count(type: GameEvent['type']): number {
+    return this.seen.filter((e) => e.type === type).length;
+  }
+}
+
+/** A server and two players, with `lag` seconds between them each way, all on one made-up clock. */
+class Table {
+  time = 0;
+  readonly room: Room;
+  readonly seats: Seat[] = [];
+  private readonly post: { at: number; run: () => void }[] = [];
+  private ticks = 0;
+
+  constructor(mode: NetMode, lag: number, seed = 4242) {
+    this.room = new Room(mode, terrainFor(mode), 2, () => seed, () => this.time);
+    for (let i = 0; i < 2; i++) {
+      // (Each machine's clock is its own: nothing may depend on their agreeing.)
+      const skew = i * 1234.5;
+      const seat: Seat = new Seat(mode, (m) => this.later(lag, () => this.room.receive(human, JSON.parse(JSON.stringify(m)) as ClientMsg)), () => this.time + skew);
+      const human = this.room.join({ send: (m) => this.later(lag, () => seat.receive(JSON.parse(JSON.stringify(m)) as ServerMsg)) });
+      this.seats.push(seat);
+    }
+  }
+
+  private later(lag: number, run: () => void): void {
+    this.post.push({ at: this.time + lag, run });
+  }
+
+  /** Run everything for `seconds`. */
+  run(seconds: number, each?: () => void): void {
+    const n = Math.round(seconds / TICK_DT);
+    for (let i = 0; i < n; i++) {
+      this.time += TICK_DT;
+      this.ticks++;
+      // (The list grows as it is gone through: what is posted with no lag at all is run in the same pass.)
+      for (let j = 0; j < this.post.length; j++) {
+        if (this.post[j].at <= this.time + 1e-9) {
+          const [m] = this.post.splice(j--, 1);
+          m.run();
+        }
+      }
+      each?.();
+      for (const s of this.seats) {
+        s.net.tick(s.cmd);
+        s.drain();
+        // A frame every other tick: sixty a second.
+        if (this.ticks % 2 === 0) {
+          s.net.flush();
+          s.net.frame(2 * TICK_DT);
+          s.drain();
+        }
+      }
+      this.room.beat();
+      this.room.tick();
+    }
+  }
+}
+
+/** Point `from` at `to` (both centres of orbs), with no allowance for anything. */
+function aim(cmd: UserCmd, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dz = to.z - from.z;
+  cmd.yaw = Math.atan2(-dx, -dz);
+  cmd.pitch = Math.asin(dy / (Math.hypot(dx, dy, dz) || 1));
+}
+
+/** Stand the two people a little way apart on flat-ish ground near the middle, on the server, and keep the bots out of it. */
+function faceOff(table: Table, gap = 24): void {
+  const w = table.room.world!;
+  w.botsShoot = false;
+  const guest = w.targets[table.seats[1].slot];
+  const p = w.player;
+  const y = (x: number, z: number): number => w.terrain.height(x, z);
+  p.origin.x = 0;
+  p.origin.z = 0;
+  p.origin.y = y(0, 0);
+  p.velocity.x = p.velocity.y = p.velocity.z = 0;
+  const b = guest.body!;
+  b.origin.x = gap;
+  b.origin.z = 0;
+  b.origin.y = y(gap, 0);
+  b.velocity.x = b.velocity.y = b.velocity.z = 0;
+  guest.pos.x = gap;
+  guest.pos.y = b.origin.y + GLIDE_HOVER;
+  guest.pos.z = 0;
+  // Everyone else well away.
+  w.targets.forEach((t, i) => {
+    if (t === guest || !t.body) return;
+    const a = (i / w.targets.length) * Math.PI * 2;
+    t.body.origin.x = Math.cos(a) * 600;
+    t.body.origin.z = Math.sin(a) * 600;
+    t.body.origin.y = y(t.body.origin.x, t.body.origin.z);
+  });
+}
+
+describe('an online match', () => {
+  it('starts when the second player arrives, each told who they are', () => {
+    const table = new Table('royale', 0.04);
+    table.run(0.2);
+    const [a, b] = table.seats;
+    expect(a.world && b.world).toBeTruthy();
+    expect(a.slot).toBe(PLAYER);
+    expect(b.slot).toBeGreaterThanOrEqual(0);
+    expect(table.room.world!.targets[b.slot].human).toBe(true);
+    // Each has the other as one of their targets.
+    expect(a.net.rival).toBe(b.slot);
+    expect(b.net.rival).toBe(b.slot);
+  });
+
+  it('keeps your own movement ahead of the news, and agrees with the server about it', () => {
+    for (const lag of [0.02, 0.09]) {
+      const table = new Table('royale', lag);
+      const [a, b] = table.seats;
+      let n = 0;
+      const drive = (): void => {
+        n++;
+        // Wander about: steer, boost in spells, a burst now and then.
+        a.cmd.forward = 1;
+        a.cmd.yaw = Math.sin(n / 300) * 1.5;
+        a.cmd.boost = n % 400 < 150;
+        a.cmd.burst = n % 900 === 5;
+        b.cmd.forward = n % 600 < 300 ? 1 : -1;
+        b.cmd.right = 1;
+        b.cmd.yaw = 2 + n / 500;
+        b.cmd.boost = n % 500 < 120;
+        b.cmd.burst = n % 1100 === 7;
+      };
+      table.run(1.5, drive);
+      for (const s of table.seats) s.net.worstError = 0;
+      const start = { x: a.world!.player.origin.x, z: a.world!.player.origin.z };
+      table.run(6, drive);
+      const w = table.room.world!;
+      for (const s of table.seats) {
+        // The two ends run the same code on the same inputs: there is nothing to correct.
+        expect(s.net.worstError).toBeLessThan(0.02);
+      }
+      // They have really been somewhere...
+      expect(Math.hypot(a.world!.player.origin.x - start.x, a.world!.player.origin.z - start.z)).toBeGreaterThan(20);
+      // ...and are ahead of the server by about the round trip, not level with it.
+      const ahead = Math.hypot(a.world!.player.origin.x - w.player.origin.x, a.world!.player.origin.z - w.player.origin.z);
+      const speed = Math.hypot(w.player.velocity.x, w.player.velocity.z);
+      expect(ahead).toBeLessThan(speed * (lag * 2 + 0.08) + 0.5);
+      const guest = w.targets[b.slot].body!;
+      expect(Math.hypot(b.world!.player.origin.x - guest.origin.x, b.world!.player.origin.z - guest.origin.z)).toBeLessThan(Math.hypot(guest.velocity.x, guest.velocity.z) * (lag * 2 + 0.08) + 0.5);
+    }
+  });
+
+  it('shows each player the other, a little in the past', () => {
+    const table = new Table('royale', 0.05);
+    const [a, b] = table.seats;
+    a.cmd.forward = 1;
+    b.cmd.forward = 1;
+    b.cmd.yaw = 1;
+    table.run(4);
+    const w = table.room.world!;
+    const guest = w.targets[b.slot];
+    // The host's picture of the guest, and the guest's picture of the host: near where the server has them, and behind.
+    const seenGuest = a.world!.targets[a.net.rival];
+    const dg = Math.hypot(seenGuest.pos.x - guest.pos.x, seenGuest.pos.y - guest.pos.y, seenGuest.pos.z - guest.pos.z);
+    const sg = Math.hypot(guest.vel.x, guest.vel.y, guest.vel.z);
+    expect(dg).toBeLessThan(sg * 0.25 + 0.5);
+    expect(dg).toBeGreaterThan(sg * 0.08);
+    const seenHost = b.world!.targets[b.net.rival];
+    const dh = Math.hypot(seenHost.pos.x - w.player.origin.x, seenHost.pos.y - w.player.origin.y - GLIDE_HOVER, seenHost.pos.z - w.player.origin.z);
+    expect(dh).toBeLessThan(Math.hypot(w.player.velocity.x, w.player.velocity.y, w.player.velocity.z) * 0.25 + 0.5);
+    // The bots too.
+    const bot = w.targets.find((t) => t.body && !t.human)!;
+    const seenBot = b.world!.targets[bot.id];
+    expect(Math.hypot(seenBot.pos.x - bot.pos.x, seenBot.pos.z - bot.pos.z)).toBeLessThan(Math.hypot(bot.vel.x, bot.vel.z) * 0.25 + 0.5);
+    expect(seenBot.alive).toBe(true);
+  });
+
+  it('lets them shoot each other, each seeing their own side of it', () => {
+    const table = new Table('royale', 0.05);
+    const [a, b] = table.seats;
+    table.run(0.5);
+    faceOff(table);
+    table.run(0.5);
+    const w = table.room.world!;
+    const guest = w.targets[b.slot];
+    a.seen.length = 0;
+    b.seen.length = 0;
+
+    // The guest opens up on the host with the repeater.
+    const hostEye = { x: w.player.origin.x, y: w.player.origin.y + GLIDE_HOVER, z: w.player.origin.z };
+    aim(b.cmd, guest.pos, hostEye);
+    b.cmd.pulse = true;
+    const before = w.player.health;
+    table.run(1.2);
+    b.cmd.pulse = false;
+    table.run(0.5);
+    expect(w.player.health).toBeLessThan(before);
+    // The guest saw their shots leave at once, and nothing twice: one shot shown per shot fired.
+    const fired = b.seen.filter((e) => e.type === 'fire' && e.owner === PLAYER).length;
+    expect(fired).toBeGreaterThan(5);
+    expect(b.world!.projectiles.filter((p) => p.active).length).toBe(0);
+    // They were told of their hits; the host of being hit, by the guest.
+    expect(b.seen.some((e) => e.type === 'hit' && e.attacker === PLAYER && e.targetId === b.net.rival)).toBe(true);
+    expect(a.seen.some((e) => e.type === 'playerDamage' && e.attacker === a.net.rival)).toBe(true);
+    expect(a.world!.player.health).toBeLessThan(before);
+    // And the host saw the shots coming, from where the guest is.
+    expect(a.seen.filter((e) => e.type === 'fire' && e.owner === a.net.rival).length).toBe(fired);
+    // The server knows how long word takes, and started each of the guest's shots that far along.
+    expect(table.room.humans[1].rtt).toBeGreaterThan(0.08);
+    expect(table.room.humans[1].rtt).toBeLessThan(0.14);
+    const leads = a.seen.filter((e) => e.type === 'fire' && e.owner === a.net.rival).map((e) => (e.type === 'fire' ? (e.lead ?? 0) : 0));
+    expect(Math.min(...leads)).toBeGreaterThan(0.07);
+    expect(Math.max(...leads)).toBeLessThanOrEqual(0.1 + 1e-9);
+    // People do each other full damage (bots do less).
+    const dealt = a.seen.filter((e) => e.type === 'playerDamage').map((e) => (e.type === 'playerDamage' ? e.damage : 0));
+    expect(Math.max(...dealt)).toBe(Math.round(w.weapons[1].damage));
+
+    // Now the host fires back, with the blast, until the guest is down.
+    faceOff(table);
+    table.run(0.3);
+    a.seen.length = 0;
+    b.seen.length = 0;
+    guest.health = 30;
+    aim(a.cmd, { x: w.player.origin.x, y: w.player.origin.y + GLIDE_HOVER, z: w.player.origin.z }, guest.pos);
+    a.cmd.attack = true;
+    table.run(1);
+    a.cmd.attack = false;
+    table.run(0.4);
+    expect(guest.alive).toBe(false);
+    expect(a.seen.some((e) => e.type === 'hit' && e.attacker === PLAYER && e.killed)).toBe(true);
+    expect(a.seen.some((e) => e.type === 'kill' && e.killer === PLAYER && e.victim === a.net.rival)).toBe(true);
+    expect(b.seen.some((e) => e.type === 'playerDamage')).toBe(true);
+    expect(b.seen.some((e) => e.type === 'playerDeath' && e.attacker === b.net.rival && !e.eliminated)).toBe(true);
+    expect(b.world!.player.down).toBe(true);
+    expect(a.world!.targets[a.net.rival].alive).toBe(false);
+    // Five seconds on, the guest is back, and told so.
+    table.run(5.5);
+    expect(guest.alive).toBe(true);
+    expect(b.world!.player.down).toBe(false);
+    expect(b.seen.some((e) => e.type === 'respawn')).toBe(true);
+    expect(a.world!.targets[a.net.rival].alive).toBe(true);
+    const o = b.world!.player.origin;
+    expect(Math.hypot(o.x - guest.body!.origin.x, o.z - guest.body!.origin.z)).toBeLessThan(3);
+  });
+
+  it('throws a person with their own blast, wherever they are sitting', () => {
+    const table = new Table('royale', 0.03);
+    const [a, b] = table.seats;
+    table.run(0.5);
+    faceOff(table, 200);
+    table.run(0.3);
+    const w = table.room.world!;
+    const guest = w.targets[b.slot];
+    // Both fire straight down at their own feet.
+    a.cmd.pitch = -1.5;
+    b.cmd.pitch = -1.5;
+    a.cmd.attack = true;
+    b.cmd.attack = true;
+    const hp = [w.player.health, guest.health];
+    table.run(0.15);
+    a.cmd.attack = false;
+    b.cmd.attack = false;
+    table.run(0.4);
+    expect(w.player.health).toBeLessThan(hp[0]);
+    expect(guest.health).toBeLessThan(hp[1]);
+    // Much the same for each: thrown up, and hurt by half.
+    expect(Math.abs(w.player.health - guest.health)).toBeLessThan(6);
+    expect(guest.body!.origin.y - w.terrain.height(guest.body!.origin.x, guest.body!.origin.z)).toBeGreaterThan(1);
+    expect(b.seen.some((e) => e.type === 'playerDamage' && e.attacker === PLAYER)).toBe(true);
+  });
+
+  it('plays the team game with the two of you on one side', () => {
+    const table = new Table('teams', 0.05);
+    const [a, b] = table.seats;
+    table.run(1);
+    const w = table.room.world!;
+    expect(w.teams[0].members).toContain(PLAYER);
+    expect(w.teams[0].members).toContain(b.slot);
+    // Each machine has the same three on its own team: itself, the other, and a bot.
+    expect([...a.world!.teams[0].members].sort()).toEqual([...b.world!.teams[0].members].sort());
+    expect(b.world!.teams[0].members).toContain(b.net.rival);
+    expect(a.world!.player.lives).toBe(w.teams[0].lives);
+    expect(b.world!.player.lives).toBe(w.teams[0].lives);
+  });
+
+  it('tells each of them how their own match ended', () => {
+    const table = new Table('royale', 0.04);
+    const [a, b] = table.seats;
+    table.run(0.5);
+    const w = table.room.world!;
+    w.botsShoot = false;
+    const guest = w.targets[b.slot];
+    // Everyone but the two of them goes out; then the guest does.
+    const down = (w as unknown as { downTarget(t: unknown, killer: number, fell: boolean): void }).downTarget.bind(w);
+    for (const t of w.targets) {
+      if (t === guest || !t.body) continue;
+      t.lives = 0;
+      down(t, -2, true);
+    }
+    table.run(0.3);
+    expect(a.count('royaleOver')).toBe(0);
+    expect(b.count('royaleOver')).toBe(0);
+    guest.lives = 0;
+    down(guest, PLAYER, false);
+    table.run(0.5);
+    const over = (s: Seat): GameEvent | undefined => s.seen.find((e) => e.type === 'royaleOver');
+    expect(over(a)).toMatchObject({ won: true, place: 1 });
+    expect(over(b)).toMatchObject({ won: false, place: 2 });
+    expect(b.world!.player.alive).toBe(false);
+    expect(a.world!.over).toBe(true);
+  });
+});

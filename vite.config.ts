@@ -9,5 +9,10 @@ export default defineConfig({
   },
   server: {
     host: true,
+    // `npm run dev` beside `npm run serve`: online play goes through to the game server.
+    proxy: {
+      '/online': 'http://localhost:8080',
+      '/play': { target: 'ws://localhost:8080', ws: true },
+    },
   },
 });

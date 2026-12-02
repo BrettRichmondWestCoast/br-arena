@@ -1,0 +1,128 @@
+// What the two ends of an online match say to each other. Everything is
+// JSON over one WebSocket.
+//
+// The server runs the one true simulation. A player's machine sends what
+// they are holding down, one `UserCmd` for every tick, numbered; the server
+// answers thirty times a second with where everybody is, which numbered
+// command of yours it has got to, and what has happened since it last said.
+
+import { type GameEvent, PLAYER, type UserCmd } from '../sim/types';
+
+/** Where on the server the game is talked to. */
+export const NET_PATH = '/play';
+/** Ticks between one account of the world and the next: thirty a second. */
+export const SNAP_TICKS = 4;
+/** How many people a match waits for. */
+export const NET_PLAYERS = 2;
+
+/** The games that can be played online. */
+export type NetMode = 'royale' | 'teams';
+
+export type ClientMsg =
+  | { t: 'join'; mode: NetMode }
+  /** One or more commands, oldest first: each is [number, forward, right, buttons, yaw, pitch]. */
+  | { t: 'cmd'; c: number[][] }
+  | { t: 'pong'; s: number }
+  /** Once a match is decided: another, please. */
+  | { t: 'again' };
+
+export interface Snapshot {
+  t: 'snap';
+  /** The tick this describes. */
+  k: number;
+  /** The number of the last command of yours that had been acted on by then. */
+  ack: number;
+  /** How long word takes to reach you and come back, in seconds, as the server measures it. */
+  rtt: number;
+  /** You, exactly: see packSelf. */
+  me: number[];
+  /** The edge: [radius, progress]. */
+  z: [number, number];
+  /** The most spare lives anyone may hold; whether the match is over. */
+  cap: number;
+  over: boolean;
+  /** Everybody, by who they are on the server (the first is its player, then each target): see packBody. */
+  e: number[][];
+  /** What is lying about to be picked up: [id, kind (0 health, 1 damage), x, y, z, falling]. */
+  p: number[][];
+  /** Each team's spare lives, or -1 for one that is out. */
+  l: number[];
+  /** What has happened since the last of these, each with the tick it happened on. */
+  ev: [number, GameEvent][];
+}
+
+export type ServerMsg =
+  | { t: 'wait'; mode: NetMode; n: number }
+  /**
+   * A match is starting: everything needed to build the same one. `slot` is
+   * who you are on the server (PLAYER, or the id of a target) and `humans`
+   * who all the people are.
+   */
+  | { t: 'start'; mode: NetMode; seed: number; bots: number; slot: number; humans: number[] }
+  | Snapshot
+  | { t: 'ping'; s: number }
+  /** The other player has left. */
+  | { t: 'gone' };
+
+// --- commands ----------------------------------------------------------------
+
+const B_SKI = 1;
+const B_BOOST = 2;
+const B_ATTACK = 4;
+const B_PULSE = 8;
+const B_BURST = 16;
+
+export function packCmd(seq: number, c: UserCmd): number[] {
+  const bits = (c.ski ? B_SKI : 0) | (c.boost ? B_BOOST : 0) | (c.attack ? B_ATTACK : 0) | (c.pulse ? B_PULSE : 0) | (c.burst ? B_BURST : 0);
+  return [seq, c.forward, c.right, bits, c.yaw, c.pitch];
+}
+
+/** Read a command off the wire into `out`, trusting nothing about it. Returns its number, or -1 if it is no command at all. */
+export function unpackCmd(a: unknown, out: UserCmd): number {
+  if (!Array.isArray(a) || a.length < 6) return -1;
+  for (let i = 0; i < 6; i++) if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) return -1;
+  const [seq, forward, right, bits, yaw, pitch] = a as number[];
+  out.forward = Math.max(-1, Math.min(1, forward));
+  out.right = Math.max(-1, Math.min(1, right));
+  out.ski = (bits & B_SKI) !== 0;
+  out.boost = (bits & B_BOOST) !== 0;
+  out.attack = (bits & B_ATTACK) !== 0;
+  out.pulse = (bits & B_PULSE) !== 0;
+  out.burst = (bits & B_BURST) !== 0;
+  out.yaw = yaw;
+  out.pitch = Math.max(-1.6, Math.min(1.6, pitch));
+  return seq;
+}
+
+// --- who is who ---------------------------------------------------------------
+
+/**
+ * Every machine has itself as the player and everyone else as a target, so
+ * for anyone but the server's own player the two are the other way about:
+ * they are a target there, and its player is where they would be here.
+ * This turns one side's name for somebody into the other's (it is its own
+ * reverse). `slot` is who this machine's player is on the server.
+ */
+export function mapId(id: number, slot: number): number {
+  if (slot === PLAYER) return id;
+  return id === PLAYER ? slot : id === slot ? PLAYER : id;
+}
+
+// --- bodies ------------------------------------------------------------------------
+
+/** Flags in a body as everyone is told of it. */
+export const E_UP = 1;
+export const E_OUT = 2;
+export const E_SKIING = 4;
+export const E_BOOSTING = 8;
+export const E_GROUND = 16;
+
+/** Flags in your own, which is told exactly. */
+export const S_GROUND = 1;
+export const S_JOLTED = 2;
+export const S_BOUNDS = 4;
+export const S_HOT = 8;
+export const S_IN = 16;
+export const S_DOWN = 32;
+
+export const r2 = (x: number): number => Math.round(x * 100) / 100;

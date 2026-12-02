@@ -11,7 +11,7 @@
 import { ENERGY_MAX, GLIDE_HOVER, KNOCKBACK_PER_POINT } from './constants';
 import { type GlideBody, type GlideEnv, type GlideInput, glideMove, placeOnTerrain } from './glide';
 import type { Rng } from './rng';
-import { NOBODY, W_ROCKET, type WeaponId } from './types';
+import { NOBODY, type UserCmd, W_ROCKET, type WeaponId } from './types';
 import { type Vec3, vcopy, vec3, vma, vset } from './vec';
 
 export type TargetKind = 'floater' | 'sentry' | 'skier';
@@ -111,6 +111,14 @@ export interface Target {
   /** How hot its repeater is (0 to 1), and whether it has overheated and is cooling off: as for the player. */
   heat: number;
   overheated: boolean;
+
+  // --- a person at the controls instead of a bot (see World.setHuman) ---
+  human: boolean;
+  /** What they are holding down, as of the latest word from them. */
+  cmd: UserCmd | null;
+  /** As for the player: time until each weapon may fire again, and when the burst is back. */
+  refire: [number, number];
+  burstAt: number;
 }
 
 export const TARGET_RESPAWN_DELAY = 1.6;
@@ -217,6 +225,10 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
     burst: 0,
     heat: 0,
     overheated: false,
+    human: false,
+    cmd: null,
+    refire: [0, 0],
+    burstAt: 0,
   };
   if (def.kind === 'floater') {
     const p = samplePath(def.path!);

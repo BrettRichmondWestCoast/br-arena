@@ -1,5 +1,6 @@
 // Start / pause menu with the settings panel.
 
+import type { NetMode } from '../net/protocol';
 import type { GameMode } from '../sim/types';
 import { el } from './hud';
 import {
@@ -22,6 +23,10 @@ export interface MenuCallbacks {
   onNewMatch(): void;
   /** A setting that only takes effect at start-up changed: start again. */
   onRestart(): void;
+  /** Find someone to play this kind of game with, over the network. */
+  onOnline(mode: NetMode): void;
+  /** Stop playing online, or stop waiting to. */
+  onLeaveOnline(): void;
 }
 
 const CONTROLS: [string, string][] = [
@@ -70,6 +75,9 @@ export class Menu {
   /** The match that is under way behind the menu, if any: its mode, and whether it is finished. */
   private sessionMode: GameMode | null = null;
   private sessionOver = false;
+  /** Playing with someone over the network: shown only where the server offers it. */
+  private readonly onlineRow: HTMLDivElement;
+  private online: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing' = 'hidden';
 
   constructor(parent: HTMLElement, settings: Settings, cb: MenuCallbacks) {
     this.settings = settings;
@@ -234,7 +242,8 @@ export class Menu {
       panel.classList.add('hidden');
     });
 
-    card.append(header, modeRow, skillRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
+    this.onlineRow = el('div', 'skill-row online-row hidden');
+    card.append(header, modeRow, skillRow, this.onlineRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
     showMode();
     // Phones and tablets can load the arena but have nothing to play it with.
     if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
@@ -498,12 +507,48 @@ export class Menu {
   private updatePlayLabel(): void {
     if (!this.ready) return;
     const mode = this.settings.mode;
+    const waiting = this.online === 'connecting' || this.online === 'waiting';
+    this.playButton.disabled = waiting;
+    if (waiting) {
+      this.playButton.textContent = 'Waiting…';
+      return;
+    }
+    if (this.online === 'playing') {
+      this.playButton.textContent = this.sessionOver ? 'Play again' : this.paused ? 'Resume' : 'Play';
+      return;
+    }
     let label = 'Play';
     if (this.paused && this.sessionMode !== null) {
       if (mode !== this.sessionMode) label = `Start ${MODE_NAMES[mode]}`;
       else label = this.sessionOver ? 'New match' : 'Resume';
     }
     this.playButton.textContent = label;
+  }
+
+  /** Say where things stand with playing online: not offered, on offer, looking for someone, or under way. */
+  setOnline(state: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing'): void {
+    this.online = state;
+    const row = this.onlineRow;
+    row.classList.toggle('hidden', state === 'hidden');
+    row.replaceChildren(el('span', 'skill-label', 'Online · 2 players'));
+    const button = (label: string, act: () => void): void => {
+      const b = el('button', 'ghost', label);
+      b.type = 'button';
+      b.addEventListener('click', act);
+      row.append(b);
+    };
+    if (state === 'idle') {
+      button('Solo Royale', () => this.cb.onOnline('royale'));
+      button('Team Royale', () => this.cb.onOnline('teams'));
+      row.append(el('span', 'online-note', 'Starts when a second player joins the same one.'));
+    } else if (state === 'connecting' || state === 'waiting') {
+      row.append(el('span', 'online-note', state === 'connecting' ? 'Connecting…' : 'Waiting for a second player to join…'));
+      button('Cancel', () => this.cb.onLeaveOnline());
+    } else if (state === 'playing') {
+      row.append(el('span', 'online-note', 'In an online match.'));
+      button('Leave', () => this.cb.onLeaveOnline());
+    }
+    this.updatePlayLabel();
   }
 
   setNote(text: string): void {

@@ -111,6 +111,8 @@ export class Hud {
   private fpsWorst = 0;
   /** Script time per frame (smoothed) and the fraction of full resolution in use, for the FPS readout. */
   frameMs = 0;
+  /** Online: milliseconds for word to reach the server and come back, or -1 when not online. */
+  pingMs = -1;
   renderScale = 1;
 
   constructor(parent: HTMLElement, settings: Settings) {
@@ -451,13 +453,14 @@ export class Hud {
     // Frames per second as displayed, the time the game itself spends on a
     // frame (so there is something to read when the display is the limit),
     // and the resolution when it has been lowered to keep up.
-    if (this.settings.showFps) {
+    this.fps.classList.toggle('hidden', !this.settings.showFps && this.pingMs < 0);
+    if (this.settings.showFps || this.pingMs >= 0) {
       this.fpsAccum += dt;
       this.fpsFrames++;
       this.fpsWorst = Math.max(this.fpsWorst, dt);
       if (this.fpsAccum >= 0.5) {
         const scale = this.renderScale < 0.995 ? `  ·  ${Math.round(this.renderScale * 100)}% res` : '';
-        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps  ·  ${this.frameMs.toFixed(1)} ms  ·  worst ${Math.round(this.fpsWorst * 1000)} ms${scale}`;
+        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps  ·  ${this.frameMs.toFixed(1)} ms  ·  worst ${Math.round(this.fpsWorst * 1000)} ms${scale}${this.pingMs >= 0 ? `  ·  ping ${Math.round(this.pingMs)} ms` : ''}`;
         this.fpsWorst = 0;
         this.fpsAccum = 0;
         this.fpsFrames = 0;
