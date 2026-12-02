@@ -24,7 +24,12 @@ export type PickupKind = 'health' | 'damage';
  * royale     - everyone starts on the rim, the ground falls away from the outside in, last one standing wins
  * teams      - a battle royale in teams of three, each sharing one pool of health and one stock of lives
  */
-export type GameMode = 'deathmatch' | 'royale' | 'teams';
+export type GameMode = 'deathmatch' | 'royale' | 'teams' | 'duos';
+
+/** The team games: threes ('teams') and twos ('duos'). */
+export const teamGame = (mode: GameMode): boolean => mode === 'teams' || mode === 'duos';
+/** How many to a team in each kind of game. */
+export const teamSizeOf = (mode: GameMode): number => (mode === 'teams' ? 3 : mode === 'duos' ? 2 : 1);
 
 // --- Input -----------------------------------------------------------------
 

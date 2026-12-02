@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { BURST_COOLDOWN, ENERGY_MAX, TEAM_MAX_LIVES } from '../sim/constants';
-import type { WeaponId } from '../sim/types';
+import { NOBODY, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
 import type { World } from '../sim/world';
@@ -41,6 +41,11 @@ const POP_TIME = 0.16;
 /** How long a line stays in the list of who got whom. */
 const FEED_LIFE_MS = 7000;
 const tmp = new THREE.Vector3();
+const look = new THREE.Vector3();
+/** How far off someone's name can be read, metres; and how near the middle of the screen they must be (as a slope, with a few metres' grace up close). */
+const NAME_RANGE = 220;
+const NAME_CONE = 0.09;
+const NAME_NEAR = 3;
 
 /** A heart, for a life in hand; chevrons, for the booster; a bolt, for the burst. */
 const ICON_HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5l-1.3-1.2C5.6 14.7 3 12.3 3 9.2 3 6.8 4.9 5 7.2 5c1.4 0 2.7.6 3.6 1.7L12 8l1.2-1.3C14.1 5.6 15.4 5 16.8 5 19.1 5 21 6.8 21 9.2c0 3.1-2.6 5.5-7.7 10.1L12 20.5z" fill="currentColor"/></svg>';
@@ -312,7 +317,10 @@ export class Hud {
 
   /** A new match has begun: show what its mode calls for, and forget the last one. */
   newMatch(world: World, mates: string[] = []): void {
-    this.mateNames.forEach((n, i) => (n.textContent = mates[i] ?? ''));
+    this.mateNames.forEach((n, i) => {
+      n.textContent = mates[i] ?? '';
+      n.parentElement!.classList.toggle('hidden', i >= mates.length);
+    });
     this.pins.forEach((pin, i) => ((pin.firstChild as HTMLElement).textContent = mates[i] ?? ''));
     const royale = world.royale;
     this.royale.classList.toggle('hidden', !royale);
@@ -422,6 +430,59 @@ export class Hud {
     this.toastNode.textContent = text;
     this.toastNode.classList.add('show');
     this.toastTimer = seconds;
+  }
+
+  /** What someone is called (PLAYER or a target id). */
+  nameOf: (id: number) => string = () => '';
+  private nameTag: HTMLElement | null = null;
+  private named = NOBODY;
+
+  /**
+   * Whoever you are looking at, near enough to make out: their name over their head. (Team mates
+   * have a pin already.) Only one at a time: the one nearest the middle of the screen.
+   */
+  private lookAt(world: World, camera: THREE.PerspectiveCamera, width: number, height: number): void {
+    let tag = this.nameTag;
+    if (!tag) {
+      tag = el('div', 'pin foe');
+      tag.append(el('span', 'pin-name'));
+      this.damageLayer.append(tag);
+      this.nameTag = tag;
+    }
+    const eye = camera.position;
+    camera.getWorldDirection(look);
+    const mates = world.teams[0]?.members;
+    let best = NOBODY;
+    let bestOff = Infinity;
+    if (world.player.alive && !world.player.down) {
+      for (const t of world.targets) {
+        if (!t.body || !t.alive || t.out || mates?.includes(t.id)) continue;
+        const dx = t.pos.x - eye.x;
+        const dy = t.pos.y - eye.y;
+        const dz = t.pos.z - eye.z;
+        const along = dx * look.x + dy * look.y + dz * look.z;
+        if (along < 1 || along > NAME_RANGE) continue;
+        // How far off the line you are looking along they are: a few metres up close, a few degrees further off.
+        const off = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along));
+        if (off > Math.max(NAME_NEAR, along * NAME_CONE) || off / along >= bestOff) continue;
+        if (world.terrain.rayBlocked(eye.x, eye.y, eye.z, t.pos.x, t.pos.y + 1, t.pos.z)) continue;
+        best = t.id;
+        bestOff = off / along;
+      }
+    }
+    if (best === NOBODY) {
+      tag.style.opacity = '0';
+      this.named = NOBODY;
+      return;
+    }
+    const t = world.targets[best];
+    if (best !== this.named) {
+      this.named = best;
+      (tag.firstChild as HTMLElement).textContent = this.nameOf(best);
+    }
+    tmp.set(t.pos.x, t.pos.y + 2.2, t.pos.z).project(camera);
+    tag.style.opacity = '1';
+    tag.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
   }
 
   update(dt: number, world: World, camera: THREE.PerspectiveCamera, width: number, height: number): void {
@@ -571,6 +632,8 @@ export class Hud {
       pin.style.opacity = '1';
       pin.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
     }
+
+    this.lookAt(world, camera, width, height);
 
     // --- damage numbers ---
     for (const n of this.numbers) {

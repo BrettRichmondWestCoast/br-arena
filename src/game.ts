@@ -27,12 +27,12 @@ import {
 } from './render/terrainMesh';
 import { createGlowTexture } from './render/textures';
 import { NetClient, playerLabel } from './net/client';
-import { NET_PATH, type NetMode, type ServerMsg } from './net/protocol';
+import { NET_PATH, type NetMode, type ServerMsg, type Who } from './net/protocol';
 import { applyTuning, netMap } from './net/setup';
 import { GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import type { MapData } from './sim/mapdef';
 import { buildDuneSea } from './sim/maps/duneSea';
-import { type GameEvent, type GameMode, NOBODY, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
+import { type GameEvent, type GameMode, NOBODY, PLAYER, W_ORB, W_ROCKET, emptyCmd, teamGame } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
 import { World } from './sim/world';
 import { Hud, type MatchStats } from './ui/hud';
@@ -174,6 +174,7 @@ export class Game {
     this.world = new World(this.baseMap);
     this.input = new Input(canvas, this.settings);
     this.hud = new Hud(ui, this.settings);
+    this.hud.nameOf = botName;
     this.hud.setVisible(false);
     this.menu = new Menu(ui, this.settings, {
       onPlay: () => void this.play(),
@@ -444,11 +445,11 @@ export class Game {
    * new views of everything in it. The ground itself, and what draws it,
    * is the same for every match.
    */
-  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: [number, number][] }): void {
+  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who }): void {
     this.attract = false;
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
-    const big = mode === 'teams';
+    const big = teamGame(mode);
     const map = net ? netMap(mode, (big ? this.teamsMap : this.baseMap).terrain, net.bots, net.fill) : royale ? buildDuneSea(mode, this.baseMap.terrain, this.settings.tuning.royaleBots) : this.baseMap;
     // Draw the ground this match is on.
     useTerrainSet(this.groundUniforms, big ? this.teamsSet : this.baseSet);
@@ -477,11 +478,14 @@ export class Game {
     this.drainEvents();
     this.input.setView(this.spawnYaw, 0);
     if (net) {
-      this.hud.toast(mode === 'deathmatch' ? `Online  ·  deathmatch  ·  ${net.fill ? (net.hard ? 'people and hard bots' : 'people and bots') : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}` : mode === 'teams' ? `Online  ·  team royale  ·  all of you on one team${net.hard ? ', against hard bots' : ''}  ·  you are ${playerLabel(this.net?.num ?? 1)}` : `Online  ·  solo royale  ·  ${net.fill ? (net.hard ? 'people and hard bots' : 'people and bots') : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}`, 7);
+      const game = mode === 'deathmatch' ? 'deathmatch' : mode === 'teams' ? 'team royale' : mode === 'duos' ? 'duos' : 'solo royale';
+      const mates = (this.world.teams[0]?.members ?? []).filter((id) => people.has(id)).map(botName);
+      const side = teamGame(mode) ? `  ·  ${mates.length ? `with ${mates.join(' and ')}` : 'the rest of your team are bots'}` : '';
+      this.hud.toast(`Online  ·  ${game}  ·  ${net.fill ? (net.hard ? 'people and hard bots' : 'people and bots') : 'no bots'}${side}  ·  you are ${this.myName()}`, 7);
     } else if (royale) {
       this.hud.toast(
-        mode === 'teams'
-          ? 'Team royale  ·  teams of three  ·  you cannot hurt your own side  ·  last team standing wins'
+        teamGame(mode)
+          ? `${mode === 'duos' ? 'Duos  ·  teams of two' : 'Team royale  ·  teams of three'}  ·  you cannot hurt your own side  ·  last team standing wins`
           : 'Solo royale  ·  the ground falls away from the outside in  ·  last one standing wins',
         7,
       );
@@ -530,7 +534,7 @@ export class Game {
       () => performance.now() / 1000,
     );
     this.net = net;
-    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode, bots, hard }));
+    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode, bots, hard, name: this.settings.name }));
     socket.onmessage = (ev) => {
       if (this.socket !== socket) return;
       let msg: ServerMsg;
@@ -591,7 +595,7 @@ export class Game {
       all.push({ id: t.id, score: w.scores.get(t.id) ?? 0 });
     }
     all.sort((a, b) => b.score - a.score || a.id - b.id);
-    const rows = all.map((r, i) => ({ place: i + 1, name: r.id === PLAYER ? (net ? `${playerLabel(net.num)} (you)` : 'You') : botName(r.id), score: r.score, me: r.id === PLAYER }));
+    const rows = all.map((r, i) => ({ place: i + 1, name: r.id === PLAYER ? (net ? `${this.myName()} (you)` : 'You') : botName(r.id), score: r.score, me: r.id === PLAYER }));
     const top = rows.slice(0, 5);
     const mine = rows.find((r) => r.me)!;
     if (!top.includes(mine)) top[4] = mine;
@@ -628,10 +632,15 @@ export class Game {
   }
 
   /** Online: call the people by their numbers, and everyone else by a bot's name. */
+  /** What you are called online. */
+  private myName(): string {
+    return this.settings.name || playerLabel(this.net?.num ?? 1);
+  }
+
   private namePeople(): void {
     people.clear();
     if (!this.net) return;
-    for (const [id, num] of this.net.others) people.set(id, playerLabel(num));
+    for (const [id, num] of this.net.others) people.set(id, this.net.names.get(id) ?? playerLabel(num));
   }
 
   /** Stop playing online (or stop waiting to), and say why if there is a reason. */

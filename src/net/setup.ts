@@ -5,7 +5,7 @@ import { ENERGY_MAX } from '../sim/constants';
 import type { MapData } from '../sim/mapdef';
 import { buildDuneSea } from '../sim/maps/duneSea';
 import type { Heightfield } from '../sim/terrain';
-import type { GameMode } from '../sim/types';
+import { type GameMode, teamGame } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Tuning } from '../ui/settings';
 
@@ -31,7 +31,7 @@ export function applyTuning(world: World, t: Tuning): void {
   world.healthRegen = t.healthRegen;
   world.healthGain = t.healthGain;
   // (The team game's pit is half as big again, and would otherwise take that much longer to close.)
-  world.zonePace = t.zonePace * (world.mode === 'teams' ? TEAMS_PACE : 1);
+  world.zonePace = t.zonePace * (teamGame(world.mode) ? TEAMS_PACE : 1);
   blast.speed = t.blastSpeed;
   blast.refire = t.blastRefire;
   blast.splashRadius = t.blastSplash;
@@ -53,7 +53,11 @@ export function applyTuning(world: World, t: Tuning): void {
  * are seats for people and nothing else is about.
  */
 export function netMap(mode: GameMode, terrain: Heightfield, bots: number, fill: boolean): MapData {
-  if (mode !== 'deathmatch') return buildDuneSea(mode, terrain, bots);
+  if (mode !== 'deathmatch') {
+    const map = buildDuneSea(mode, terrain, bots);
+    // (A team game with nobody but the people: a seat for each of them, in whole teams, and no more.)
+    return fill || !teamGame(mode) ? map : { ...map, targets: map.targets.slice(0, bots) };
+  }
   const map = buildDuneSea('deathmatch', terrain);
   if (fill) return map;
   // Just the people: no bots, and nothing drifting about to shoot at either.

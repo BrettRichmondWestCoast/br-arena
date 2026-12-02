@@ -35,8 +35,6 @@ import {
   DROP_INTERVAL_MAX,
   DROP_INTERVAL_MIN,
   ROYALE_START_LIVES,
-  TEAM_MAX_LIVES,
-  TEAM_START_LIVES,
   BURST_COOLDOWN,
   DEATHMATCH_SCORE,
   BURST_SPEED,
@@ -307,7 +305,7 @@ export class World {
     this.map = map;
     this.zone = createZone(map.royale?.rim, map.royale?.close, map.royale?.curve);
     const size = map.royale?.teamSize ?? 1;
-    this.mode = !map.royale ? 'deathmatch' : size > 1 ? 'teams' : 'royale';
+    this.mode = !map.royale ? 'deathmatch' : size === 2 ? 'duos' : size > 1 ? 'teams' : 'royale';
     this.royale = !!map.royale;
     this.teamSize = size;
     const t = map.terrain;
@@ -412,7 +410,7 @@ export class World {
       if (size > 1) {
         let team = this.teams[g];
         if (!team) {
-          team = { id: g, members: [], lives: TEAM_START_LIVES, out: false };
+          team = { id: g, members: [], lives: size, out: false };
           this.teams.push(team);
         }
         const id = i === 0 ? PLAYER : bots[i - 1].id;
@@ -421,7 +419,7 @@ export class World {
       }
     }
     this.player.lives = ROYALE_START_LIVES;
-    if (size > 1) this.lifeCap = TEAM_MAX_LIVES;
+    if (size > 1) this.lifeCap = size + 2;
     this.shareLives();
   }
 
@@ -646,7 +644,7 @@ export class World {
       // Fewer lives can be held as the match goes on: three, then two, then one.
       // (For a team's shared stock: five, then three, then one.)
       const third = Math.min(2, Math.floor(this.zone.progress * 3));
-      const cap = this.teams.length ? TEAM_MAX_LIVES - third * 2 : ROYALE_MAX_LIVES - third;
+      const cap = this.teams.length ? Math.max(1, this.teamSize + 2 - third * 2) : ROYALE_MAX_LIVES - third;
       if (cap < this.lifeCap) {
         this.lifeCap = cap;
         if (p.lives > cap) p.lives = cap;
@@ -1545,10 +1543,43 @@ export class World {
     // (A bonus life, on top of the one the last kill brought.)
     if (winner && winner.lives < this.lifeCap) winner.lives++;
     this.events.push({ type: 'teamDown', team: team.id, by: winner ? winner.id : -1, fell: false, eliminated: true });
+    const place = this.standing + 1;
     if (team.id === 0) {
-      this.place = this.standing + 1;
-      this.events.push({ type: 'royaleOver', won: false, place: this.place, of: this.players });
+      this.place = place;
+      this.events.push({ type: 'royaleOver', won: false, place, of: this.players });
     }
+    this.tellTeam(team, false, place);
+  }
+
+  /** Teams: tell each person on a team (other than the world's own player) how it ended for them. */
+  private tellTeam(team: Team, won: boolean, place: number): void {
+    for (const m of team.members) if (m !== PLAYER && this.targets[m].human) this.events.push({ type: 'humanOver', id: m, won, place, of: this.players });
+  }
+
+  /**
+   * Online: on this machine the player is whoever the server calls `slot`, and the server's player
+   * is the target with that id. The teams are renamed to suit, and the player's made the first, as
+   * everything that draws them expects. Returns which of the server's teams that is.
+   */
+  adopt(slot: number): number {
+    if (slot === PLAYER || !this.teams.length) return 0;
+    const swap = (id: number): number => (id === PLAYER ? slot : id === slot ? PLAYER : id);
+    for (const team of this.teams) {
+      const members = team.members.map(swap).sort((a, b) => (a === PLAYER ? -1 : b === PLAYER ? 1 : 0));
+      team.members.length = 0;
+      team.members.push(...members);
+    }
+    const g = this.teams.findIndex((team) => team.members.includes(PLAYER));
+    if (g > 0) {
+      const mine = this.teams[g];
+      this.teams[g] = this.teams[0];
+      this.teams[0] = mine;
+      this.teams[g].id = g;
+      mine.id = 0;
+    }
+    this.teamOf.clear();
+    for (const team of this.teams) for (const id of team.members) this.teamOf.set(id, team);
+    return Math.max(0, g);
   }
 
   /** The wait is over: back on the ground, somewhere it is worth being. */
@@ -1708,7 +1739,11 @@ export class World {
     if (this.teams.length ? !this.teams[0].out : this.player.alive) {
       this.place = 1;
       this.events.push({ type: 'royaleOver', won: true, place: 1, of: this.players });
-    } else if (!this.teams.length) {
+    }
+    if (this.teams.length) {
+      const last = this.teams.find((team) => !team.out);
+      if (last) this.tellTeam(last, true, 1);
+    } else if (!this.player.alive) {
       const last = this.targets.find((t) => t.human && !t.out);
       if (last) this.events.push({ type: 'humanOver', id: last.id, won: true, place: 1, of: this.players });
     }

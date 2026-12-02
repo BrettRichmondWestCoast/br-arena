@@ -25,7 +25,8 @@ import { type GameEvent, NOBODY, PLAYER, type UserCmd, W_ROCKET } from '../sim/t
 import { type Vec3, vcopy, vec3, vclone, vset } from '../sim/vec';
 import type { Projectile, World } from '../sim/world';
 import { ZONE_START, advanceZone } from '../sim/zone';
-import { type ClientMsg, E_BOOSTING, E_GROUND, E_OUT, E_SKIING, E_UP, S_BOUNDS, S_DOWN, S_GROUND, S_HOT, S_IN, S_JOLTED, type ServerMsg, type Snapshot, INTERP_DELAY, mapId, packCmd } from './protocol';
+import { type ClientMsg, E_BOOSTING, E_GROUND, E_OUT, E_SKIING, E_UP, S_BOUNDS, S_DOWN, S_GROUND, S_HOT, S_IN, S_JOLTED, type ServerMsg,
+  type Who, type Snapshot, INTERP_DELAY, mapId, packCmd } from './protocol';
 
 /** How far behind the latest word everyone else is drawn, in seconds. */
 export { INTERP_DELAY };
@@ -52,9 +53,13 @@ export class NetClient {
   world: World | null = null;
   /** Who you are on the server, and which number player. */
   slot = PLAYER;
+  /** Which of the server's teams this machine's player is on (it is the first, here). */
+  private side = 0;
   num = 1;
   /** The other people, as this machine names them (the id of a target here), and which number player each is. */
   readonly others = new Map<number, number>();
+  /** What each person calls themselves, by who they are here (PLAYER for yourself); only those who have said. */
+  readonly names = new Map<number, string>();
 
   /** The first of the other people, or NOBODY. */
   get rival(): number {
@@ -94,9 +99,10 @@ export class NetClient {
   ) {}
 
   /** A match is starting, in `world`: built here from what the server said it was made of. */
-  attach(world: World, slot: number, who: [number, number][]): void {
+  attach(world: World, slot: number, who: Who): void {
     this.world = world;
     this.slot = slot;
+    this.side = world.adopt(slot);
     this.setWho(who);
     world.projectileIdsFrom(LOCAL_SHOTS);
     this.seq = 0;
@@ -130,12 +136,20 @@ export class NetClient {
   /** The server time everybody else was last drawn at: what is on the screen while the next commands are made. */
   private shown: number | null = null;
 
+  /** The server's name for one of the teams here, or the other way about: yours and its first change places. */
+  private teamId(i: number): number {
+    return i === 0 ? this.side : i === this.side ? 0 : i;
+  }
+
   /** Who all the people are now: where each is on the server, and which number player. */
-  setWho(who: [number, number][]): void {
+  setWho(who: Who): void {
     this.others.clear();
-    for (const [id, num] of who) {
+    this.names.clear();
+    for (const [id, num, name] of who) {
+      const here = mapId(id, this.slot);
+      if (name) this.names.set(here, name);
       if (id === this.slot) this.num = num;
-      else this.others.set(mapId(id, this.slot), num);
+      else this.others.set(here, num);
     }
   }
 
@@ -277,7 +291,7 @@ export class NetClient {
     w.over = snap.over;
     if (snap.s) snap.s.forEach((n, i) => w.scores.set(mapId(i - 1, this.slot), n));
     w.teams.forEach((team, i) => {
-      const lives = snap.l[i] ?? 0;
+      const lives = snap.l[this.teamId(i)] ?? 0;
       team.out = lives < 0;
       team.lives = Math.max(0, lives);
     });
@@ -511,8 +525,9 @@ export class NetClient {
       case 'pickup':
         return [{ ...e, who: m(e.who) }];
       case 'royaleOver':
-        // In the team game the two of you are on one team, and its fate is yours.
-        return host || w.teams.length ? [e] : [];
+        return host ? [e] : [];
+      case 'teamDown':
+        return [{ ...e, team: this.teamId(e.team), by: e.by < 0 ? e.by : this.teamId(e.by) }];
       case 'humanOver':
         return m(e.id) === PLAYER ? [{ type: 'royaleOver', won: e.won, place: e.place, of: e.of }] : [];
       default:

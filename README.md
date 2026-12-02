@@ -3,7 +3,7 @@
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
 There are three ways to play it: an open **deathmatch** arena to practise in, a **solo royale** against bots
-in which the ground itself falls away until one player is left, and a **team royale**, the same in teams of three.
+in which the ground itself falls away until one player is left, and a **team royale** and **duos**, the same in teams of three and of two.
 
 ![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
 
@@ -248,7 +248,11 @@ There is no lobby: everyone picks the same game, with bots or without.
   it is going on, and anyone can leave. Up to six.
 - **Solo Royale** needs two. Once two are waiting it starts eight seconds later with everyone who has
   arrived by then (up to six); anyone later is in the next match, which follows the end of this one.
-- **Team Royale** puts everyone on one team against the bots, so it is for up to three, and needs the bots.
+- **Team Royale** (threes) and **Duos** (pairs) take up to six. People are split between as few teams as will
+  hold them, turn and turn about in the order they arrived (four in Team Royale are two against two, each with a
+  bot), and bots fill the rest. With bots off there are two sides at least, and nobody else in the match.
+- **Names**: type one on the home page (it is kept in the browser) and it is what other people see: in the kill
+  feed, the scoreboard, over a team mate, and over the head of anyone you look at within a couple of hundred metres.
 - **Bots on**: people take the place of bots, and a bot takes over again from anyone who leaves.
   Regular or hard is for the first person into an empty match to say.
   **Bots off**: nobody but the people, started within sight of each other.

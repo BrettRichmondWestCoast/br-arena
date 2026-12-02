@@ -20,6 +20,8 @@ import {
   SNAP_TICKS,
   type ServerMsg,
   type Snapshot,
+  type Who,
+  cleanName,
   r2,
   unpackCmd,
 } from '../src/net/protocol';
@@ -27,7 +29,7 @@ import { applyTuning, netMap } from '../src/net/setup';
 import { GLIDE_HOVER } from '../src/sim/constants';
 import type { GlideBody } from '../src/sim/glide';
 import type { Heightfield } from '../src/sim/terrain';
-import { type GameEvent, NOBODY, PLAYER, type UserCmd, emptyCmd } from '../src/sim/types';
+import { type GameEvent, NOBODY, PLAYER, type UserCmd, emptyCmd, teamGame, teamSizeOf } from '../src/sim/types';
 import { vset } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 import { DEFAULT_TUNING } from '../src/ui/settings';
@@ -53,6 +55,8 @@ export class Human {
   id = NOBODY;
   /** Which number player they are: 1 for the first to arrive, and so on. */
   num = 1;
+  /** What they call themselves, if anything. */
+  name = '';
   /** What they were last known to be holding down. */
   readonly cmd: UserCmd = { ...emptyCmd(), ski: true };
   readonly queue: { seq: number; cmd: UserCmd; view: number | null }[] = [];
@@ -136,9 +140,10 @@ export class Room {
   }
 
   /** `hard`: they would have the bots hard. It is the first into an empty room whose say that is. */
-  join(peer: Peer, hard = false): Human {
+  join(peer: Peer, hard = false, name: unknown = ''): Human {
     if (this.humans.length === 0) this.hard = hard;
     const h = new Human(peer);
+    h.name = cleanName(name);
     // (The lowest number nobody has: the first in is Player 1, and a place given up is taken again.)
     while (this.humans.some((x) => x.num === h.num)) h.num++;
     this.humans.push(h);
@@ -215,8 +220,8 @@ export class Room {
     }
   }
 
-  private who(): [number, number][] {
-    return this.seated.map((h) => [h.id, h.num]);
+  private who(): Who {
+    return this.seated.map((h) => [h.id, h.num, h.name]);
   }
 
   private tellWho(): void {
@@ -263,18 +268,26 @@ export class Room {
     const n = people.length;
     // With bots, people take the place of some of them. Without, there is a seat for each person
     // (and in a deathmatch, where people come and go, for as many as there could be).
-    const bots = this.fill ? DEFAULT_TUNING.royaleBots : this.dropIn ? this.max - 1 : n - 1;
+    // In a team game people are split between as few teams as will hold them (and, with no bots to
+    // play, between two at least), turn and turn about.
+    const size = teamSizeOf(this.mode);
+    const sides = teamGame(this.mode) ? Math.max(this.fill ? 1 : 2, Math.ceil(n / size)) : 0;
+    const bots = this.fill ? DEFAULT_TUNING.royaleBots : this.dropIn ? this.max - 1 : sides ? sides * size - 1 : n - 1;
     const seed = this.seed();
     const world = new World(netMap(this.mode, this.terrain, bots, this.fill), seed);
     applyTuning(world, DEFAULT_TUNING);
     world.botsShoot = true;
     world.botHard = this.hard;
     const skiers = world.targets.filter((t) => t.body);
-    // The first to arrive is the world's own player. In the team game the rest are that player's
-    // team; in the solo game they are spread evenly round the rim, bots between them.
+    // The first to arrive is the world's own player. In the solo game the rest are spread evenly
+    // round the rim, bots between them; in a team game their teams are.
     const spread = this.mode === 'royale';
+    const teams = world.teams.length;
     people.forEach((h, i) => {
-      const id = i === 0 ? PLAYER : skiers[spread ? Math.floor((i * (skiers.length + 1)) / n) - 1 : i - 1].id;
+      let id: number;
+      if (i === 0) id = PLAYER;
+      else if (sides) id = world.teams[Math.floor(((i % sides) * teams) / sides)].members[Math.floor(i / sides)];
+      else id = skiers[spread ? Math.floor((i * (skiers.length + 1)) / n) - 1 : i - 1].id;
       if (id !== PLAYER) world.setHuman(id);
       this.seat(h, id);
     });
@@ -286,8 +299,10 @@ export class Room {
       } else {
         // Just the people: started within sight of each other round the middle, and not at the
         // far ends of a pit made for dozens.
+        // (Teams start side by side, each team across the middle from the others; a seat nobody has is out of it.)
+        for (const t of skiers) if (!taken.has(t.id)) world.drop(t.id);
         people.forEach((h, i) => {
-          const a = (i / n) * Math.PI * 2;
+          const a = sides ? ((i % sides) / sides) * Math.PI * 2 + (Math.floor(i / sides) - (size - 1) / 2) * (16 / ALONE_RADIUS) : (i / n) * Math.PI * 2;
           const x = -Math.cos(a) * ALONE_RADIUS;
           const z = -Math.sin(a) * ALONE_RADIUS;
           const y = world.terrain.height(x, z);

@@ -14,11 +14,11 @@
 // targets and a few bots; a battle royale has nothing in it but players,
 // who all start on the rim.
 
-import { GLIDE_RADIUS, PLAYER_MAX_HEALTH, TEAM_SIZE } from '../constants';
+import { GLIDE_RADIUS, PLAYER_MAX_HEALTH } from '../constants';
 import type { Beacon, MapData } from '../mapdef';
 import type { TargetDef } from '../targets';
 import { Heightfield, fbm2, noise2 } from '../terrain';
-import type { GameMode, SpawnPoint } from '../types';
+import { type GameMode, type SpawnPoint, teamGame, teamSizeOf } from '../types';
 import { vec3, vnormalize } from '../vec';
 
 const BASE_CELLS = 640;
@@ -157,7 +157,7 @@ function downhillYaw(t: Heightfield, x: number, z: number): number {
  */
 export function buildDuneSea(
   mode: GameMode = 'deathmatch',
-  terrain: Heightfield = buildTerrain(mode === 'teams' ? TEAMS_SCALE : 1),
+  terrain: Heightfield = buildTerrain(teamGame(mode) ? TEAMS_SCALE : 1),
   bots = ROYALE_BOTS,
 ): MapData {
   // How big a bowl this ground is: told from the ground itself, so a shared terrain cannot be mistaken.
@@ -206,12 +206,13 @@ export function buildDuneSea(
 
   // A battle royale has none of that: only players. (The world lines them up round the rim.)
   const royale = mode !== 'deathmatch';
-  const teams = mode === 'teams';
+  const teams = teamGame(mode);
+  const size = teamSizeOf(mode);
   if (royale) {
     targets.length = 0;
     // In teams: whole teams only, the player among them, as near to the number asked for as that allows.
     // (Four times as many teams as that number of players would make: the bowl is big enough for them.)
-    const count = teams ? Math.min(16, Math.max(2, Math.round((bots + 1) / TEAM_SIZE) * 4)) * TEAM_SIZE - 1 : bots;
+    const count = teams ? Math.min(16, Math.max(2, Math.round((bots + 1) / size) * 4)) * size - 1 : bots;
     for (let i = 0; i < count; i++) targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: PLAYER_MAX_HEALTH, home: vec3(0, 0, 0) });
   }
 
@@ -241,7 +242,7 @@ export function buildDuneSea(
     royale: !royale
       ? undefined
       : teams
-        ? { ring: ROYALE_RING * scale, teamSize: TEAM_SIZE, rim: RIM_RADIUS * scale, close: scale > 1 ? 450 : undefined }
+        ? { ring: ROYALE_RING * scale, teamSize: size, rim: RIM_RADIUS * scale, close: scale > 1 ? 450 : undefined }
         : // (Every player for themselves: a smaller circle to start in, and one that comes in fast and then slows.)
           { ring: SOLO_RING * scale, teamSize: 1, rim: SOLO_RIM * scale, close: SOLO_CLOSE, curve: SOLO_CURVE },
     sunDir,

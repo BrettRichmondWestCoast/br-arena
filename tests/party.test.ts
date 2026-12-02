@@ -188,3 +188,77 @@ describe('an online match with more than two in it', () => {
     expect(z.done).toBe(true);
   });
 });
+
+describe('teams online', () => {
+  it('splits more people than a team holds between teams, and shows each their own side', () => {
+    for (const [mode, size] of [['teams', 3], ['duos', 2]] as const) {
+      const table = new Table(mode, 0.03, 4242, 0, 0, 2);
+      const names = ['Ann', 'Bo', '', 'Dee <b>with a very long name</b>'];
+      for (const name of names) table.sit(false, name);
+      table.run(2.6);
+      const w = table.room.world!;
+      expect(w.mode).toBe(mode);
+      expect(w.teams.every((team) => team.members.length === size)).toBe(true);
+      const [a, b, c, d] = table.seats;
+      const side = (id: number): number => w.teams.findIndex((team) => team.members.includes(id));
+      // Two and two: first and third, second and fourth; and not next to each other on the rim.
+      expect(side(a.slot)).toBe(side(c.slot));
+      expect(side(b.slot)).toBe(side(d.slot));
+      expect(side(a.slot)).toBe(0);
+      expect(side(b.slot)).toBeGreaterThan(1);
+      // Everyone has their own team first, themselves first in it, and the right person beside them.
+      for (const [me, mate, foe] of [[a, c, b], [c, a, d], [b, d, a], [d, b, c]] as const) {
+        const mine = me.world!.teams[0];
+        expect(mine.id).toBe(0);
+        expect(mine.members[0]).toBe(PLAYER);
+        expect(mine.members.length).toBe(size);
+        const mateHere = [...me.net.others].find(([, n]) => n === mate.net.num)![0];
+        const foeHere = [...me.net.others].find(([, n]) => n === foe.net.num)![0];
+        expect(mine.members).toContain(mateHere);
+        expect(mine.members).not.toContain(foeHere);
+        expect(new Set(me.world!.teams.flatMap((team) => team.members)).size).toBe(w.targets.length + 1);
+      }
+      // Names go round, cleaned up; someone with none has none.
+      expect(b.net.names.get(PLAYER)).toBe('Bo');
+      expect(b.net.names.get([...b.net.others].find(([, n]) => n === 1)![0])).toBe('Ann');
+      expect([...a.net.names.values()].sort()).toEqual(['Ann', 'Bo', 'Dee b with a ver']);
+      // The second pair's team is knocked out: they are told so, and their lives are seen to be gone.
+      const theirs = w.teams[side(b.slot)];
+      const before = w.standing;
+      theirs.lives = 0;
+      for (const id of theirs.members) (w as unknown as { downTarget(t: unknown, killer: number, fell: boolean): void }).downTarget(w.targets[id], -2, true);
+      table.run(0.5);
+      expect(theirs.out).toBe(true);
+      for (const seat of [b, d]) {
+        expect(seat.seen.find((e) => e.type === 'royaleOver')).toMatchObject({ won: false, place: before });
+        expect(seat.world!.teams[0].out).toBe(true);
+      }
+      for (const seat of [a, c]) {
+        expect(seat.seen.some((e) => e.type === 'royaleOver')).toBe(false);
+        expect(seat.world!.teams[0].out).toBe(false);
+        const down = seat.seen.find((e) => e.type === 'teamDown');
+        expect(down && down.type === 'teamDown' && down.team).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('plays a team game with nobody but the people, on two sides at least', () => {
+    const table = new Table('teams', 0.03, 4242, 1, 0, 2);
+    for (let i = 0; i < 3; i++) table.sit();
+    table.run(2.6);
+    const w = table.room.world!;
+    const [a, b, c] = table.seats;
+    expect(w.teams.length).toBe(2);
+    expect(w.standing).toBe(2);
+    expect(w.targets.filter((t) => t.body && !t.out).length).toBe(2);
+    expect(a.world!.teams[0].members).toContain([...a.net.others].find(([, n]) => n === c.net.num)![0]);
+    // Close enough to find each other.
+    expect(Math.hypot(w.player.origin.x - w.targets[b.slot].pos.x, w.player.origin.z - w.targets[b.slot].pos.z)).toBeLessThan(400);
+    // The one on their own goes: the other two have won.
+    table.leave(b);
+    table.run(0.5);
+    expect(w.over).toBe(true);
+    expect(a.seen.find((e) => e.type === 'royaleOver')).toMatchObject({ won: true });
+    expect(c.seen.find((e) => e.type === 'royaleOver')).toMatchObject({ won: true });
+  });
+});

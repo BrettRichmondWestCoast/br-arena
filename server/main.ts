@@ -10,7 +10,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
-import { type ClientMsg, NET_PATH, NET_TEAM } from '../src/net/protocol';
+import { type ClientMsg, NET_PATH } from '../src/net/protocol';
 import { TICK_DT } from '../src/sim/constants';
 import { TEAMS_SCALE, buildTerrain } from '../src/sim/maps/duneSea';
 import { type Human, Room } from './room';
@@ -55,18 +55,19 @@ const http = createServer((req, res) => {
 
 console.log('Building the ground…');
 const small = buildTerrain(1);
-/** One room for each kind of match: the two games with bots, and the solo game with nobody but the players. */
+const big = buildTerrain(TEAMS_SCALE);
+/** One room for each kind of match: each game with bots, and each with nobody but the players. */
 const rooms: Record<string, Room> = {
   deathmatch: new Room('deathmatch', small),
   royale: new Room('royale', small),
-  teams: new Room('teams', buildTerrain(TEAMS_SCALE)),
+  teams: new Room('teams', big),
+  duos: new Room('duos', big),
   'deathmatch-alone': new Room('deathmatch', small),
   'royale-alone': new Room('royale', small),
+  'teams-alone': new Room('teams', big),
+  'duos-alone': new Room('duos', big),
 };
-rooms['deathmatch-alone'].fill = false;
-rooms['royale-alone'].fill = false;
-// (In the team game everyone is on one team, against the bots: no more than a team's worth.)
-rooms.teams.max = NET_TEAM;
+for (const [kind, room] of Object.entries(rooms)) if (kind.endsWith('-alone')) room.fill = false;
 
 const wss = new WebSocketServer({ server: http, path: NET_PATH, maxPayload: 64 * 1024 });
 wss.on('connection', (socket) => {
@@ -82,7 +83,6 @@ wss.on('connection', (socket) => {
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'join') {
       if (human || typeof msg.mode !== 'string') return;
-      // (Without bots there is only the one game: two people on one team have nobody to play.)
       const kind = msg.bots === false ? `${msg.mode}-alone` : msg.mode;
       if (!(kind in rooms)) return;
       if (rooms[kind].full) {
@@ -97,6 +97,7 @@ wss.on('connection', (socket) => {
           },
         },
         msg.hard === true,
+        msg.name,
       );
     } else if (room && human) {
       room.receive(human, msg);

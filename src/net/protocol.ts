@@ -17,18 +17,33 @@ export const SNAP_TICKS = 4;
 /** How many people a match waits for. */
 /** The most people in one match. */
 export const NET_PLAYERS = 6;
-/** The most in a team game: one team's worth, all on the same side. */
-export const NET_TEAM = 3;
+
+/** Everyone in a match: who each is on the server, which number player, and what they call themselves ('' if nothing). */
+export type Who = [id: number, num: number, name?: string][];
+
+/** The longest a name may be. */
+export const NAME_MAX = 16;
+
+/** A name as it may be shown to other people: one line, no longer than that, and nothing that is not text. */
+export function cleanName(name: unknown): string {
+  if (typeof name !== 'string') return '';
+  return name
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2066-\u2069<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NAME_MAX)
+    .trim();
+}
 
 /** The games that can be played online. */
-export type NetMode = 'deathmatch' | 'royale' | 'teams';
+export type NetMode = 'deathmatch' | 'royale' | 'teams' | 'duos';
 
 export type ClientMsg =
   /**
    * `bots` false: just the people, with no bots to make up the numbers. `hard`: the bots are the hard
    * ones (it is for whoever is first into an empty match to say).
    */
-  | { t: 'join'; mode: NetMode; bots?: boolean; hard?: boolean }
+  | { t: 'join'; mode: NetMode; bots?: boolean; hard?: boolean; name?: string }
   /** One or more commands, oldest first: each is [number, forward, right, buttons, yaw, pitch]. */
   /** `v`: the server tick at which this player is being shown everybody else, as of the last of these commands. */
   | { t: 'cmd'; c: number[][]; v?: number }
@@ -75,9 +90,9 @@ export type ServerMsg =
    * the people: where each is on the server, and which number player they are.
    * `fill`: bots make up the numbers (and `bots` is how many skiers there are).
    */
-  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: [number, number][] }
+  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who }
   /** Somebody has come or gone: all the people, as in `start`. */
-  | { t: 'who'; who: [number, number][] }
+  | { t: 'who'; who: Who }
   | Snapshot
   | { t: 'ping'; s: number }
   /** The other player has left. */

@@ -1,6 +1,6 @@
 // Start / pause menu with the settings panel.
 
-import { NET_PLAYERS, NET_TEAM, type NetMode } from '../net/protocol';
+import { NAME_MAX, NET_PLAYERS, type NetMode, cleanName } from '../net/protocol';
 import type { GameMode } from '../sim/types';
 import { el } from './hud';
 import {
@@ -51,13 +51,18 @@ const MODES: [GameMode, string, string][] = [
     'Everyone for themselves. The ground falls away from the outside in. One spare life, another for each kill. Last one standing wins.',
   ],
   [
+    'duos',
+    'Duos',
+    'Battle royale in teams of two on a bigger bowl, each pair sharing one stock of lives. You and yours are the orange circles. Last team standing wins.',
+  ],
+  [
     'teams',
     'Team Royale',
     'Battle royale in teams of three on a bigger bowl, each team sharing one stock of lives. You and yours are the orange circles. Last team standing wins.',
   ],
 ];
 
-const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'deathmatch', royale: 'solo royale', teams: 'team royale' };
+const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'deathmatch', royale: 'solo royale', teams: 'team royale', duos: 'duos' };
 
 const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';
 
@@ -144,6 +149,24 @@ export class Menu {
     }
     actions.append(this.sessionButtons);
     header.append(titles, actions);
+
+    // What you are called, where other people can see it. Kept, so it is typed once.
+    const nameRow = el('label', 'name-row solo-part');
+    const nameInput = el('input', 'name-input') as HTMLInputElement;
+    nameInput.type = 'text';
+    nameInput.maxLength = NAME_MAX;
+    nameInput.placeholder = 'Player';
+    nameInput.autocomplete = 'off';
+    nameInput.spellcheck = false;
+    nameInput.value = this.settings.name;
+    nameInput.addEventListener('input', () => {
+      this.settings.name = cleanName(nameInput.value);
+      this.changed();
+    });
+    nameInput.addEventListener('blur', () => (nameInput.value = this.settings.name));
+    // (Typing here is typing, not playing: keys go no further.)
+    for (const type of ['keydown', 'keyup', 'keypress'] as const) nameInput.addEventListener(type, (e) => e.stopPropagation());
+    nameRow.append(el('span', 'skill-label', 'Name'), nameInput, el('span', 'online-note', 'Shown to other players online.'));
 
     // Which game Play starts: one card for each.
     const soloLabel = el('div', 'section-label', 'Single player');
@@ -280,7 +303,7 @@ export class Menu {
     });
 
     this.onlineRow = el('div', 'online hidden');
-    card.append(header, soloLabel, modeRow, skillRow, this.onlineRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
+    card.append(header, nameRow, soloLabel, modeRow, skillRow, this.onlineRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
     showMode();
     // Phones and tablets can load the arena but have nothing to play it with.
     if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
@@ -576,21 +599,19 @@ export class Menu {
     const busy = state === 'connecting' || state === 'waiting' || state === 'playing';
     // Once you are joining a match (or in one), nothing else on the menu is to be picked.
     this.card.classList.toggle('locked', busy);
-    if (this.onlinePick === 'teams' && !this.onlineBots) this.onlinePick = 'royale';
-    const names: Record<NetMode, string> = { deathmatch: 'Deathmatch', royale: 'Solo Royale', teams: 'Team Royale' };
+    const names: Record<NetMode, string> = { deathmatch: 'Deathmatch', royale: 'Solo Royale', teams: 'Team Royale', duos: 'Duos' };
     // The same cards as the games above, and the same size: pressing one looks for someone to play it with.
     const cards = el('div', 'modes');
     for (const [value, name, about] of MODES) {
       const mode: NetMode = value;
       const b = el('button', 'mode');
       b.type = 'button';
-      const lone = mode === 'teams' && !this.onlineBots;
-      const most = mode === 'teams' ? NET_TEAM : NET_PLAYERS;
-      b.title = lone ? 'Online, everyone in the team game is on one team: without bots there would be nobody to play.' : about;
-      b.disabled = !idle || lone;
+      const most = NET_PLAYERS;
+      b.title = about;
+      b.disabled = !idle;
       b.classList.toggle('on', this.onlinePick === mode);
       b.append(el('span', 'mode-name', name));
-      b.append(el('span', 'mode-about', lone ? 'Needs the bots' : mode === 'teams' ? `Up to ${most}, on one team` : mode === 'deathmatch' ? `Up to ${most}  ·  join any time` : `2 to ${most} players`));
+      b.append(el('span', 'mode-about', mode === 'teams' ? `Up to ${most}  ·  split into teams of three` : mode === 'duos' ? `Up to ${most}  ·  split into pairs` : mode === 'deathmatch' ? `Up to ${most}  ·  join any time` : `2 to ${most} players`));
       b.addEventListener('click', () => {
         this.onlinePick = mode;
         this.showMode();
