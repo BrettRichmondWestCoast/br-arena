@@ -3,7 +3,7 @@
 A browser first-person shooter about momentum, built towards a multiplayer battle royale. You are an orb of light
 skiing and boosting across a vast pit of sand mountains at dusk, firing balls of light at bots that fire back.
 There are three ways to play it: an open **deathmatch** arena to practise in, a **solo royale** against bots
-in which the ground itself falls away until one player is left, and a **team royale**, the same in teams of three.
+in which the ground itself falls away until one player is left, and a **team royale** and **duos**, the same in teams of three and of two.
 
 ![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
 
@@ -229,6 +229,75 @@ bots. The edge has further to come here and takes seven and a half minutes over 
 
 Each other team shares a colour and a shape. No two teams have the same colour (with this many, shapes come
 round again), so the kill feed calls teams by both ("the teal hexagons").
+
+## Online
+
+Playing over the network: up to six people in one match, with or without bots, in games the players make
+and name themselves.
+
+```
+npm run online        # builds the game and the server, then serves both on port 8080
+```
+
+Everybody opens `http://<that machine>:8080`. The menu has an **Online** section with two parts:
+
+- **Make a game**: give it a name (or leave it blank, and it is called after you), pick the kind of game
+  (Deathmatch, Solo, Duos or Teams) and the bots (Regular, Hard or Off), and press **Create game**. You are
+  in its lobby, and it is in everyone's list.
+- **Join a game**: the server's list of games, which updates by itself every couple of seconds: each with its
+  name, the kind of game, the bots, who is running it, how many are in it out of six, and whether it is still
+  in its lobby or being played. **Join** puts you in it.
+
+In a game's lobby a panel names the game and everyone in it, says where things stand, and has **Leave** on it;
+the rest of the menu is locked until you leave.
+
+- **Battle royales** (Solo, Duos, Teams) wait in the lobby until whoever is running the game presses
+  **Start match**: there is no countdown, so nobody has to arrive in the same few seconds. With bots that can be
+  as soon as the game is made; with bots off it takes two. If whoever is running it leaves, the game is
+  whoever has been in it longest's to start. Anyone who joins while a match is being played is in the next
+  one, which follows fifteen seconds after this one is decided (or sooner, if someone presses Enter).
+- **Deathmatch** is under way from the moment it is made: anyone can join while it is going on, and anyone
+  can leave.
+- **Team Royale** (threes) and **Duos** (pairs) split people between as few teams as will hold them, turn and
+  turn about in the order they arrived (four in Team Royale are two against two, each with a bot), and bots
+  fill the rest. With bots off there are two sides at least, and nobody else in the match.
+- **Names**: type one on the home page (it is kept in the browser) and it is what other people see: in the
+  lobby, the list, the kill feed, the scoreboard, over a team mate, and over the head of anyone you look at
+  within a couple of hundred metres.
+- **Bots on**: people take the place of bots, and a bot takes over again from anyone who leaves.
+  **Bots off**: nobody but the people, started within sight of each other.
+- A game closes when the last person in it leaves. One server runs up to twenty games at once.
+
+`PORT` changes the port. (While developing, `npm run dev` beside `npm run build:server && npm run serve`
+works too: the dev server passes online play through.)
+
+How it works, in short:
+
+- **The server runs the match** (`server/`): the same simulation as the game, 120 ticks a second, in Node.
+  Browsers send only what their player is pressing; the server sends everybody an account of the world
+  30 times a second. Nobody's browser decides who was hit.
+- **Your own player answers at once** (`src/net/client.ts`): the browser moves you and fires your weapons
+  without waiting, then checks itself against each account from the server and replays whatever the
+  server has not yet seen. Corrections are eased in rather than snapped.
+- **Everybody else is drawn a tenth of a second in the past**, between two accounts, so they move smoothly.
+- **Shots allow for your ping**: the server measures it, and starts your projectile as far along as it
+  would be had the shot arrived at once (up to a tenth of a second).
+- **Hits are judged against what you saw**: your browser says which moment of the match was on your
+  screen, and the server tests your shots against where everybody was then, not where they have got to since.
+
+The top-right readout shows your ping while online. Still to come: accounts, and private games. Tuning is fixed at the defaults online.
+
+A battle royale ends on a screen of how it went for you: kills, damage, accuracy, deaths and top speed,
+and shots, hits, damage and kills by weapon. Team Royale's ground falls away 1.6 times as fast as Solo
+Royale's (its pit is half as big again).
+
+In a match, Esc brings up a short menu: carry on, leave the match, or change the controls and settings.
+Choosing a game is for when you are not in one. An online match is gone into as soon as it starts, with
+no button to press (if the browser will not hand over the mouse without one, any click or key does it).
+
+A deathmatch is players and nothing else, and the first to 20 kills wins it; the five in the lead are
+listed at the top left as it goes. Solo Royale is played on less of the bowl than it was (the ground
+ends 700 m out, not 900), and its edge closes in four minutes, not six, and fastest at the start.
 
 ## The HUD
 

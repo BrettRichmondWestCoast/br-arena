@@ -1,5 +1,6 @@
 // Player-adjustable options, persisted in localStorage.
 
+import { cleanName } from '../net/protocol';
 import type { GameMode } from '../sim/types';
 
 export type CrosshairStyle = 'cross' | 'dot' | 'circle';
@@ -57,13 +58,13 @@ export interface Tuning {
 }
 
 export const DEFAULT_TUNING: Tuning = {
-  gravity: 18,
-  boostPower: 30,
+  gravity: 28,
+  boostPower: 47,
   boostTime: 3,
   refillTime: 6.5,
-  runSpeed: 18,
-  carve: 26,
-  airStrafe: 70,
+  runSpeed: 22.5,
+  carve: 32,
+  airStrafe: 110,
   knockback: 1,
   blastSpeed: 150,
   blastRefire: 1,
@@ -90,11 +91,11 @@ type Range = readonly [min: number, max: number, step: number];
 
 /** Allowed range and slider step for each tuning value. */
 export const TUNING_RANGE: Record<keyof Tuning, Range> = {
-  gravity: [6, 36, 1],
-  boostPower: [10, 60, 1],
+  gravity: [6, 50, 1],
+  boostPower: [10, 90, 1],
   boostTime: [0.5, 10, 0.25],
   refillTime: [1, 20, 0.5],
-  runSpeed: [4, 20, 0.5],
+  runSpeed: [4, 30, 0.5],
   carve: [2, 60, 1],
   airStrafe: [0, 200, 5],
   knockback: [0.5, 3, 0.05],
@@ -143,6 +144,8 @@ export interface Settings {
   botsShoot: boolean;
   /** Hard bots: they shoot a lot more and hit a lot more. Off is the regular game. */
   hardBots: boolean;
+  /** What other people see you called online ('' for Player 1, 2...). */
+  name: string;
   crosshairStyle: CrosshairStyle;
   crosshairColor: string;
   crosshairSize: number;
@@ -166,6 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showFps: false,
   botsShoot: true,
   hardBots: false,
+  name: '',
   crosshairStyle: 'cross',
   crosshairColor: '#7dff8a',
   crosshairSize: 1,
@@ -222,8 +226,9 @@ export function loadSettings(): Settings {
   for (const k of Object.keys(SETTING_RANGE) as (keyof typeof SETTING_RANGE)[]) s[k] = clamp(s[k], SETTING_RANGE[k]);
   for (const k of Object.keys(TUNING_RANGE) as (keyof Tuning)[]) s.tuning[k] = clamp(s.tuning[k], TUNING_RANGE[k]);
   if (!['cross', 'dot', 'circle'].includes(s.crosshairStyle)) s.crosshairStyle = DEFAULT_SETTINGS.crosshairStyle;
-  if (s.mode !== 'deathmatch' && s.mode !== 'royale' && s.mode !== 'teams') s.mode = DEFAULT_SETTINGS.mode;
+  if (s.mode !== 'deathmatch' && s.mode !== 'royale' && s.mode !== 'teams' && s.mode !== 'duos') s.mode = DEFAULT_SETTINGS.mode;
   s.tuning.royaleBots = Math.round(s.tuning.royaleBots);
+  s.name = cleanName(s.name);
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = DEFAULT_SETTINGS.crosshairColor;
   return s;
 }

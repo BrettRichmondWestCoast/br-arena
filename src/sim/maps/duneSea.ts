@@ -14,12 +14,12 @@
 // targets and a few bots; a battle royale has nothing in it but players,
 // who all start on the rim.
 
-import { GLIDE_RADIUS, PLAYER_MAX_HEALTH, TEAM_SIZE } from '../constants';
+import { GLIDE_RADIUS, PLAYER_MAX_HEALTH } from '../constants';
 import type { Beacon, MapData } from '../mapdef';
 import type { TargetDef } from '../targets';
 import { Heightfield, fbm2, noise2 } from '../terrain';
-import type { GameMode, SpawnPoint } from '../types';
-import { type Vec3, vec3, vnormalize } from '../vec';
+import { type GameMode, type SpawnPoint, teamGame, teamSizeOf } from '../types';
+import { vec3, vnormalize } from '../vec';
 
 const BASE_CELLS = 640;
 const CELL_SIZE = 4;
@@ -39,6 +39,14 @@ const OUTER_LEVEL = 24 + RIM_HEIGHT - 110;
 const BOT_START_DISTANCE = 300;
 /** Battle royale: everyone starts on a circle this far out, just under the crest of the rim. */
 const ROYALE_RING = 835;
+/**
+ * The solo game is played on less of the bowl: the ground ends this far out once the desert has gone,
+ * everyone starts just inside that, and the edge closes in this many seconds, most of it early.
+ */
+const SOLO_RIM = 700;
+const SOLO_RING = 650;
+const SOLO_CLOSE = 240;
+const SOLO_CURVE = 2;
 /** ...and this many bots start there with you, unless told otherwise. */
 export const ROYALE_BOTS = 9;
 
@@ -149,7 +157,7 @@ function downhillYaw(t: Heightfield, x: number, z: number): number {
  */
 export function buildDuneSea(
   mode: GameMode = 'deathmatch',
-  terrain: Heightfield = buildTerrain(mode === 'teams' ? TEAMS_SCALE : 1),
+  terrain: Heightfield = buildTerrain(teamGame(mode) ? TEAMS_SCALE : 1),
   bots = ROYALE_BOTS,
 ): MapData {
   // How big a bowl this ground is: told from the ground itself, so a shared terrain cannot be mistaken.
@@ -173,81 +181,8 @@ export function buildDuneSea(
   const home = spawns[0].pos;
 
   // --- targets ---
-  /** A closed loop that follows the ground at a fixed clearance. */
-  const hugging = (cx: number, cz: number, radius: number, lift: number): Vec3[] => {
-    const pts: Vec3[] = [];
-    // Close together, so the path between them follows even steep ground.
-    const count = Math.max(16, Math.round((radius * 2 * Math.PI) / 8));
-    for (let k = 0; k < count; k++) {
-      const a = (k / count) * Math.PI * 2;
-      const x = cx + Math.cos(a) * radius;
-      const z = cz + Math.sin(a) * radius * 0.8;
-      pts.push(vec3(x, terrain.height(x, z) + lift, z));
-    }
-    return pts;
-  };
-  /** A closed loop through the air, clear of everything beneath it. */
-  const soaring = (cx: number, cz: number, radius: number, lift: number): Vec3[] => {
-    let top = -Infinity;
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * Math.PI * 2;
-      top = Math.max(top, terrain.height(cx + Math.cos(a) * radius, cz + Math.sin(a) * radius));
-    }
-    const pts: Vec3[] = [];
-    for (let k = 0; k < 10; k++) {
-      const a = (k / 10) * Math.PI * 2;
-      pts.push(vec3(cx + Math.cos(a) * radius, top + lift + Math.sin(a * 2) * lift * 0.35, cz + Math.sin(a) * radius));
-    }
-    return pts;
-  };
-  const hover = (x: number, z: number, lift: number): Vec3 => vec3(x, terrain.height(x, z) + lift, z);
-
-  const R = 0.7;
+  // (A deathmatch is players and nothing else: the orbs that used to drift and hang about it are gone.)
   const targets: TargetDef[] = [];
-  // Drifters: slow orbs circling over the sand. The easy ones, close to the first spawn.
-  for (const [dx, dz, radius, speed] of [
-    [40, -70, 34, 7],
-    [-90, 30, 48, 9],
-    [110, 80, 60, 11],
-    [-40, 170, 70, 12],
-  ] as const) {
-    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(home.x + dx, home.z + dz, radius, 2.8) });
-  }
-  for (const [r, a, radius, speed] of [
-    [300, 40, 70, 12],
-    [360, 130, 90, 14],
-    [280, 215, 60, 10],
-    [420, 300, 100, 15],
-  ] as const) {
-    const [x, z] = polar(r, a);
-    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: hugging(x, z, radius, 2.8) });
-  }
-  // Soarers: fast arcs high overhead, like someone at the top of a long boost.
-  for (const [r, a, radius, lift, speed] of [
-    [120, 200, 90, 24, 18],
-    [260, 80, 130, 34, 22],
-    [330, 260, 150, 44, 24],
-    [460, 350, 120, 30, 20],
-  ] as const) {
-    const [x, z] = polar(r, a);
-    targets.push({ kind: 'floater', radius: R, health: 100, speed, path: soaring(x, z, radius, lift) });
-  }
-  // One big slow one over the middle, for sustained fire.
-  targets.push({ kind: 'floater', radius: 1.5, health: 400, speed: 6, path: soaring(home.x * 0.5, home.z * 0.5, 70, 18) });
-  // Sentries: still orbs hanging over crests, from close to very far.
-  for (const [r, a, lift, radius] of [
-    [70, 150, 3, 0.6],
-    [130, 330, 3, 0.6],
-    [210, 250, 4, 0.7],
-    [300, 100, 4, 0.8],
-    [400, 190, 5, 0.9],
-    [520, 20, 6, 1.0],
-    [600, 290, 6, 1.0],
-  ] as const) {
-    const [cx, cz] = polar(r, a);
-    const [x, z] = highestNear(terrain, home.x + cx, home.z + cz, 40);
-    targets.push({ kind: 'sentry', radius, health: 60, pos: hover(x, z, lift), bob: 0.35 });
-  }
   // Skiers: bots moving the way players do, and the size players are.
   for (const [r, a] of [
     [150, 60],
@@ -271,12 +206,13 @@ export function buildDuneSea(
 
   // A battle royale has none of that: only players. (The world lines them up round the rim.)
   const royale = mode !== 'deathmatch';
-  const teams = mode === 'teams';
+  const teams = teamGame(mode);
+  const size = teamSizeOf(mode);
   if (royale) {
     targets.length = 0;
     // In teams: whole teams only, the player among them, as near to the number asked for as that allows.
     // (Four times as many teams as that number of players would make: the bowl is big enough for them.)
-    const count = teams ? Math.min(16, Math.max(2, Math.round((bots + 1) / TEAM_SIZE) * 4)) * TEAM_SIZE - 1 : bots;
+    const count = teams ? Math.min(16, Math.max(2, Math.round((bots + 1) / size) * 4)) * size - 1 : bots;
     for (let i = 0; i < count; i++) targets.push({ kind: 'skier', radius: GLIDE_RADIUS, health: PLAYER_MAX_HEALTH, home: vec3(0, 0, 0) });
   }
 
@@ -303,7 +239,12 @@ export function buildDuneSea(
     boundsMin: vec3(-extent, terrain.minY - 60 - (royale ? terrain.collapseDepth : 0), -extent),
     boundsMax: vec3(extent, terrain.maxY + 800, extent),
     // (On the bigger bowl the edge has further to come, and comes a little faster: seven and a half minutes of it.)
-    royale: royale ? { ring: ROYALE_RING * scale, teamSize: teams ? TEAM_SIZE : 1, rim: RIM_RADIUS * scale, close: scale > 1 ? 450 : undefined } : undefined,
+    royale: !royale
+      ? undefined
+      : teams
+        ? { ring: ROYALE_RING * scale, teamSize: size, rim: RIM_RADIUS * scale, close: scale > 1 ? 450 : undefined }
+        : // (Every player for themselves: a smaller circle to start in, and one that comes in fast and then slows.)
+          { ring: SOLO_RING * scale, teamSize: 1, rim: SOLO_RIM * scale, close: SOLO_CLOSE, curve: SOLO_CURVE },
     sunDir,
     sunColor: [1.25, 0.62, 0.34],
     skyColor: [0.25, 0.27, 0.48],

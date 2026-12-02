@@ -728,6 +728,32 @@ body {
   border-top: 12px solid #ff7a2a;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
 }
+.pin.foe .pin-name {
+  color: #f2f5fa;
+  font-size: 12px;
+}
+.pin.foe i {
+  display: none;
+}
+.name-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+.name-input {
+  width: 190px;
+  padding: 8px 12px;
+  font: 600 14px var(--ui-font);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  outline: none;
+}
+.name-input:focus {
+  border-color: #ff7a2a;
+}
 .tag.gold {
   color: #ffd040;
 }
@@ -835,7 +861,7 @@ body {
 /* the modes: a card each */
 .modes {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 12px;
   margin-top: 22px;
 }
@@ -1113,4 +1139,335 @@ body {
 body.free-look,
 body.free-look #game {
   cursor: none;
+}
+
+.section-label {
+  margin-top: 22px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.section-label + .modes {
+  margin-top: 10px;
+}
+.online {
+  margin-top: 18px;
+  padding-top: 2px;
+  border-top: 1px solid var(--panel-edge);
+}
+.online.hidden {
+  display: none;
+}
+.online .skill-row {
+  flex-wrap: wrap;
+}
+.mode:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.mode:disabled.on {
+  opacity: 1;
+}
+.segmented button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.online-note {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+/* Joining a match, or in one: the rest of the choosing is out of reach. */
+.menu-card.locked .solo-part {
+  opacity: 0.38;
+  pointer-events: none;
+}
+/* (In a game's lobby there is no making or joining another: the lobby is all there is.) */
+.menu-card.locked .online-create,
+.menu-card.locked .games-head,
+.menu-card.locked .games {
+  display: none;
+}
+
+/* Online: making a game of your own. */
+.create-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 10px;
+}
+.game-name-input {
+  width: 240px;
+  max-width: 100%;
+}
+.game-name-input:disabled {
+  opacity: 0.6;
+}
+.ghost.accent {
+  border-color: var(--accent);
+  background: rgba(255, 122, 42, 0.16);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.ghost.accent:hover:not(:disabled) {
+  background: rgba(255, 122, 42, 0.28);
+}
+.ghost:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Online: the server browser. */
+.games-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.games {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 264px;
+  overflow-y: auto;
+}
+.games-empty {
+  padding: 14px 16px;
+  font-size: 13px;
+  color: var(--dim);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed var(--panel-edge);
+  border-radius: 8px;
+}
+.game-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px 10px 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+}
+.game-main {
+  min-width: 0;
+}
+.game-name,
+.game-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.game-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+.game-sub {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.game-count {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.game-state {
+  min-width: 64px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: center;
+}
+.game-state.lobby {
+  color: var(--accent);
+}
+.game-state.playing {
+  color: var(--dim);
+}
+@media (max-width: 560px) {
+  .game-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 10px;
+  }
+  .game-state {
+    display: none;
+  }
+}
+
+/* Online: in a game's lobby. */
+.online-status.hidden {
+  display: none;
+}
+.online-status-text {
+  min-width: 0;
+}
+.online-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+.online-name {
+  padding: 2px 9px;
+  font-size: 12.5px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+}
+.online-name.host::after {
+  content: '  ·  runs it';
+  color: #ffd9a8;
+  font-size: 11px;
+}
+.online-status-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.play.start {
+  min-width: 0;
+  padding: 10px 22px;
+  font-size: 14px !important;
+}
+@media (max-width: 560px) {
+  .online-status {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+.online-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+  padding: 12px 16px;
+  background: rgba(255, 122, 42, 0.14);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+.online-status-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.online-status-sub {
+  margin-top: 3px;
+  font-size: 13px;
+  color: #ffd9a8;
+}
+.online-status.connecting .online-status-sub,
+.online-status.waiting .online-status-sub {
+  animation: online-wait 1.4s ease-in-out infinite;
+}
+@keyframes online-wait {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* How the match went, under the word on how it ended. */
+.banner-stats {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.banner-stats:empty {
+  display: none;
+}
+.stat-tiles {
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+}
+.stat-tile b {
+  display: block;
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.stat-tile span {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.stat-table {
+  margin: 14px auto 0;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.stat-table th {
+  padding: 2px 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.stat-table td {
+  padding: 3px 10px;
+  text-align: right;
+}
+.stat-table td:first-child,
+.stat-table th:first-child {
+  text-align: left;
+}
+
+/* In a match: the menu is for carrying on, leaving, or changing a setting. */
+.menu-card.paused .solo-part,
+.menu-card.paused .online,
+.menu-card.paused .menu-titles > :not(h1) {
+  display: none;
+}
+
+/* Deathmatch, top left: the leaders. */
+.scores {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 190px;
+  text-shadow: 0 1px 3px #000;
+}
+.scores.hidden {
+  display: none;
+}
+.scores .count-label {
+  margin-bottom: 4px;
+}
+.score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: 13px;
+  background: rgba(12, 13, 19, 0.45);
+  border-radius: 4px;
+}
+.score.me {
+  background: rgba(255, 122, 42, 0.28);
+  font-weight: 700;
+}
+.score-place {
+  width: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.score-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.score-n {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }

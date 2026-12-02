@@ -39,6 +39,8 @@ export interface MapData {
     /** Where the bowl's rim is, from which the edge closes steadily, and how many seconds that takes (the usual, if left out). */
     rim?: number;
     close?: number;
+    /** How front-loaded the closing is (see Zone.curve; steady, if left out). */
+    curve?: number;
   };
 
   // --- lighting and look (consumed by the renderer; the simulation ignores these) ---

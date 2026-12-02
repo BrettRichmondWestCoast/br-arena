@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { BURST_COOLDOWN, ENERGY_MAX, TEAM_MAX_LIVES } from '../sim/constants';
-import type { WeaponId } from '../sim/types';
+import { NOBODY, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
 import type { World } from '../sim/world';
@@ -41,11 +41,23 @@ const POP_TIME = 0.16;
 /** How long a line stays in the list of who got whom. */
 const FEED_LIFE_MS = 7000;
 const tmp = new THREE.Vector3();
+const look = new THREE.Vector3();
+/** How far off someone's name can be read, metres; and how near the middle of the screen they must be (as a slope, with a few metres' grace up close). */
+const NAME_RANGE = 220;
+const NAME_CONE = 0.09;
+const NAME_NEAR = 3;
 
 /** A heart, for a life in hand; chevrons, for the booster; a bolt, for the burst. */
 const ICON_HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5l-1.3-1.2C5.6 14.7 3 12.3 3 9.2 3 6.8 4.9 5 7.2 5c1.4 0 2.7.6 3.6 1.7L12 8l1.2-1.3C14.1 5.6 15.4 5 16.8 5 19.1 5 21 6.8 21 9.2c0 3.1-2.6 5.5-7.7 10.1L12 20.5z" fill="currentColor"/></svg>';
 const ICON_PULSE = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><circle cx="19.5" cy="12" r="3.4" fill="currentColor"/></svg>';
 const ICON_BURST = '<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13.5h5.5L9.5 22 19 10h-6l.5-8z" fill="currentColor"/></svg>';
+
+/** How a match went, for the screen at the end of it: the headline numbers, and a table by weapon. */
+export interface MatchStats {
+  tiles: [label: string, value: string][];
+  columns: string[];
+  rows: string[][];
+}
 
 export class Hud {
   readonly root: HTMLDivElement;
@@ -89,6 +101,8 @@ export class Hud {
   private readonly pins: HTMLDivElement[] = [];
   // Battle royale: who is left, lives in hand, what the edge is doing; who got whom; how it ended.
   private readonly royale: HTMLDivElement;
+  private readonly scores: HTMLDivElement;
+  private scoresKey = '';
   private readonly aliveValue: HTMLSpanElement;
   private readonly aliveLabel: HTMLSpanElement;
   private readonly lifePips: HTMLElement[] = [];
@@ -98,6 +112,7 @@ export class Hud {
   private readonly banner: HTMLDivElement;
   private readonly bannerTitle: HTMLDivElement;
   private readonly bannerSub: HTMLDivElement;
+  private readonly bannerStats: HTMLDivElement;
   private lastAlive = -1;
   private lastLives = -1;
   private lastCap = -1;
@@ -111,6 +126,8 @@ export class Hud {
   private fpsWorst = 0;
   /** Script time per frame (smoothed) and the fraction of full resolution in use, for the FPS readout. */
   frameMs = 0;
+  /** Online: milliseconds for word to reach the server and come back, or -1 when not online. */
+  pingMs = -1;
   renderScale = 1;
 
   constructor(parent: HTMLElement, settings: Settings) {
@@ -161,7 +178,9 @@ export class Hud {
       this.mateFills.push(fill);
       this.mateNames.push(name);
     }
-    this.status.append(this.royale, this.mates);
+    // (In a deathmatch: who is winning, and how far there is to go.)
+    this.scores = el('div', 'scores hidden');
+    this.status.append(this.royale, this.mates, this.scores);
 
     // Down the left side: the booster's tank. Along the bottom, in the middle: your health, and above it a tile each for the burst and the repeater.
     this.energyBox = el('div', 'boost');
@@ -197,7 +216,8 @@ export class Hud {
     this.banner = el('div', 'banner hidden');
     this.bannerTitle = el('div', 'banner-title');
     this.bannerSub = el('div', 'banner-sub');
-    this.banner.append(this.bannerTitle, this.bannerSub, el('div', 'banner-hint', 'Enter — new match   ·   Esc — menu'));
+    this.bannerStats = el('div', 'banner-stats');
+    this.banner.append(this.bannerTitle, this.bannerSub, this.bannerStats, el('div', 'banner-hint', 'Enter — new match   ·   Esc — menu'));
 
     this.root.append(
       this.vignette,
@@ -297,12 +317,17 @@ export class Hud {
 
   /** A new match has begun: show what its mode calls for, and forget the last one. */
   newMatch(world: World, mates: string[] = []): void {
-    this.mateNames.forEach((n, i) => (n.textContent = mates[i] ?? ''));
+    this.mateNames.forEach((n, i) => {
+      n.textContent = mates[i] ?? '';
+      n.parentElement!.classList.toggle('hidden', i >= mates.length);
+    });
     this.pins.forEach((pin, i) => ((pin.firstChild as HTMLElement).textContent = mates[i] ?? ''));
     const royale = world.royale;
     this.royale.classList.toggle('hidden', !royale);
     this.lives.classList.toggle('hidden', !royale);
     this.aliveLabel.textContent = world.teams.length ? 'TEAMS' : 'ALIVE';
+    this.scores.classList.toggle('hidden', royale);
+    this.scoresKey = '';
     this.mates.classList.toggle('hidden', world.teams.length === 0);
     this.lastMates.fill(-1);
     this.feed.replaceChildren();
@@ -328,7 +353,27 @@ export class Hud {
   }
 
   /** How the match ended for the player, across the middle of the screen until the next one. */
-  showBanner(title: string, sub: string, won: boolean): void {
+  showBanner(title: string, sub: string, won: boolean, stats?: MatchStats): void {
+    this.bannerStats.replaceChildren();
+    if (stats) {
+      // The headline numbers, and then the same by weapon.
+      const tiles = el('div', 'stat-tiles');
+      for (const [label, value] of stats.tiles) {
+        const tile = el('div', 'stat-tile');
+        tile.append(el('b', '', value), el('span', '', label));
+        tiles.append(tile);
+      }
+      const table = el('table', 'stat-table');
+      const head = el('tr');
+      for (const h of stats.columns) head.append(el('th', '', h));
+      table.append(head);
+      for (const cells of stats.rows) {
+        const tr = el('tr');
+        for (const c of cells) tr.append(el('td', '', c));
+        table.append(tr);
+      }
+      this.bannerStats.append(tiles, table);
+    }
     // (Whatever was being said a moment ago, this is the last word.)
     this.toastTimer = 0;
     this.toastNode.classList.remove('show');
@@ -336,6 +381,23 @@ export class Hud {
     this.bannerSub.textContent = sub;
     this.banner.classList.toggle('won', won);
     this.banner.classList.remove('hidden');
+  }
+
+  /**
+   * Deathmatch: the leaders, best first (and you, if you are not among them), under how many kills
+   * win it.
+   */
+  setScores(limit: number, rows: { place: number; name: string; score: number; me: boolean }[]): void {
+    const key = `${limit}|${rows.map((r) => `${r.place}:${r.name}:${r.score}:${r.me ? 1 : 0}`).join('|')}`;
+    if (key === this.scoresKey) return;
+    this.scoresKey = key;
+    const parts: HTMLElement[] = [el('div', 'count-label', `FIRST TO ${limit}`)];
+    for (const r of rows) {
+      const row = el('div', r.me ? 'score me' : 'score');
+      row.append(el('span', 'score-place', String(r.place)), el('span', 'score-name', r.name), el('span', 'score-n', String(r.score)));
+      parts.push(row);
+    }
+    this.scores.replaceChildren(...parts);
   }
 
   /** Say what brought the player down. The screen itself shows for as long as they are down. */
@@ -368,6 +430,59 @@ export class Hud {
     this.toastNode.textContent = text;
     this.toastNode.classList.add('show');
     this.toastTimer = seconds;
+  }
+
+  /** What someone is called (PLAYER or a target id). */
+  nameOf: (id: number) => string = () => '';
+  private nameTag: HTMLElement | null = null;
+  private named = NOBODY;
+
+  /**
+   * Whoever you are looking at, near enough to make out: their name over their head. (Team mates
+   * have a pin already.) Only one at a time: the one nearest the middle of the screen.
+   */
+  private lookAt(world: World, camera: THREE.PerspectiveCamera, width: number, height: number): void {
+    let tag = this.nameTag;
+    if (!tag) {
+      tag = el('div', 'pin foe');
+      tag.append(el('span', 'pin-name'));
+      this.damageLayer.append(tag);
+      this.nameTag = tag;
+    }
+    const eye = camera.position;
+    camera.getWorldDirection(look);
+    const mates = world.teams[0]?.members;
+    let best = NOBODY;
+    let bestOff = Infinity;
+    if (world.player.alive && !world.player.down) {
+      for (const t of world.targets) {
+        if (!t.body || !t.alive || t.out || mates?.includes(t.id)) continue;
+        const dx = t.pos.x - eye.x;
+        const dy = t.pos.y - eye.y;
+        const dz = t.pos.z - eye.z;
+        const along = dx * look.x + dy * look.y + dz * look.z;
+        if (along < 1 || along > NAME_RANGE) continue;
+        // How far off the line you are looking along they are: a few metres up close, a few degrees further off.
+        const off = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along));
+        if (off > Math.max(NAME_NEAR, along * NAME_CONE) || off / along >= bestOff) continue;
+        if (world.terrain.rayBlocked(eye.x, eye.y, eye.z, t.pos.x, t.pos.y + 1, t.pos.z)) continue;
+        best = t.id;
+        bestOff = off / along;
+      }
+    }
+    if (best === NOBODY) {
+      tag.style.opacity = '0';
+      this.named = NOBODY;
+      return;
+    }
+    const t = world.targets[best];
+    if (best !== this.named) {
+      this.named = best;
+      (tag.firstChild as HTMLElement).textContent = this.nameOf(best);
+    }
+    tmp.set(t.pos.x, t.pos.y + 2.2, t.pos.z).project(camera);
+    tag.style.opacity = '1';
+    tag.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
   }
 
   update(dt: number, world: World, camera: THREE.PerspectiveCamera, width: number, height: number): void {
@@ -451,13 +566,14 @@ export class Hud {
     // Frames per second as displayed, the time the game itself spends on a
     // frame (so there is something to read when the display is the limit),
     // and the resolution when it has been lowered to keep up.
-    if (this.settings.showFps) {
+    this.fps.classList.toggle('hidden', !this.settings.showFps && this.pingMs < 0);
+    if (this.settings.showFps || this.pingMs >= 0) {
       this.fpsAccum += dt;
       this.fpsFrames++;
       this.fpsWorst = Math.max(this.fpsWorst, dt);
       if (this.fpsAccum >= 0.5) {
         const scale = this.renderScale < 0.995 ? `  ·  ${Math.round(this.renderScale * 100)}% res` : '';
-        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps  ·  ${this.frameMs.toFixed(1)} ms  ·  worst ${Math.round(this.fpsWorst * 1000)} ms${scale}`;
+        this.fps.textContent = `${Math.round(this.fpsFrames / this.fpsAccum)} fps  ·  ${this.frameMs.toFixed(1)} ms  ·  worst ${Math.round(this.fpsWorst * 1000)} ms${scale}${this.pingMs >= 0 ? `  ·  ping ${Math.round(this.pingMs)} ms` : ''}`;
         this.fpsWorst = 0;
         this.fpsAccum = 0;
         this.fpsFrames = 0;
@@ -516,6 +632,8 @@ export class Hud {
       pin.style.opacity = '1';
       pin.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
     }
+
+    this.lookAt(world, camera, width, height);
 
     // --- damage numbers ---
     for (const n of this.numbers) {

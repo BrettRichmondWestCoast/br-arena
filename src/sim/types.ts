@@ -24,7 +24,12 @@ export type PickupKind = 'health' | 'damage';
  * royale     - everyone starts on the rim, the ground falls away from the outside in, last one standing wins
  * teams      - a battle royale in teams of three, each sharing one pool of health and one stock of lives
  */
-export type GameMode = 'deathmatch' | 'royale' | 'teams';
+export type GameMode = 'deathmatch' | 'royale' | 'teams' | 'duos';
+
+/** The team games: threes ('teams') and twos ('duos'). */
+export const teamGame = (mode: GameMode): boolean => mode === 'teams' || mode === 'duos';
+/** How many to a team in each kind of game. */
+export const teamSizeOf = (mode: GameMode): number => (mode === 'teams' ? 3 : mode === 'duos' ? 2 : 1);
 
 // --- Input -----------------------------------------------------------------
 
@@ -127,6 +132,10 @@ export type GameEvent =
       owner: number;
       pos: Vec3;
       dir: Vec3;
+      /** How it is moving as it leaves. */
+      vel: Vec3;
+      /** Seconds of its flight already behind it, when it was started late for a far-off player (see World.lag). */
+      lead?: number;
     }
   | {
       type: 'impact';
@@ -191,6 +200,11 @@ export type GameEvent =
    * ids (`by` is -1 when nobody did it); the player's team is 0.
    */
   | { type: 'teamDown'; team: number; by: number; fell: boolean; eliminated: boolean }
+  /**
+   * A player other than the first (a person at the controls of a target: see
+   * World.setHuman) has had their match decided, as `royaleOver` says for the first.
+   */
+  | { type: 'humanOver'; id: number; won: boolean; place: number; of: number }
   /** The ground has started to fall away. */
   | { type: 'zone' }
   /** The most spare lives anyone may hold has dropped (it does as the match goes on). */
