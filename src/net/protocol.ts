@@ -15,7 +15,10 @@ export const NET_PATH = '/play';
 export const INTERP_DELAY = 0.1;
 export const SNAP_TICKS = 4;
 /** How many people a match waits for. */
-export const NET_PLAYERS = 2;
+/** The most people in one match. */
+export const NET_PLAYERS = 6;
+/** The most in a team game: one team's worth, all on the same side. */
+export const NET_TEAM = 3;
 
 /** The games that can be played online. */
 export type NetMode = 'deathmatch' | 'royale' | 'teams';
@@ -56,13 +59,20 @@ export interface Snapshot {
 }
 
 export type ServerMsg =
-  | { t: 'wait'; mode: NetMode; n: number }
+  /**
+   * Not in a match yet. `n` people are here and `need` are needed; `in`, once there are enough, is
+   * the seconds until it starts; `busy`, that one is being played and you are in the next.
+   */
+  | { t: 'wait'; mode: NetMode; n: number; need: number; in?: number; busy?: boolean }
   /**
    * A match is starting: everything needed to build the same one. `slot` is
-   * who you are on the server (PLAYER, or the id of a target) and `humans`
-   * who all the people are.
+   * who you are on the server (PLAYER, or the id of a target), and `who` all
+   * the people: where each is on the server, and which number player they are.
+   * `fill`: bots make up the numbers (and `bots` is how many skiers there are).
    */
-  | { t: 'start'; mode: NetMode; seed: number; bots: number; slot: number; humans: number[] }
+  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; slot: number; who: [number, number][] }
+  /** Somebody has come or gone: all the people, as in `start`. */
+  | { t: 'who'; who: [number, number][] }
   | Snapshot
   | { t: 'ping'; s: number }
   /** The other player has left. */

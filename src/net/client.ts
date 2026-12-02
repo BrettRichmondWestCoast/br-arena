@@ -50,9 +50,17 @@ const end = vec3();
 
 export class NetClient {
   world: World | null = null;
-  /** Who you are on the server, and (as this machine names them) who the other person is. */
+  /** Who you are on the server, and which number player. */
   slot = PLAYER;
-  rival = NOBODY;
+  num = 1;
+  /** The other people, as this machine names them (the id of a target here), and which number player each is. */
+  readonly others = new Map<number, number>();
+
+  /** The first of the other people, or NOBODY. */
+  get rival(): number {
+    for (const id of this.others.keys()) return id;
+    return NOBODY;
+  }
   /** Seconds for word to get to the server and back. */
   rtt = 0;
   /** Add this to where the player is drawn: what is left of a disagreement being smoothed away. */
@@ -86,11 +94,10 @@ export class NetClient {
   ) {}
 
   /** A match is starting, in `world`: built here from what the server said it was made of. */
-  attach(world: World, slot: number, humans: number[]): void {
+  attach(world: World, slot: number, who: [number, number][]): void {
     this.world = world;
     this.slot = slot;
-    const other = humans.find((id) => id !== slot);
-    this.rival = other === undefined ? NOBODY : mapId(other, slot);
+    this.setWho(who);
     world.projectileIdsFrom(LOCAL_SHOTS);
     this.seq = 0;
     this.pending = [];
@@ -122,6 +129,15 @@ export class NetClient {
   /** The server's clock, as near as can be told. */
   /** The server time everybody else was last drawn at: what is on the screen while the next commands are made. */
   private shown: number | null = null;
+
+  /** Who all the people are now: where each is on the server, and which number player. */
+  setWho(who: [number, number][]): void {
+    this.others.clear();
+    for (const [id, num] of who) {
+      if (id === this.slot) this.num = num;
+      else this.others.set(mapId(id, this.slot), num);
+    }
+  }
 
   private serverNow(): number {
     return this.now() + (this.clock ?? 0);
@@ -581,8 +597,8 @@ export class NetClient {
 }
 
 /** For the HUD: what to call the two of you. */
-export function playerLabel(slot: number, mine: boolean): string {
-  return (slot === PLAYER) === mine ? 'Player 1' : 'Player 2';
+export function playerLabel(num: number): string {
+  return `Player ${num}`;
 }
 
 export type { Vec3 };

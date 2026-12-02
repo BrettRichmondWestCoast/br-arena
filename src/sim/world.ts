@@ -524,12 +524,69 @@ export class World {
   }
 
   /** Put a person at the controls of a target (a skier), in place of the bot. Their inputs go in its `cmd`. */
-  setHuman(id: number): void {
+  setHuman(id: number, on = true): void {
     const t = this.targets[id];
     if (!t || !t.body) throw new Error(`target ${id} cannot be played`);
-    t.human = true;
+    t.human = on;
+    t.cmd = null;
     t.prey = NOBODY;
     t.hunting = false;
+  }
+
+  /**
+   * Online, deathmatch: nobody is in this seat (PLAYER, or a target's id). Whoever was is gone from
+   * the world, and does not come back until someone takes the seat (see occupy).
+   */
+  vacate(id: number): void {
+    if (id === PLAYER) {
+      const p = this.player;
+      p.down = true;
+      p.health = 0;
+      p.respawnAt = Infinity;
+      vset(p.velocity, 0, 0, 0);
+      return;
+    }
+    const t = this.targets[id];
+    this.setHuman(id, false);
+    t.alive = false;
+    t.health = 0;
+    t.respawnAt = Infinity;
+  }
+
+  /** Online, deathmatch: a person takes a seat: an empty one, which comes to life, or (a target's) a bot's. */
+  occupy(id: number): void {
+    if (id === PLAYER) {
+      this.player.respawnAt = this.time;
+      return;
+    }
+    const t = this.targets[id];
+    this.setHuman(id);
+    if (!t.alive) t.respawnAt = Math.min(t.respawnAt, this.time);
+  }
+
+  /**
+   * Online, battle royale: the person in this seat has left, and nobody is taking it over. They are
+   * out of the match, quietly: no kill for anyone, and no lives lost by their team.
+   */
+  drop(id: number): void {
+    if (id === PLAYER) {
+      const p = this.player;
+      if (!p.alive) return;
+      p.alive = false;
+      p.down = false;
+      p.health = 0;
+    } else {
+      const t = this.targets[id];
+      t.human = false;
+      t.cmd = null;
+      if (t.out) return;
+      t.alive = false;
+      t.out = true;
+      t.health = 0;
+      t.respawnAt = Infinity;
+    }
+    this.memberOut(id, NOBODY);
+    this.checkOver();
   }
 
   /** Number the shots fired from here on from `n` (so that two numberings need never meet). */

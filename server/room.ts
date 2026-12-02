@@ -27,7 +27,8 @@ import { applyTuning, netMap } from '../src/net/setup';
 import { GLIDE_HOVER } from '../src/sim/constants';
 import type { GlideBody } from '../src/sim/glide';
 import type { Heightfield } from '../src/sim/terrain';
-import { type GameEvent, PLAYER, type UserCmd, emptyCmd } from '../src/sim/types';
+import { type GameEvent, NOBODY, PLAYER, type UserCmd, emptyCmd } from '../src/sim/types';
+import { vset } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 import { DEFAULT_TUNING } from '../src/ui/settings';
 
@@ -35,8 +36,10 @@ import { DEFAULT_TUNING } from '../src/ui/settings';
 const MAX_QUEUE = 8;
 /** Ticks without a command before a player's keys are let go for them: a quarter of a second. */
 const STARVED = 30;
-/** How far apart two people with no bots between them start, metres. */
-const DUEL_GAP = 300;
+/** How far from the middle people with no bots among them start, metres. */
+const ALONE_RADIUS = 150;
+/** Once there are enough people for a match, how long anyone else has to arrive before it starts, seconds. */
+const GATHER = 8;
 /** A finished match is followed by another this long after, if nobody asks sooner. */
 const REMATCH_AFTER = 15;
 
@@ -47,7 +50,9 @@ export interface Peer {
 
 export class Human {
   /** Who they are in the world: PLAYER, or the id of a target. */
-  id = PLAYER;
+  id = NOBODY;
+  /** Which number player they are: 1 for the first to arrive, and so on. */
+  num = 1;
   /** What they were last known to be holding down. */
   readonly cmd: UserCmd = { ...emptyCmd(), ski: true };
   readonly queue: { seq: number; cmd: UserCmd; view: number | null }[] = [];
@@ -75,15 +80,22 @@ export class Room {
   constructor(
     readonly mode: NetMode,
     private readonly terrain: Heightfield,
-    /** How many people a match waits for (the tests play alone). */
-    private readonly need = NET_PLAYERS,
+    /** How many people a match waits for. (A deathmatch is there for whoever turns up.) */
+    private readonly need = mode === 'deathmatch' ? 1 : 2,
     private readonly seed: () => number = () => Math.floor(Math.random() * 0x7fffffff),
     /** The time, in seconds: for telling how long word takes to reach each player and come back. */
     private readonly clock: () => number = () => performance.now() / 1000,
   ) {}
 
-  /** How many bots a match is filled out with. One is the least: the second player takes its place. */
-  bots = DEFAULT_TUNING.royaleBots;
+  /** Bots make up the numbers. Without them there is nobody in a match but the people. */
+  fill = true;
+  /** The most people in one match. */
+  max = NET_PLAYERS;
+  /** How long, once there are enough people for a match, anyone else has to arrive before it starts, seconds. */
+  gather = GATHER;
+  /** When the match being gathered for starts (on the clock), or -1. */
+  private gatherAt = -1;
+  private said = -1;
 
   private pings = 0;
   private beats = 0;
@@ -97,36 +109,63 @@ export class Room {
     if (this.beats++ % 120 !== 0) return;
     const now = this.clock();
     for (const h of this.humans) {
+      if (h.id === NOBODY) continue;
       h.pingId = ++this.pings;
       h.pingAt = now;
       h.peer.send({ t: 'ping', s: h.pingId });
     }
   }
 
+  /** No room for anyone else. */
   get full(): boolean {
-    return this.humans.length >= this.need;
+    return this.humans.length >= this.max;
   }
 
-/** Judge a player's shots against the world as it was on their screen (see World.view). Off only for testing. */
+  /** Judge a player's shots against the world as it was on their screen (see World.view). Off only for testing. */
   rewind = true;
+
+  /** The people who are in the match being played (the rest are waiting for the next). */
+  private get seated(): Human[] {
+    return this.humans.filter((h) => h.id !== NOBODY);
+  }
+
+  private get dropIn(): boolean {
+    return this.mode === 'deathmatch';
+  }
 
   join(peer: Peer): Human {
     const h = new Human(peer);
+    // (The lowest number nobody has: the first in is Player 1, and a place given up is taken again.)
+    while (this.humans.some((x) => x.num === h.num)) h.num++;
     this.humans.push(h);
-    if (this.full) this.start();
-    else for (const x of this.humans) x.peer.send({ t: 'wait', mode: this.mode, n: this.humans.length });
+    if (this.world && this.dropIn && this.sit(h)) return h;
+    if (!this.world) this.gatherOrStart();
+    this.announce();
     return h;
   }
 
-  /** Somebody has gone. The match, if there is one, is over for everyone: the other is told, and waits. */
+  /**
+   * Somebody has gone. Their place is a bot's again if there are bots, and otherwise nobody's; the
+   * match goes on for as long as anyone is in it.
+   */
   leave(h: Human): void {
     const i = this.humans.indexOf(h);
     if (i < 0) return;
     this.humans.splice(i, 1);
-    this.world = null;
-    for (const x of this.humans) {
-      x.peer.send({ t: 'gone' });
-      x.peer.send({ t: 'wait', mode: this.mode, n: this.humans.length });
+    const w = this.world;
+    if (w && h.id !== NOBODY) {
+      w.lag.delete(h.id);
+      w.view.delete(h.id);
+      if (this.fill && h.id !== PLAYER) w.setHuman(h.id, false);
+      else if (this.dropIn) w.vacate(h.id);
+      else w.drop(h.id);
+      if (this.seated.length === 0) this.world = null;
+      else this.tellWho();
+    }
+    if (!this.world) {
+      if (this.humans.length < this.need) this.gatherAt = -1;
+      else this.gatherOrStart();
+      this.announce();
     }
   }
 
@@ -148,70 +187,152 @@ export class Room {
       // (Followed loosely: one slow answer is not a slow line.)
       h.rtt = h.rtt === 0 ? took : h.rtt + (took - h.rtt) * 0.3;
     } else if (msg.t === 'again') {
-      if (this.world && this.decided() && this.full) this.start();
+      if (this.world && this.decided() && this.humans.length >= this.need) this.start();
     }
+  }
+
+  /** Enough people for a match? Then start one: at once, or when anyone else has had a moment to arrive. */
+  private gatherOrStart(): void {
+    if (this.humans.length < this.need) return;
+    if (this.dropIn || this.gather <= 0) this.start();
+    else if (this.gatherAt < 0) this.gatherAt = this.clock() + this.gather;
+  }
+
+  /** Tell everyone who is not in a match how the wait is going. */
+  private announce(): void {
+    const n = this.humans.length;
+    for (const h of this.humans) {
+      if (h.id !== NOBODY) continue;
+      const msg: ServerMsg = { t: 'wait', mode: this.mode, n, need: this.need };
+      if (this.world) msg.busy = true;
+      else if (this.gatherAt >= 0) msg.in = Math.max(0, Math.ceil(this.gatherAt - this.clock()));
+      h.peer.send(msg);
+    }
+  }
+
+  private who(): [number, number][] {
+    return this.seated.map((h) => [h.id, h.num]);
+  }
+
+  private tellWho(): void {
+    const who = this.who();
+    for (const h of this.seated) h.peer.send({ t: 'who', who });
+  }
+
+  /** Put somebody in a seat, with nothing left over from wherever they were before. */
+  private seat(h: Human, id: number): void {
+    h.id = id;
+    h.queue.length = 0;
+    h.ack = 0;
+    h.events = [];
+    h.view = null;
+    h.starved = 0;
+    Object.assign(h.cmd, emptyCmd(), { ski: true });
+  }
+
+  /** What a match in progress was made of, for telling anyone who arrives during it. */
+  private made = { seed: 0, bots: 0 };
+
+  /** Deathmatch: someone arriving while it is going on takes an empty seat, or a bot's. False if there is none. */
+  private sit(h: Human): boolean {
+    const w = this.world!;
+    const taken = new Set(this.seated.map((x) => x.id));
+    let id = NOBODY;
+    if (!taken.has(PLAYER)) id = PLAYER;
+    else {
+      const free = w.targets.find((t) => t.body && !taken.has(t.id));
+      if (free) id = free.id;
+    }
+    if (id === NOBODY) return false;
+    w.occupy(id);
+    this.seat(h, id);
+    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, slot: id, who: this.who() });
+    for (const x of this.seated) if (x !== h) x.peer.send({ t: 'who', who: this.who() });
+    return true;
   }
 
   /** Build a match and tell everyone what it is made of. */
   private start(): void {
-    const bots = this.bots;
+    this.gatherAt = -1;
+    const people = this.humans.slice(0, this.max);
+    const n = people.length;
+    // With bots, people take the place of some of them. Without, there is a seat for each person
+    // (and in a deathmatch, where people come and go, for as many as there could be).
+    const bots = this.fill ? DEFAULT_TUNING.royaleBots : this.dropIn ? this.max - 1 : n - 1;
     const seed = this.seed();
-    const world = new World(netMap(this.mode, this.terrain, bots), seed);
+    const world = new World(netMap(this.mode, this.terrain, bots, this.fill), seed);
     applyTuning(world, DEFAULT_TUNING);
     world.botsShoot = true;
-    // The first to arrive is the world's own player. Anyone else takes over a
-    // bot: a team mate in the team game, and otherwise the one who starts
-    // furthest round the rim.
     const skiers = world.targets.filter((t) => t.body);
-    const seats = this.mode === 'teams' ? skiers : [skiers[Math.floor(skiers.length / 2)], ...skiers];
-    this.humans.forEach((h, i) => {
-      h.id = i === 0 ? PLAYER : seats[i - 1].id;
-      if (i > 0) world.setHuman(h.id);
-      h.queue.length = 0;
-      h.ack = 0;
-      h.events = [];
-      Object.assign(h.cmd, emptyCmd(), { ski: true });
+    // The first to arrive is the world's own player. In the team game the rest are that player's
+    // team; in the solo game they are spread evenly round the rim, bots between them.
+    const spread = this.mode === 'royale';
+    people.forEach((h, i) => {
+      const id = i === 0 ? PLAYER : skiers[spread ? Math.floor((i * (skiers.length + 1)) / n) - 1 : i - 1].id;
+      if (id !== PLAYER) world.setHuman(id);
+      this.seat(h, id);
     });
-    if (skiers.length === 1) {
-      // Just the two of them: started within sight of each other, either side of the middle, and not
-      // at opposite ends of a pit made for dozens.
-      const y = (x: number): number => world.terrain.height(x, 0);
-      const p = world.player;
-      p.origin.x = -DUEL_GAP / 2;
-      p.origin.z = 0;
-      p.origin.y = y(p.origin.x);
-      p.velocity.x = p.velocity.y = p.velocity.z = 0;
-      const t = skiers[0];
-      const b = t.body!;
-      b.origin.x = DUEL_GAP / 2;
-      b.origin.z = 0;
-      b.origin.y = y(b.origin.x);
-      b.velocity.x = b.velocity.y = b.velocity.z = 0;
-      t.pos.x = b.origin.x;
-      t.pos.y = b.origin.y + GLIDE_HOVER;
-      t.pos.z = 0;
+    for (const h of this.humans) if (!people.includes(h)) h.id = NOBODY;
+    if (!this.fill) {
+      const taken = new Set(people.map((h) => h.id));
+      if (this.dropIn) {
+        for (const t of skiers) if (!taken.has(t.id)) world.vacate(t.id);
+      } else {
+        // Just the people: started within sight of each other round the middle, and not at the
+        // far ends of a pit made for dozens.
+        people.forEach((h, i) => {
+          const a = (i / n) * Math.PI * 2;
+          const x = -Math.cos(a) * ALONE_RADIUS;
+          const z = -Math.sin(a) * ALONE_RADIUS;
+          const y = world.terrain.height(x, z);
+          if (h.id === PLAYER) {
+            const p = world.player;
+            vset(p.origin, x, y, z);
+            vset(p.velocity, 0, 0, 0);
+          } else {
+            const t = world.targets[h.id];
+            const b = t.body!;
+            vset(b.origin, x, y, z);
+            vset(b.velocity, 0, 0, 0);
+            vset(t.pos, x, y + GLIDE_HOVER, z);
+          }
+        });
+      }
     }
     this.world = world;
+    this.made = { seed, bots };
     this.overAt = -1;
-    const humans = this.humans.map((h) => h.id);
-    for (const h of this.humans) h.peer.send({ t: 'start', mode: this.mode, seed, bots, slot: h.id, humans });
+    const who = this.who();
+    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, slot: h.id, who });
+    this.announce();
   }
 
   /** Is it over for everyone who is playing: one left standing, or all of them knocked out? */
   private decided(): boolean {
     const w = this.world;
-    if (!w) return false;
+    if (!w || this.dropIn) return false;
     if (w.over) return true;
-    return this.humans.every((h) => (h.id === PLAYER ? !w.player.alive : w.targets[h.id].out));
+    return this.seated.every((h) => (h.id === PLAYER ? !w.player.alive : w.targets[h.id].out));
   }
 
   /** One tick of the match, if there is one. Call this 120 times a second. */
   tick(): void {
     const w = this.world;
-    if (!w) return;
+    if (!w) {
+      // Gathering: say how long is left each second, and start when it is up.
+      if (this.gatherAt < 0) return;
+      const left = Math.ceil(this.gatherAt - this.clock());
+      if (left <= 0) this.start();
+      else if (left !== this.said) {
+        this.said = left;
+        this.announce();
+      }
+      return;
+    }
+    const seated = this.seated;
     let mine: UserCmd = this.scratch;
     Object.assign(this.scratch, emptyCmd(), { ski: true });
-    for (const h of this.humans) {
+    for (const h of seated) {
       // Fallen behind (a stall at their end, then everything at once): let the oldest go.
       while (h.queue.length > MAX_QUEUE) h.queue.shift();
       const next = h.queue.shift();
@@ -235,13 +356,13 @@ export class Room {
     w.step(mine);
 
     if (w.events.length) {
-      for (const e of w.events) for (const h of this.humans) h.events.push([w.tick, e]);
+      for (const e of w.events) for (const h of seated) h.events.push([w.tick, e]);
       w.events.length = 0;
     }
     if (w.tick % SNAP_TICKS === 0) this.report(w);
 
     if (this.overAt < 0 && this.decided()) this.overAt = w.time;
-    if (this.overAt >= 0 && w.time - this.overAt > REMATCH_AFTER && this.full) this.start();
+    if (this.overAt >= 0 && w.time - this.overAt > REMATCH_AFTER && this.humans.length >= this.need) this.start();
   }
 
   /** Tell everyone how things stand. */
@@ -283,7 +404,7 @@ export class Room {
       if (pk.active) pickups.push([pk.id, pk.kind === 'damage' ? 1 : 0, r2(pk.pos.x), r2(pk.pos.y), r2(pk.pos.z), pk.falling ? 1 : 0]);
     }
     const lives = w.teams.map((team) => (team.out ? -1 : team.lives));
-    for (const h of this.humans) {
+    for (const h of this.seated) {
       const snap: Snapshot = {
         t: 'snap',
         k: w.tick,

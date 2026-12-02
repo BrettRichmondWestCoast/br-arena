@@ -44,13 +44,14 @@ export function applyTuning(world: World, t: Tuning): void {
 }
 
 /**
- * The map an online match is played on: this kind of game, on this ground, with this many bots. One
- * bot is the least there can be (the second player takes its place), and means nobody but the people.
+ * The map an online match is played on: this kind of game, on this ground, with this many skiers
+ * besides the first player. `fill`: they are bots until a person takes one over; otherwise they
+ * are seats for people and nothing else is about.
  */
-export function netMap(mode: GameMode, terrain: Heightfield, bots: number): MapData {
+export function netMap(mode: GameMode, terrain: Heightfield, bots: number, fill: boolean): MapData {
   if (mode !== 'deathmatch') return buildDuneSea(mode, terrain, bots);
   const map = buildDuneSea('deathmatch', terrain);
-  if (bots > 1) return map;
-  // Just the two of them: no bots, and nothing drifting about to shoot at either.
-  return { ...map, targets: map.targets.filter((t) => t.kind === 'skier').slice(0, 1) };
+  if (fill) return map;
+  // Just the people: no bots, and nothing drifting about to shoot at either.
+  return { ...map, targets: map.targets.filter((t) => t.kind === 'skier').slice(0, bots) };
 }

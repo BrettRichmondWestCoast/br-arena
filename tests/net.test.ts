@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Room } from '../server/room';
+import { type Human, Room } from '../server/room';
 import { NetClient } from '../src/net/client';
 import type { ClientMsg, NetMode, ServerMsg } from '../src/net/protocol';
 import { applyTuning, netMap } from '../src/net/setup';
@@ -16,7 +16,7 @@ function terrainFor(mode: NetMode): Heightfield {
 }
 
 /** One player's machine, as far as the game goes: a world, the client, what they are holding down, and what they have been shown. */
-class Seat {
+export class Seat {
   world: World | null = null;
   slot = PLAYER;
   readonly cmd: UserCmd = { ...emptyCmd(), ski: true };
@@ -32,12 +32,13 @@ class Seat {
   }
   receive(msg: ServerMsg): void {
     if (msg.t === 'wait') this.waiting = msg.n;
+    else if (msg.t === 'who') this.net.setWho(msg.who);
     else if (msg.t === 'start') {
-      this.world = new World(netMap(msg.mode, terrainFor(msg.mode), msg.bots), msg.seed);
+      this.world = new World(netMap(msg.mode, terrainFor(msg.mode), msg.bots, msg.fill), msg.seed);
       applyTuning(this.world, DEFAULT_TUNING);
       this.world.events.length = 0;
       this.slot = msg.slot;
-      this.net.attach(this.world, msg.slot, msg.humans);
+      this.net.attach(this.world, msg.slot, msg.who);
     } else this.net.receive(msg);
   }
   drain(): void {
@@ -59,16 +60,38 @@ export class Table {
   private readonly post: { at: number; run: () => void }[] = [];
   private ticks = 0;
 
-  constructor(mode: NetMode, lag: number, seed = 4242, bots = 0) {
-    this.room = new Room(mode, terrainFor(mode), 2, () => seed, () => this.time);
-    if (bots) this.room.bots = bots;
-    for (let i = 0; i < 2; i++) {
-      // (Each machine's clock is its own: nothing may depend on their agreeing.)
-      const skew = i * 1234.5;
-      const seat: Seat = new Seat(mode, (m) => this.later(lag, () => this.room.receive(human, JSON.parse(JSON.stringify(m)) as ClientMsg)), () => this.time + skew);
-      const human = this.room.join({ send: (m) => this.later(lag, () => seat.receive(JSON.parse(JSON.stringify(m)) as ServerMsg)) });
-      this.seats.push(seat);
-    }
+  private readonly humans = new Map<Seat, Human>();
+
+  constructor(
+    readonly mode: NetMode,
+    private readonly lag: number,
+    seed = 4242,
+    bots = 0,
+    count = 2,
+    gather = 0,
+  ) {
+    this.room = new Room(mode, terrainFor(mode), undefined, () => seed, () => this.time);
+    this.room.gather = gather;
+    if (bots) this.room.fill = false;
+    for (let i = 0; i < count; i++) this.sit();
+  }
+
+  /** Somebody else arrives. */
+  sit(): Seat {
+    const lag = this.lag;
+    // (Each machine's clock is its own: nothing may depend on their agreeing.)
+    const skew = this.seats.length * 1234.5;
+    const seat: Seat = new Seat(this.mode, (m) => this.later(lag, () => this.room.receive(human, JSON.parse(JSON.stringify(m)) as ClientMsg)), () => this.time + skew);
+    const human = this.room.join({ send: (m) => this.later(lag, () => seat.receive(JSON.parse(JSON.stringify(m)) as ServerMsg)) });
+    this.seats.push(seat);
+    this.humans.set(seat, human);
+    return seat;
+  }
+
+  /** Somebody goes. */
+  leave(seat: Seat): void {
+    this.room.leave(this.humans.get(seat)!);
+    this.seats.splice(this.seats.indexOf(seat), 1);
   }
 
   private later(lag: number, run: () => void): void {
@@ -332,9 +355,11 @@ describe('an online match', () => {
     // With no bots, there is nothing in it but the two of them.
     const alone = new Table('deathmatch', 0.03, 4242, 1);
     alone.run(0.3);
-    expect(alone.room.world!.targets.length).toBe(1);
-    expect(alone.seats[0].world!.targets.length).toBe(1);
-    expect(alone.room.world!.targets[alone.seats[1].slot].human).toBe(true);
+    const aw = alone.room.world!;
+    expect(aw.targets.every((t) => t.body)).toBe(true);
+    expect(aw.targets.filter((t) => t.alive).length).toBe(1);
+    expect(alone.seats[0].world!.targets.filter((t) => t.alive).length).toBe(1);
+    expect(aw.targets[alone.seats[1].slot].human).toBe(true);
   });
 
   it('lets them shoot each other, each seeing their own side of it', () => {

@@ -1,6 +1,6 @@
 // Start / pause menu with the settings panel.
 
-import type { NetMode } from '../net/protocol';
+import { NET_PLAYERS, NET_TEAM, type NetMode } from '../net/protocol';
 import type { GameMode } from '../sim/types';
 import { el } from './hud';
 import {
@@ -530,7 +530,7 @@ export class Menu {
   }
 
   /** Say where things stand with playing online: not offered, on offer, looking for someone, or under way. */
-  setOnline(state: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing'): void {
+  setOnline(state: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing', waiting = 'Waiting for players…'): void {
     this.online = state;
     const box = this.onlineRow;
     box.classList.toggle('hidden', state === 'hidden');
@@ -543,11 +543,12 @@ export class Menu {
       const b = el('button', 'mode');
       b.type = 'button';
       const lone = mode === 'teams' && !this.onlineBots;
-      b.title = lone ? 'With two players and no bots, a team would have nobody to play: turn the bots on, or play one of the others.' : about;
+      const most = mode === 'teams' ? NET_TEAM : NET_PLAYERS;
+      b.title = lone ? 'Online, everyone in the team game is on one team: without bots there would be nobody to play.' : about;
       b.disabled = !idle || lone;
       b.classList.toggle('on', this.onlineMode === mode);
       b.append(el('span', 'mode-name', name));
-      if (!this.onlineBots && mode !== 'teams') b.append(el('span', 'mode-about', 'One against one'));
+      b.append(el('span', 'mode-about', lone ? 'Needs the bots' : mode === 'teams' ? `Up to ${most}, on one team` : mode === 'deathmatch' ? `Up to ${most}  ·  join any time` : `2 to ${most} players`));
       b.addEventListener('click', () => {
         this.onlineMode = mode;
         this.cb.onOnline(mode, this.onlineBots);
@@ -577,15 +578,15 @@ export class Menu {
       row.append(b);
     };
     if (idle) {
-      row.append(el('span', 'online-note', 'Starts when a second player presses the same button, with the same bots setting.'));
+      row.append(el('span', 'online-note', 'Everyone presses the same card, with the same bots setting. Deathmatch you can join at any time.'));
     } else if (state === 'connecting' || state === 'waiting') {
-      row.append(el('span', 'online-note', state === 'connecting' ? 'Connecting…' : 'Waiting for a second player to join…'));
+      row.append(el('span', 'online-note', state === 'connecting' ? 'Connecting…' : waiting));
       button('Cancel', () => this.cb.onLeaveOnline());
     } else if (state === 'playing') {
       row.append(el('span', 'online-note', 'In an online match.'));
       button('Leave', () => this.cb.onLeaveOnline());
     }
-    box.replaceChildren(el('div', 'section-label', 'Online · 2 players'), cards, row);
+    box.replaceChildren(el('div', 'section-label', 'Online'), cards, row);
     this.updatePlayLabel();
   }
 

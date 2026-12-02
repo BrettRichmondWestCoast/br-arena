@@ -410,12 +410,12 @@ export class Game {
    * new views of everything in it. The ground itself, and what draws it,
    * is the same for every match.
    */
-  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; slot: number; humans: number[] }): void {
+  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; slot: number; who: [number, number][] }): void {
     this.attract = false;
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
     const big = mode === 'teams';
-    const map = net ? netMap(mode, (big ? this.teamsMap : this.baseMap).terrain, net.bots) : royale ? buildDuneSea(mode, this.baseMap.terrain, this.settings.tuning.royaleBots) : this.baseMap;
+    const map = net ? netMap(mode, (big ? this.teamsMap : this.baseMap).terrain, net.bots, net.fill) : royale ? buildDuneSea(mode, this.baseMap.terrain, this.settings.tuning.royaleBots) : this.baseMap;
     // Draw the ground this match is on.
     useTerrainSet(this.groundUniforms, big ? this.teamsSet : this.baseSet);
     this.baseBeacons.visible = !big;
@@ -424,8 +424,8 @@ export class Game {
     this.world = new World(map, net ? net.seed : royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
     people.clear();
     if (net && this.net) {
-      this.net.attach(this.world, net.slot, net.humans);
-      people.set(this.net.rival, playerLabel(net.slot, false));
+      this.net.attach(this.world, net.slot, net.who);
+      this.namePeople();
     }
     this.targets.dispose();
     this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, this.effects.solid, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
@@ -442,7 +442,7 @@ export class Game {
     this.drainEvents();
     this.input.setView(this.spawnYaw, 0);
     if (net) {
-      this.hud.toast(mode === 'deathmatch' ? `Online  ·  deathmatch  ·  ${net.bots > 1 ? 'the other player is out there with the bots' : 'one against one'}` : mode === 'teams' ? 'Online  ·  team royale  ·  the two of you are on one team' : net.bots > 1 ? 'Online  ·  solo royale  ·  the other player is out there with the bots' : 'Online  ·  one against one  ·  no bots', 7);
+      this.hud.toast(mode === 'deathmatch' ? `Online  ·  deathmatch  ·  ${net.fill ? 'people and bots' : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}` : mode === 'teams' ? `Online  ·  team royale  ·  all of you on one team  ·  you are ${playerLabel(this.net?.num ?? 1)}` : `Online  ·  solo royale  ·  ${net.fill ? 'people and bots' : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}`, 7);
     } else if (royale) {
       this.hud.toast(
         mode === 'teams'
@@ -505,8 +505,22 @@ export class Game {
         return;
       }
       if (msg.t === 'wait') {
-        this.online = 'waiting';
-        this.menu.setOnline('waiting');
+        // (Still looking at a match that has ended for you? It stays up until the next one.)
+        if (this.online !== 'playing' || !msg.busy) this.online = 'waiting';
+        const people = `${msg.n} ${msg.n === 1 ? 'player' : 'players'} here`;
+        this.menu.setOnline(
+          'waiting',
+          msg.busy
+            ? 'A match is being played  ·  you are in the next one'
+            : msg.in !== undefined
+              ? `${people}  ·  starting in ${msg.in}…`
+              : `${people}  ·  waiting for ${msg.need - msg.n} more`,
+        );
+      } else if (msg.t === 'who') {
+        const before = net.others.size;
+        net.setWho(msg.who);
+        this.namePeople();
+        if (net.others.size !== before) this.hud.toast(net.others.size > before ? 'A player has joined' : 'A player has left', 3);
       } else if (msg.t === 'start') {
         this.online = 'playing';
         this.menu.setOnline('playing');
@@ -529,6 +543,13 @@ export class Game {
     socket.onclose = (ev) => {
       if (this.socket === socket) this.leaveOnline(ev.reason || 'The connection to the server was lost.');
     };
+  }
+
+  /** Online: call the people by their numbers, and everyone else by a bot's name. */
+  private namePeople(): void {
+    people.clear();
+    if (!this.net) return;
+    for (const [id, num] of this.net.others) people.set(id, playerLabel(num));
   }
 
   /** Stop playing online (or stop waiting to), and say why if there is a reason. */

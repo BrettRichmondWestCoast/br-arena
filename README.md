@@ -230,20 +230,28 @@ bots. The edge has further to come here and takes seven and a half minutes over 
 Each other team shares a colour and a shape. No two teams have the same colour (with this many, shapes come
 round again), so the kill feed calls teams by both ("the teal hexagons").
 
-## Online: a two-player test
+## Online
 
-A first version of playing over the network: two people in one match, with bots filling the rest.
+Playing over the network: up to six people in one match, with or without bots.
 
 ```
 npm run online        # builds the game and the server, then serves both on port 8080
 ```
 
-Both players open `http://<that machine>:8080`. The menu has an **Online · 2 players** section with the
-same three games as single player, and a **Bots** switch: on, the bots fill out the match; off, it is
-just the two of you, one against one (Team Royale needs the bots: two people on one team would have
-nobody to play). Each player presses the same card with the same bots setting, and the match starts when
-the second one does. `PORT` changes the port. (While developing, `npm run dev` beside
-`npm run build:server && npm run serve` works too: the dev server passes online play through.)
+Everybody opens `http://<that machine>:8080`. The menu has an **Online** section with the same three
+games as single player, and a **Bots** switch. Everyone presses the same card with the same bots
+setting; there is no lobby.
+
+- **Deathmatch** is there for whoever turns up: the first person in starts it, anyone can join while
+  it is going on, and anyone can leave. Up to six.
+- **Solo Royale** needs two. Once two are waiting it starts eight seconds later with everyone who has
+  arrived by then (up to six); anyone later is in the next match, which follows the end of this one.
+- **Team Royale** puts everyone on one team against the bots, so it is for up to three, and needs the bots.
+- **Bots on**: people take the place of bots, and a bot takes over again from anyone who leaves.
+  **Bots off**: nobody but the people, started within sight of each other.
+
+`PORT` changes the port. (While developing, `npm run dev` beside `npm run build:server && npm run serve`
+works too: the dev server passes online play through.)
 
 How it works, in short:
 
@@ -259,8 +267,8 @@ How it works, in short:
 - **Hits are judged against what you saw**: your browser says which moment of the match was on your
   screen, and the server tests your shots against where everybody was then, not where they have got to since.
 
-The top-right readout shows your ping while online. This is a test, not the finished thing: two players
-only, tuning fixed at the defaults, no accounts, and one room for each kind of match.
+The top-right readout shows your ping while online. Still to come: teams of people against each other,
+accounts and names, and more than one match of a kind at a time. Tuning is fixed at the defaults online.
 
 ## The HUD
 
