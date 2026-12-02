@@ -1,82 +1,169 @@
-// Tunable simulation constants.
-//
-// Movement numbers are the classic arena-shooter values, authored in "Quake
-// units" (roughly 1 unit = 1 inch, 32 units = 1 metre) and converted to
-// metres here, so they can be compared directly against familiar references
-// while the world itself is built in metres.
-
-/** Metres per Quake unit. */
-export const U = 1 / 32;
+// Tunable simulation constants. Distances are in metres, times in seconds.
 
 /** Fixed simulation rate. Rendering interpolates between ticks. */
 export const TICK_RATE = 120;
 export const TICK_DT = 1 / TICK_RATE;
 
-// --- Player hull -----------------------------------------------------------
-export const PLAYER_HALF_WIDTH = 15 * U;
-export const PLAYER_HEIGHT = 56 * U;
-export const PLAYER_DUCK_HEIGHT = 40 * U;
-export const EYE_HEIGHT = 50 * U;
-export const EYE_HEIGHT_DUCKED = 36 * U;
-
-// --- Movement --------------------------------------------------------------
-export const GRAVITY = 800 * U;
-export const MOVE_SPEED = 320 * U;
-export const JUMP_VELOCITY = 270 * U;
-export const STOP_SPEED = 100 * U;
-export const DUCK_SPEED_SCALE = 0.5;
-export const STEP_SIZE = 18 * U;
-/** Surfaces flatter than this (normal.y) can be walked on. */
+// --- Movement: skiing and boosting over terrain ------------------------------
+/** Ground flatter than this (normal.y) can be stood on and hover-walked over. */
 export const MIN_WALK_NORMAL = 0.7;
-export const OVERCLIP = 1.001;
+/** How far above the ground the centre of a player's orb, and so their eye, floats. */
+export const GLIDE_HOVER = 2.0;
+/**
+ * Radius of a player's orb: what shots have to hit, for you and for the bots
+ * alike. Big, because everyone here is moving fast and a long way off.
+ */
+export const GLIDE_RADIUS = 1.6;
+export const ENERGY_MAX = 100;
 
-export interface MoveTuning {
+export interface GlideTuning {
+  gravity: number;
+  /** Top speed under your own power when not skiing. */
+  runSpeed: number;
+  /** How quickly hover-walking gets up to speed (m/s^2). */
   groundAccel: number;
+  /** Friction when touching the ground without skiing. It is also the brake. */
   groundFriction: number;
+  /** While skiing you can push yourself along up to this speed... */
+  skiPushSpeed: number;
+  /** ...briskly on the flat or downhill (m/s^2)... */
+  skiStartAccel: number;
+  /** ...but only this hard against a slope: too weak to climb. Speed comes from the hills. */
+  skiAccel: number;
+  /** Carving: sideways acceleration (m/s^2) that turns you without costing speed. */
+  skiTurn: number;
+  /** Deceleration (m/s^2) from steering against your direction of travel while skiing. */
+  skiBrake: number;
+  /** Steering in the air without the booster: up to this speed in the steered direction... */
+  airPushSpeed: number;
+  /** ...at this acceleration (m/s^2). */
   airAccel: number;
-  /** 0 disables air control entirely (classic behaviour). */
-  airControl: number;
-  /** Deceleration when pushing against your air velocity. */
-  airStopAccel: number;
-  /** Acceleration when holding only a strafe key in the air... */
+  /**
+   * Air strafing, as in Quake: in the air you are pushed towards where you
+   * are steering whenever your speed in that direction is under this small
+   * amount...
+   */
+  airStrafeSpeed: number;
+  /** ...this hard (m/s^2). Strafe and turn the view together and your path bends round with it. */
   airStrafeAccel: number;
-  /** ...capped to this wish speed, which is what makes it a sharp turn rather than a speed gain. */
-  airStrafeWishSpeed: number;
+  /** Booster: upward acceleration. It has to beat gravity to lift you. */
+  boostUp: number;
+  /**
+   * The booster is for climbing, not for flying: it gives its full lift only
+   * within `boostNear` metres of the ground, and by `boostFar` metres up it
+   * is down to `boostHigh` times gravity, which is not enough to stay there.
+   */
+  boostNear: number;
+  boostFar: number;
+  boostHigh: number;
+  /** Booster: sideways acceleration in the direction you are steering... */
+  boostLateral: number;
+  /** ...which tapers off as you approach this speed in that direction. */
+  boostLateralMaxSpeed: number;
+  /** Energy per second the booster burns, out of ENERGY_MAX. */
+  boostDrain: number;
+  /** Energy per second regained once the booster key is released... */
+  energyRegen: number;
+  /** ...after this long. */
+  energyRegenDelay: number;
+  /** Energy needed to light the booster from cold. */
+  boostMinEnergy: number;
+  /** Quadratic drag coefficient: deceleration = drag * speed^2. */
+  drag: number;
 }
 
-/** Classic: no steering in the air beyond strafe-jump acceleration. */
-export const TUNING_CLASSIC: MoveTuning = {
-  groundAccel: 10,
-  groundFriction: 6,
-  airAccel: 1,
-  airControl: 0,
-  airStopAccel: 1,
-  airStrafeAccel: 1,
-  airStrafeWishSpeed: MOVE_SPEED,
-};
-
-/** Air-control style: snappier ground movement and steerable jumps. */
-export const TUNING_AIR_CONTROL: MoveTuning = {
-  groundAccel: 15,
-  groundFriction: 8,
-  airAccel: 1,
-  airControl: 150,
-  airStopAccel: 2.5,
+export const TUNING_GLIDE: GlideTuning = {
+  gravity: 18,
+  runSpeed: 18,
+  groundAccel: 70,
+  groundFriction: 3,
+  skiPushSpeed: 18,
+  skiStartAccel: 30,
+  skiAccel: 3.5,
+  skiTurn: 26,
+  skiBrake: 5,
+  airPushSpeed: 8,
+  airAccel: 8,
+  airStrafeSpeed: 1.5,
   airStrafeAccel: 70,
-  airStrafeWishSpeed: 30 * U,
+  boostUp: 30,
+  boostNear: 3,
+  boostFar: 14,
+  boostHigh: 0.5,
+  boostLateral: 13,
+  boostLateralMaxSpeed: 30,
+  boostDrain: 33,
+  energyRegen: 15,
+  energyRegenDelay: 0.35,
+  boostMinEnergy: 6,
+  drag: 0.00012,
 };
 
-// --- Damage ----------------------------------------------------------------
-export const PLAYER_MAX_HEALTH = 100;
-/** Velocity added per point of knockback (Quake: 1000 / mass 200 = 5 units/s). */
-export const KNOCKBACK_PER_POINT = 5 * U;
+// --- Damage and health ---------------------------------------------------------
+/** What every player starts with, and what their maximum settles back to. */
+export const PLAYER_MAX_HEALTH = 200;
+/** Velocity (m/s) added per point of knockback. */
+export const KNOCKBACK_PER_POINT = 0.15625;
 export const SELF_DAMAGE_SCALE = 0.5;
-/** Seconds without taking damage before health regenerates (training convenience). */
-export const HEALTH_REGEN_DELAY = 3;
-export const HEALTH_REGEN_RATE = 25;
+/** Health comes back all the time, but only at a trickle (points per second). */
+export const HEALTH_REGEN_RATE = 1;
+/** Hurting another player raises your maximum health by this fraction of the damage done... */
+export const MAX_HEALTH_GAIN = 0.05;
+/** ...to at most this much over the usual maximum... */
+export const MAX_HEALTH_BONUS = 100;
+/** ...and being hurt yourself takes it back down, by this fraction of the damage taken. */
+export const MAX_HEALTH_LOSS = 0.25;
+
+// --- Battle royale -------------------------------------------------------------
+/**
+ * Extra lives everyone starts a match with, and the most that can be banked:
+ * three to begin with, one fewer as each third of the ground goes.
+ */
+export const ROYALE_START_LIVES = 1;
+export const ROYALE_MAX_LIVES = 3;
+/**
+ * Teams keep their lives in one pool: this many to start with (one each), and
+ * at most this many, a limit that comes down as the ground goes just as the solo one does.
+ */
+export const TEAM_START_LIVES = 3;
+export const TEAM_MAX_LIVES = 5;
+
+// --- The repeater's heat ------------------------------------------------------
+/** Held down, the repeater fires for this long before it overheats... */
+export const PULSE_HEAT_TIME = 3;
+/** ...and then will not fire at all until it has cooled right down, which takes this long. */
+export const PULSE_COOL_TIME = 4;
+
+// --- The burst ---------------------------------------------------------------
+/** A shove in whatever direction you are steering: this much speed, at once... */
+export const BURST_SPEED = 32;
+/** ...and then this long before the next. */
+export const BURST_COOLDOWN = 15;
 
 // --- Weapons ---------------------------------------------------------------
-export const WEAPON_DROP_TIME = 0.06;
-export const WEAPON_RAISE_TIME = 0.09;
 /** Projectiles start this far in front of the eye. */
-export const MUZZLE_FORWARD = 14 * U;
+export const MUZZLE_FORWARD = 0.4375;
+
+// --- Pickups -----------------------------------------------------------------
+/** A batch falls from the sky this often (seconds, somewhere between the two)... */
+export const DROP_INTERVAL_MIN = 90;
+export const DROP_INTERVAL_MAX = 120;
+/** ...of one pickup for every this many players still in it (at least one): few enough to be fought over. */
+export const PLAYERS_PER_DROP = 4;
+/** They appear this far up and come down at this speed, to hang this far above the sand. */
+export const DROP_HEIGHT = 320;
+export const DROP_FALL_SPEED = 32;
+export const DROP_HOVER = 2.5;
+/** Getting this close to one takes it. */
+export const PICKUP_REACH = 5;
+/** What they give: this much more maximum health (and that much health with it)... */
+export const PICKUP_HEALTH = 100;
+/** ...or shots that do this many times the damage, for this long. */
+export const PICKUP_DAMAGE_FACTOR = 2;
+export const PICKUP_DAMAGE_TIME = 15;
+/** Shooting someone down gives the killer this much health back, up to their maximum. */
+export const KILL_HEAL = 75;
+/** How many to a team, in the team mode. */
+export const TEAM_SIZE = 3;
+/** How long anyone shot down waits before coming back. */
+export const RESPAWN_DELAY = 5;
