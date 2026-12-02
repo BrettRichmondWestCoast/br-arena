@@ -52,7 +52,7 @@ class Seat {
 }
 
 /** A server and two players, with `lag` seconds between them each way, all on one made-up clock. */
-class Table {
+export class Table {
   time = 0;
   readonly room: Room;
   readonly seats: Seat[] = [];
@@ -105,7 +105,10 @@ class Table {
 }
 
 /** Point `from` at `to` (both centres of orbs), with no allowance for anything. */
-function aim(cmd: UserCmd, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
+/** What the plain sum of distance over speed leaves out, for someone going across at this range: found by trying, with no network at all. */
+const LEAD_EXTRA = 0.05;
+
+export function aim(cmd: UserCmd, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const dz = to.z - from.z;
@@ -114,7 +117,7 @@ function aim(cmd: UserCmd, from: { x: number; y: number; z: number }, to: { x: n
 }
 
 /** Stand the two people a little way apart on flat-ish ground near the middle, on the server, and keep the bots out of it. */
-function faceOff(table: Table, gap = 24): void {
+export function faceOff(table: Table, gap = 24): void {
   const w = table.room.world!;
   w.botsShoot = false;
   const guest = w.targets[table.seats[1].slot];
@@ -217,6 +220,42 @@ describe('an online match', () => {
     const seenBot = b.world!.targets[bot.id];
     expect(Math.hypot(seenBot.pos.x - bot.pos.x, seenBot.pos.z - bot.pos.z)).toBeLessThan(Math.hypot(bot.vel.x, bot.vel.z) * 0.25 + 0.5);
     expect(seenBot.alive).toBe(true);
+  });
+
+  it('judges a shot against what the shooter saw, so that tracking someone crossing in front of you lands', () => {
+    const landed = (rewind: boolean, lag = 0.045): number => {
+      const table = new Table('royale', lag);
+      table.room.rewind = rewind;
+      const [a, b] = table.seats;
+      table.run(0.5);
+      faceOff(table, 40);
+      const w = table.room.world!;
+      const guest = w.targets[b.slot];
+      // The guest goes across in front of the host, at speed; the host holds the repeater on what they see.
+      guest.body!.velocity.z = 32;
+      b.cmd.ski = true;
+      b.cmd.yaw = Math.PI;
+      b.cmd.forward = 1;
+      const speed = w.weapons[1].speed;
+      const before = guest.health;
+      let hits = 0;
+      table.run(1.2, () => {
+        const seen = a.world!.targets[a.net.rival];
+        const me = a.world!.player.origin;
+        const eye = { x: me.x, y: me.y + GLIDE_HOVER, z: me.z };
+        // Lead by the flight time, as anyone would, from where they appear to be.
+        const t = Math.hypot(seen.pos.x - eye.x, seen.pos.y - eye.y, seen.pos.z - eye.z) / speed + LEAD_EXTRA;
+        aim(a.cmd, eye, { x: seen.pos.x + seen.vel.x * t, y: seen.pos.y + seen.vel.y * t, z: seen.pos.z + seen.vel.z * t });
+        a.cmd.pulse = table.time > 0.9;
+      });
+      a.cmd.pulse = false;
+      table.run(0.4);
+      hits = Math.round((before - guest.health) / w.weapons[1].damage);
+      return hits;
+    };
+    // However far off the shooter is, most of what they fire lands; judged against the present, hardly any would.
+    for (const lag of [0.01, 0.045, 0.09]) expect(landed(true, lag)).toBeGreaterThanOrEqual(5);
+    expect(landed(false)).toBeLessThanOrEqual(2);
   });
 
   it('lets them shoot each other, each seeing their own side of it', () => {

@@ -69,6 +69,8 @@ import { WEAPONS, type WeaponDef, damageAt } from './weapons';
 import { type Zone, advanceZone, createZone } from './zone';
 
 export interface Projectile {
+  /** Ticks into the past at which this shot meets other people: how late its owner sees them. */
+  back?: number;
   id: number;
   weapon: WeaponId;
   /** Who fired it: PLAYER, or the id of a target. */
@@ -184,6 +186,13 @@ const BOT_LOYALTY = 1.3;
 
 /** The most a shot is ever started ahead for a far-off player: a tenth of a second. */
 const MAX_LEAD_TICKS = 12;
+/** How many ticks of where everybody was are kept, for shots from players who see the world late. */
+const PAST_TICKS = 48;
+/** Kept for each: where, how fast, and whether up at all. */
+const PAST_STRIDE = 7;
+const sawPos = vec3();
+const sawVel = vec3();
+const hitAt = vec3();
 
 /** Battle royale: anyone this far below where the sand used to be is gone. */
 const VOID_DEPTH = 50;
@@ -262,6 +271,16 @@ export class World {
    * (PLAYER or a target id). Their shots are started that far along (see launch).
    */
   readonly lag = new Map<number, number>();
+  /**
+   * Online, on the server: for each far-off player, the tick at which they were being shown everybody
+   * else when they sent the command now being acted on. Their shots are judged against the world as it
+   * was then, so that what was under the crosshair is what is hit.
+   */
+  readonly view = new Map<number, number>();
+  /** Where everybody was over the last few ticks: the player first, then each target. */
+  private past: Float64Array | null = null;
+  /** While a late shot is being caught up, how many ticks short of the present it still is. */
+  private catching = 0;
 
   private readonly rng: Rng;
   private readonly glideEnv: GlideEnv;
@@ -555,6 +574,7 @@ export class World {
       if (speed > this.topSpeed) this.topSpeed = speed;
       this.updateGun(p, cmd, dt, PLAYER);
     }
+    if (this.view.size > 0) this.remember();
     this.updateProjectiles(dt);
 
     if (royale && !this.over) {
@@ -699,10 +719,59 @@ export class World {
     // A far-off player pressed the trigger a moment before the word of it got here: the shot is put
     // where it would by now have been, so that it is where they see it.
     const ticks = Math.min(MAX_LEAD_TICKS, Math.max(0, Math.round(lag / TICK_DT)));
+    // And it meets people where its owner saw them: as long ago as their picture was old, less what has
+    // just been made up.
+    const view = this.view.get(owner);
+    pr.back = view === undefined ? 0 : Math.max(0, Math.min(PAST_TICKS - 1, Math.round(this.tick + 1 - view) - ticks));
     const e: GameEvent = { type: 'fire', weapon: def.id, projId: pr.id, owner, pos: vclone(from), dir: vclone(direction), vel: vclone(pr.vel) };
     if (ticks > 0) e.lead = ticks * TICK_DT;
     this.events.push(e);
-    for (let i = 0; i < ticks && pr.active; i++) this.advanceProjectile(pr, TICK_DT);
+    for (let i = 0; i < ticks && pr.active; i++) {
+      this.catching = ticks - i;
+      this.advanceProjectile(pr, TICK_DT);
+    }
+    this.catching = 0;
+  }
+
+  /** Note where everybody is this tick. */
+  private remember(): void {
+    const n = this.targets.length + 1;
+    if (!this.past || this.past.length !== n * PAST_TICKS * PAST_STRIDE) this.past = new Float64Array(n * PAST_TICKS * PAST_STRIDE);
+    const a = this.past;
+    let o = (this.tick % PAST_TICKS) * n * PAST_STRIDE;
+    const p = this.player;
+    a[o] = p.origin.x;
+    a[o + 1] = p.origin.y + GLIDE_HOVER;
+    a[o + 2] = p.origin.z;
+    a[o + 3] = p.velocity.x;
+    a[o + 4] = p.velocity.y;
+    a[o + 5] = p.velocity.z;
+    a[o + 6] = this.playerUp ? 1 : 0;
+    for (const t of this.targets) {
+      o += PAST_STRIDE;
+      a[o] = t.pos.x;
+      a[o + 1] = t.pos.y;
+      a[o + 2] = t.pos.z;
+      a[o + 3] = t.vel.x;
+      a[o + 4] = t.vel.y;
+      a[o + 5] = t.vel.z;
+      a[o + 6] = t.alive ? 1 : 0;
+    }
+  }
+
+  /**
+   * Where somebody (-1 the player, else a target's place in the list) was, and how fast, `back` ticks
+   * ago: into `sawPos` and `sawVel`. False if they were not up then, or it is too long ago to say.
+   */
+  private saw(index: number, back: number): boolean {
+    const a = this.past;
+    if (!a || back >= PAST_TICKS || back > this.tick) return false;
+    const n = this.targets.length + 1;
+    const o = ((this.tick - back) % PAST_TICKS) * n * PAST_STRIDE + (index + 1) * PAST_STRIDE;
+    if (a[o + 6] === 0) return false;
+    vset(sawPos, a[o], a[o + 1], a[o + 2]);
+    vset(sawVel, a[o + 3], a[o + 4], a[o + 5]);
+    return true;
   }
 
   // --- bots ----------------------------------------------------------------
@@ -977,51 +1046,69 @@ export class World {
 
       // Orbs are tested in their own frame of reference, so that one moving
       // into a slow projectile registers too.
+      // (A shot from a player who sees the world late meets everybody where that player saw them.)
+      const back = pr.back ? Math.min(PAST_TICKS - 1, pr.back + this.catching) : 0;
       if (mine || freeForAll) {
-        for (const t of this.targets) {
+        for (let i = 0; i < this.targets.length; i++) {
+          const t = this.targets[i];
           if (!t.alive || t.id === pr.owner || this.allies(pr.owner, t.id)) continue;
+          if (back > 0) {
+            if (!this.saw(i, back)) continue;
+          } else {
+            vcopy(sawPos, t.pos);
+            vcopy(sawVel, t.vel);
+          }
           const f = segmentSphere(
             pos.x,
             pos.y,
             pos.z,
-            end.x - t.vel.x * dt,
-            end.y - t.vel.y * dt,
-            end.z - t.vel.z * dt,
-            t.pos.x,
-            t.pos.y,
-            t.pos.z,
+            end.x - sawVel.x * dt,
+            end.y - sawVel.y * dt,
+            end.z - sawVel.z * dt,
+            sawPos.x,
+            sawPos.y,
+            sawPos.z,
             t.radius + def.hitRadius,
           );
           if (f >= 0 && f < best) {
             best = f;
             hitTarget = t;
+            vcopy(hitAt, sawPos);
           }
         }
       }
       if (!mine && this.playerUp && !this.allies(pr.owner, PLAYER)) {
-        const f = segmentSphere(
-          pos.x,
-          pos.y,
-          pos.z,
-          end.x - p.velocity.x * dt,
-          end.y - p.velocity.y * dt,
-          end.z - p.velocity.z * dt,
-          p.origin.x,
-          p.origin.y + GLIDE_HOVER,
-          p.origin.z,
-          GLIDE_RADIUS + def.hitRadius,
-        );
+        let there = true;
+        if (back > 0) there = this.saw(-1, back);
+        else {
+          vset(sawPos, p.origin.x, p.origin.y + GLIDE_HOVER, p.origin.z);
+          vcopy(sawVel, p.velocity);
+        }
+        const f = there
+          ? segmentSphere(
+              pos.x,
+              pos.y,
+              pos.z,
+              end.x - sawVel.x * dt,
+              end.y - sawVel.y * dt,
+              end.z - sawVel.z * dt,
+              sawPos.x,
+              sawPos.y,
+              sawPos.z,
+              GLIDE_RADIUS + def.hitRadius,
+            )
+          : -1;
         if (f >= 0 && f < best) {
           best = f;
           hitTarget = null;
           hitPlayer = true;
+          vcopy(hitAt, sawPos);
         }
       }
 
       if (hitTarget || hitPlayer) {
         vset(hitPos, pos.x + (end.x - pos.x) * best, pos.y + (end.y - pos.y) * best, pos.z + (end.z - pos.z) * best);
-        if (hitTarget) vset(hitNormal, hitPos.x - hitTarget.pos.x, hitPos.y - hitTarget.pos.y, hitPos.z - hitTarget.pos.z);
-        else vset(hitNormal, hitPos.x - p.origin.x, hitPos.y - p.origin.y - GLIDE_HOVER, hitPos.z - p.origin.z);
+        vset(hitNormal, hitPos.x - hitAt.x, hitPos.y - hitAt.y, hitPos.z - hitAt.z);
         if (vnormalize(hitNormal, hitNormal) === 0) vnormalize(hitNormal, vset(hitNormal, -pr.vel.x, -pr.vel.y, -pr.vel.z));
         vnormalize(dir, pr.vel);
         pr.active = false;

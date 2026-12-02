@@ -49,7 +49,7 @@ export class Human {
   id = PLAYER;
   /** What they were last known to be holding down. */
   readonly cmd: UserCmd = { ...emptyCmd(), ski: true };
-  readonly queue: { seq: number; cmd: UserCmd }[] = [];
+  readonly queue: { seq: number; cmd: UserCmd; view: number | null }[] = [];
   ack = 0;
   /** Seconds for word to reach them and come back. */
   rtt = 0;
@@ -59,6 +59,8 @@ export class Human {
   pingAt = 0;
   /** Ticks since a command of theirs was last to hand. */
   starved = 0;
+  /** The server tick they were being shown everybody else at, as of their latest command; null if they have not said. */
+  view: number | null = null;
   constructor(readonly peer: Peer) {}
 }
 
@@ -101,6 +103,9 @@ export class Room {
     return this.humans.length >= this.need;
   }
 
+/** Judge a player's shots against the world as it was on their screen (see World.view). Off only for testing. */
+  rewind = true;
+
   join(peer: Peer): Human {
     const h = new Human(peer);
     this.humans.push(h);
@@ -124,11 +129,14 @@ export class Room {
   receive(h: Human, msg: ClientMsg): void {
     if (msg.t === 'cmd') {
       if (!Array.isArray(msg.c)) return;
-      for (const packed of msg.c.slice(-MAX_QUEUE * 2)) {
+      const list = msg.c.slice(-MAX_QUEUE * 2);
+      const view = typeof msg.v === 'number' && Number.isFinite(msg.v) ? msg.v : null;
+      list.forEach((packed, i) => {
         const cmd = emptyCmd();
         const seq = unpackCmd(packed, cmd);
-        if (seq > h.ack && (h.queue.length === 0 || seq > h.queue[h.queue.length - 1].seq)) h.queue.push({ seq, cmd });
-      }
+        // (Each was made a tick after the one before, and so was looking at a tick later.)
+        if (seq > h.ack && (h.queue.length === 0 || seq > h.queue[h.queue.length - 1].seq)) h.queue.push({ seq, cmd, view: view === null ? null : view - (list.length - 1 - i) });
+      });
     } else if (msg.t === 'pong') {
       if (msg.s !== h.pingId) return;
       h.pingId = 0;
@@ -188,12 +196,16 @@ export class Room {
         Object.assign(h.cmd, next.cmd);
         h.ack = next.seq;
         h.starved = 0;
+        h.view = next.view;
       } else if (++h.starved === STARVED) {
         // Nothing from them for a while (their window is hidden, or their line has dropped):
         // let go of whatever they were holding, rather than hold it for them.
         Object.assign(h.cmd, emptyCmd(), { ski: true, yaw: h.cmd.yaw, pitch: h.cmd.pitch });
       }
       w.lag.set(h.id, h.rtt);
+      // What they were looking at when they pressed: shots are judged against that (see World.view).
+      if (this.rewind && h.view !== null) w.view.set(h.id, h.view);
+      else w.view.delete(h.id);
       if (h.id === PLAYER) mine = h.cmd;
       else w.targets[h.id].cmd = h.cmd;
     }

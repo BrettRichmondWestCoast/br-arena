@@ -11,6 +11,8 @@ import { type GameEvent, PLAYER, type UserCmd } from '../sim/types';
 /** Where on the server the game is talked to. */
 export const NET_PATH = '/play';
 /** Ticks between one account of the world and the next: thirty a second. */
+/** How far in the past everybody else is drawn, seconds: room to draw them between two accounts. */
+export const INTERP_DELAY = 0.1;
 export const SNAP_TICKS = 4;
 /** How many people a match waits for. */
 export const NET_PLAYERS = 2;
@@ -21,7 +23,8 @@ export type NetMode = 'royale' | 'teams';
 export type ClientMsg =
   | { t: 'join'; mode: NetMode }
   /** One or more commands, oldest first: each is [number, forward, right, buttons, yaw, pitch]. */
-  | { t: 'cmd'; c: number[][] }
+  /** `v`: the server tick at which this player is being shown everybody else, as of the last of these commands. */
+  | { t: 'cmd'; c: number[][]; v?: number }
   | { t: 'pong'; s: number }
   /** Once a match is decided: another, please. */
   | { t: 'again' };
