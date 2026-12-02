@@ -1248,3 +1248,46 @@ body.free-look #game {
 .menu-card.paused .menu-titles > :not(h1) {
   display: none;
 }
+
+/* Deathmatch, top left: the leaders. */
+.scores {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 190px;
+  text-shadow: 0 1px 3px #000;
+}
+.scores.hidden {
+  display: none;
+}
+.scores .count-label {
+  margin-bottom: 4px;
+}
+.score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: 13px;
+  background: rgba(12, 13, 19, 0.45);
+  border-radius: 4px;
+}
+.score.me {
+  background: rgba(255, 122, 42, 0.28);
+  font-weight: 700;
+}
+.score-place {
+  width: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.score-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.score-n {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

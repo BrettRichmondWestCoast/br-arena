@@ -38,6 +38,7 @@ import {
   TEAM_MAX_LIVES,
   TEAM_START_LIVES,
   BURST_COOLDOWN,
+  DEATHMATCH_SCORE,
   BURST_SPEED,
   PULSE_COOL_TIME,
   PULSE_HEAT_TIME,
@@ -263,6 +264,9 @@ export class World {
   /** How long the repeater fires before it overheats, and how long it then takes to cool. */
   pulseHeatTime = PULSE_HEAT_TIME;
   pulseCoolTime = PULSE_COOL_TIME;
+  /** Deathmatch: kills so far, by who made them (PLAYER, or a target's id), and how many win it. */
+  readonly scores = new Map<number, number>();
+  scoreLimit = DEATHMATCH_SCORE;
   /** Battle royale: how fast the ground's timetable runs. */
   zonePace = 1;
 
@@ -301,7 +305,7 @@ export class World {
 
   constructor(map: MapData, seed = 1337) {
     this.map = map;
-    this.zone = createZone(map.royale?.rim, map.royale?.close);
+    this.zone = createZone(map.royale?.rim, map.royale?.close, map.royale?.curve);
     const size = map.royale?.teamSize ?? 1;
     this.mode = !map.royale ? 'deathmatch' : size > 1 ? 'teams' : 'royale';
     this.royale = !!map.royale;
@@ -557,10 +561,12 @@ export class World {
   occupy(id: number): void {
     if (id === PLAYER) {
       this.player.respawnAt = this.time;
+      this.scores.set(PLAYER, 0);
       return;
     }
     const t = this.targets[id];
     this.setHuman(id);
+    this.scores.set(id, 0);
     if (!t.alive) t.respawnAt = Math.min(t.respawnAt, this.time);
   }
 
@@ -976,7 +982,7 @@ export class World {
     // In a deathmatch any bot that can see the player has a go, whether or not it is one of the hunters.
     // (Any person, that is: the nearest of them.)
     const prey = this.royale ? t.prey : this.nearestPerson(t);
-    if (!this.botsShoot || prey === NOBODY || !this.living(prey)) {
+    if (!this.botsShoot || this.over || prey === NOBODY || !this.living(prey)) {
       t.sees = false;
       t.sight = 0;
       t.burst = 0;
@@ -1413,6 +1419,7 @@ export class World {
     t.health = 0;
     if (killer === PLAYER) this.stats[t.lastHitWeapon].kills++;
     if (t.body && killer !== t.id) this.healKiller(killer);
+    if (!this.royale && t.body && killer !== t.id) this.score(killer);
     if (!this.royale || !t.body) {
       t.respawnAt = this.time + (t.human ? RESPAWN_DELAY : TARGET_RESPAWN_DELAY);
       // (A person going down in a deathmatch is news to them, and to whoever did it.)
@@ -1449,6 +1456,7 @@ export class World {
     p.damageUntil = -1;
     if (killer !== PLAYER) this.healKiller(killer);
     if (!this.royale) {
+      if (killer !== PLAYER) this.score(killer);
       // Down, and back at a spawn point in a few seconds.
       p.down = true;
       p.health = 0;
@@ -1671,6 +1679,26 @@ export class World {
         }
       }
     }
+  }
+
+  /** Deathmatch: a kill for `id`. The first to the limit ends the match, and everyone is told where they came. */
+  private score(id: number): void {
+    if (this.over || id === NOBODY) return;
+    const n = (this.scores.get(id) ?? 0) + 1;
+    this.scores.set(id, n);
+    if (n < this.scoreLimit) return;
+    this.over = true;
+    const of = this.players;
+    const place = (who: number): number => {
+      const mine = this.scores.get(who) ?? 0;
+      let p = 1;
+      if (who !== PLAYER && (this.scores.get(PLAYER) ?? 0) > mine) p++;
+      for (const t of this.targets) if (t.body && t.id !== who && (this.scores.get(t.id) ?? 0) > mine) p++;
+      return p;
+    };
+    this.place = place(PLAYER);
+    this.events.push({ type: 'royaleOver', won: id === PLAYER, place: this.place, of });
+    for (const t of this.targets) if (t.human) this.events.push({ type: 'humanOver', id: t.id, won: id === t.id, place: place(t.id), of });
   }
 
   /** Battle royale: is there only one left? */

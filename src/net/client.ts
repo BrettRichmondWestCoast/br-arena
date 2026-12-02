@@ -24,7 +24,7 @@ import { GLIDE_HOVER, TICK_DT } from '../sim/constants';
 import { type GameEvent, NOBODY, PLAYER, type UserCmd, W_ROCKET } from '../sim/types';
 import { type Vec3, vcopy, vec3, vclone, vset } from '../sim/vec';
 import type { Projectile, World } from '../sim/world';
-import { ZONE_START } from '../sim/zone';
+import { ZONE_START, advanceZone } from '../sim/zone';
 import { type ClientMsg, E_BOOSTING, E_GROUND, E_OUT, E_SKIING, E_UP, S_BOUNDS, S_DOWN, S_GROUND, S_HOT, S_IN, S_JOLTED, type ServerMsg, type Snapshot, INTERP_DELAY, mapId, packCmd } from './protocol';
 
 /** How far behind the latest word everyone else is drawn, in seconds. */
@@ -151,6 +151,11 @@ export class NetClient {
     if (!w) return;
     const before = w.time;
     const n = w.events.length;
+    // The edge is on a timetable: it need not wait for word from the server to move.
+    if (w.royale && !w.over && this.clock !== null) {
+      advanceZone(w.zone, TICK_DT * w.zonePace);
+      w.terrain.collapseRadius = w.zone.radius;
+    }
     w.predict(cmd);
     const v = w.player.velocity;
     w.topSpeed = Math.max(w.topSpeed, Math.hypot(v.x, v.y, v.z));
@@ -263,10 +268,14 @@ export class NetClient {
     // The edge, lives, what is lying about: as they are now.
     w.zone.radius = snap.z[0];
     w.zone.progress = snap.z[1];
+    w.zone.elapsed = snap.z[2];
     w.zone.moving = snap.z[0] < ZONE_START;
-    w.terrain.collapseRadius = snap.z[0];
+    // (And on to where it will be when the server acts on what you are doing now: you are that far ahead of it.)
+    if (w.royale && !w.over) for (let i = this.pending.filter((c) => c.seq > snap.ack).length; i > 0; i--) advanceZone(w.zone, TICK_DT * w.zonePace);
+    w.terrain.collapseRadius = w.zone.radius;
     w.lifeCap = snap.cap;
     w.over = snap.over;
+    if (snap.s) snap.s.forEach((n, i) => w.scores.set(mapId(i - 1, this.slot), n));
     w.teams.forEach((team, i) => {
       const lives = snap.l[i] ?? 0;
       team.out = lives < 0;

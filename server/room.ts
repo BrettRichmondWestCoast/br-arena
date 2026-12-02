@@ -316,8 +316,9 @@ export class Room {
   /** Is it over for everyone who is playing: one left standing, or all of them knocked out? */
   private decided(): boolean {
     const w = this.world;
-    if (!w || this.dropIn) return false;
+    if (!w) return false;
     if (w.over) return true;
+    if (this.dropIn) return false;
     return this.seated.every((h) => (h.id === PLAYER ? !w.player.alive : w.targets[h.id].out));
   }
 
@@ -410,6 +411,7 @@ export class Room {
       if (pk.active) pickups.push([pk.id, pk.kind === 'damage' ? 1 : 0, r2(pk.pos.x), r2(pk.pos.y), r2(pk.pos.z), pk.falling ? 1 : 0]);
     }
     const lives = w.teams.map((team) => (team.out ? -1 : team.lives));
+    const scores = w.royale ? undefined : [w.scores.get(PLAYER) ?? 0, ...w.targets.map((t) => w.scores.get(t.id) ?? 0)];
     for (const h of this.seated) {
       const snap: Snapshot = {
         t: 'snap',
@@ -417,7 +419,7 @@ export class Room {
         ack: h.ack,
         rtt: h.rtt,
         me: this.self(w, h),
-        z: [r2(w.zone.radius), w.zone.progress],
+        z: [r2(w.zone.radius), w.zone.progress, w.zone.elapsed],
         cap: w.lifeCap,
         over: w.over,
         e,
@@ -425,6 +427,7 @@ export class Room {
         l: lives,
         ev: h.events,
       };
+      if (scores) snap.s = scores;
       h.peer.send(snap);
       h.events = [];
     }

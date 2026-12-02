@@ -31,10 +31,12 @@ export interface Zone {
   /** Where the steady closing starts from (the rim of this map's bowl), and how long it takes. */
   rim: number;
   close: number;
+  /** How much of the closing is done early: 1 for a steady pace; more, and the edge comes in fast at first and slows. */
+  curve: number;
 }
 
-export function createZone(rim = ZONE_RIM, close = ZONE_CLOSE): Zone {
-  return { radius: ZONE_START, elapsed: 0, moving: false, progress: 0, done: false, rim, close };
+export function createZone(rim = ZONE_RIM, close = ZONE_CLOSE, curve = 1): Zone {
+  return { radius: ZONE_START, elapsed: 0, moving: false, progress: 0, done: false, rim, close, curve };
 }
 
 /** Advance the edge by `dt` seconds. Returns 'begin' on the tick it starts to move, otherwise null. */
@@ -49,7 +51,7 @@ export function advanceZone(z: Zone, dt: number): 'begin' | null {
     z.radius = ZONE_START + (z.rim - ZONE_START) * (t / ZONE_SWEEP);
   } else {
     z.progress = Math.min(1, (t - ZONE_SWEEP) / z.close);
-    z.radius = z.rim * (1 - z.progress);
+    z.radius = z.rim * Math.pow(1 - z.progress, z.curve);
     if (z.progress >= 1) z.done = true;
   }
   return began ? 'begin' : null;

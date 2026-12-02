@@ -47,10 +47,12 @@ export interface Snapshot {
   /** You, exactly: see packSelf. */
   me: number[];
   /** The edge: [radius, progress]. */
-  z: [number, number];
+  z: [radius: number, progress: number, elapsed: number];
   /** The most spare lives anyone may hold; whether the match is over. */
   cap: number;
   over: boolean;
+  /** Deathmatch: everybody's kills, in the order of `e`. */
+  s?: number[];
   /** Everybody, by who they are on the server (the first is its player, then each target): see packBody. */
   e: number[][];
   /** What is lying about to be picked up: [id, kind (0 health, 1 damage), x, y, z, falling]. */

@@ -201,6 +201,8 @@ describe('an online match', () => {
         b.cmd.boost = n % 500 < 120;
         b.cmd.burst = n % 1100 === 7;
       };
+      // (Nobody shooting: being knocked about is news from the server, and this is about what is not.)
+      table.room.world!.botsShoot = false;
       table.run(1.5, drive);
       for (const s of table.seats) s.net.worstError = 0;
       const start = { x: a.world!.player.origin.x, z: a.world!.player.origin.z };

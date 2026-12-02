@@ -141,6 +141,8 @@ export const PULSE_COOL_TIME = 4;
 export const BURST_SPEED = 40;
 /** ...and then this long before the next. */
 export const BURST_COOLDOWN = 15;
+/** Deathmatch: the first to this many kills wins. */
+export const DEATHMATCH_SCORE = 20;
 
 // --- Weapons ---------------------------------------------------------------
 /** Projectiles start this far in front of the eye. */

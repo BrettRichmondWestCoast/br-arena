@@ -579,16 +579,6 @@ describe('dune sea', () => {
     expect(tooSteep / count).toBeLessThan(0.015);
   });
 
-  it('keeps every drifting target clear of the sand all the way round its path', () => {
-    const w = new World(map);
-    for (const t of w.targets) {
-      if (t.kind !== 'floater') continue;
-      for (const p of t.pathPts) {
-        expect(p.y - map.terrain.height(p.x, p.z) - t.radius, `target ${t.id}`).toBeGreaterThan(1);
-      }
-    }
-  });
-
   it('starts the player on a crest, and holding ski alone builds real speed', () => {
     for (let i = 0; i < map.spawns.length; i++) {
       const w = new World(map);
@@ -662,9 +652,10 @@ describe('dune sea', () => {
   });
 
   it('hits a distant sentry with the repeater', () => {
-    const w = new World(map);
+    const far = { x: map.spawns[0].pos.x + 260, z: map.spawns[0].pos.z - 150 };
+    const w = new World({ ...map, targets: [{ kind: 'sentry', radius: 1, health: 60, pos: vec3(far.x, map.terrain.height(far.x, far.z) + 40, far.z), bob: 0 }] });
     const p = w.player;
-    const target = w.targets.find((t) => t.kind === 'sentry')!;
+    const target = w.targets[0];
     // Climb above the dunes for a clear line, then aim straight at it.
     p.origin.y += 60;
     p.onGround = false;

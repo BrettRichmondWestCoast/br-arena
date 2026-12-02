@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER } from '../src/sim/types';
-import { Table } from './net.test';
+import { GLIDE_HOVER } from '../src/sim/constants';
+import { advanceZone } from '../src/sim/zone';
+import { Table, aim, faceOff } from './net.test';
 
 describe('an online match with more than two in it', () => {
   it('lets people come and go from a deathmatch while it is being played', () => {
@@ -140,5 +142,49 @@ describe('an online match with more than two in it', () => {
     expect(w.zonePace).toBeGreaterThan(1.4);
     expect(new Table('royale', 0.03).room.world!.zonePace).toBe(1);
     expect(new Table('royale', 0.03).room.world!.botHard).toBe(false);
+  });
+
+  it('ends a deathmatch when someone gets to the score, tells everyone where they came, and starts another', () => {
+    const table = new Table('deathmatch', 0.03, 4242, 1, 2);
+    const [a, b] = table.seats;
+    table.run(0.5);
+    const w = table.room.world!;
+    expect(w.scoreLimit).toBe(20);
+    w.scoreLimit = 2;
+    const guest = w.targets[b.slot];
+    for (let k = 0; k < 2; k++) {
+      faceOff(table);
+      guest.health = 5;
+      a.cmd.pulse = true;
+      table.run(1.2, () => aim(a.cmd, { x: w.player.origin.x, y: w.player.origin.y + GLIDE_HOVER, z: w.player.origin.z }, guest.pos));
+      a.cmd.pulse = false;
+      expect(w.scores.get(PLAYER)).toBe(k + 1);
+      // Everyone can see the score.
+      expect(b.world!.scores.get(b.net.rival)).toBe(k + 1);
+      expect(a.world!.scores.get(PLAYER)).toBe(k + 1);
+      if (k === 0) table.run(5);
+    }
+    expect(w.over).toBe(true);
+    expect(a.seen.find((e) => e.type === 'royaleOver')).toMatchObject({ won: true, place: 1 });
+    expect(b.seen.find((e) => e.type === 'royaleOver')).toMatchObject({ won: false, place: 2 });
+    // Nothing more is scored; and a little later there is a new match, with both in it.
+    table.run(16);
+    const next = table.room.world!;
+    expect(next).not.toBe(w);
+    expect(next.over).toBe(false);
+    expect(next.scores.get(PLAYER) ?? 0).toBe(0);
+    expect(a.world!.over).toBe(false);
+    expect(next.targets[b.slot].human).toBe(true);
+  });
+
+  it('closes the solo game faster than it used to, most of all at the start, on less ground', () => {
+    const w = new Table('royale', 0.03).room.world!;
+    expect(w.zone.rim).toBeLessThan(800);
+    // A minute after the edge reaches the rim, more than two fifths of the way in has gone.
+    const z = { ...w.zone };
+    advanceZone(z, 8 + 14 + 60);
+    expect(z.radius).toBeLessThan(z.rim * 0.6);
+    advanceZone(z, 180);
+    expect(z.done).toBe(true);
   });
 });

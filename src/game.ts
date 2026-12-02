@@ -145,6 +145,8 @@ export class Game {
   private net: NetClient | null = null;
   private socket: WebSocket | null = null;
   private online: 'off' | 'connecting' | 'waiting' | 'playing' = 'off';
+  /** Online: bots make up the numbers in the match being played. */
+  private netFill = true;
 
   private readonly cmd = emptyCmd();
   private acc = 0;
@@ -233,7 +235,7 @@ export class Game {
         // Once a battle royale is decided for you, Enter starts the next.
         const w = this.world;
         if (this.online === 'playing') this.net?.again();
-        else if (w.royale && (w.over || !w.player.alive)) this.beginMatch(w.mode, false);
+        else if (w.over || (w.royale && !w.player.alive)) this.beginMatch(w.mode, false);
       }
     };
     window.addEventListener('blur', () => {
@@ -423,7 +425,7 @@ export class Game {
     // is over, or a different game (or a fresh one) has been asked for.
     if (this.online === 'playing') {
       // An online match goes on whether you are looking or not: there is nothing to start.
-    } else if (this.attract || this.wantNewMatch || mode !== w.mode || (w.royale && (w.over || !w.player.alive))) {
+    } else if (this.attract || this.wantNewMatch || mode !== w.mode || w.over || (w.royale && !w.player.alive)) {
       this.beginMatch(mode, this.attract);
     }
     this.state = 'playing';
@@ -457,6 +459,7 @@ export class Game {
     people.clear();
     if (net && this.net) {
       this.net.attach(this.world, net.slot, net.who);
+      this.netFill = net.fill;
       this.namePeople();
     }
     this.targets.dispose();
@@ -576,6 +579,25 @@ export class Game {
     };
   }
 
+  /** Deathmatch: the five with the most kills (and you, wherever you are), for the corner of the screen. */
+  private showScores(): void {
+    const w = this.world;
+    const net = this.net?.world === w ? this.net : null;
+    const all: { id: number; score: number }[] = [{ id: PLAYER, score: w.scores.get(PLAYER) ?? 0 }];
+    for (const t of w.targets) {
+      if (!t.body) continue;
+      // (With no bots, a seat nobody is in is nobody.)
+      if (net && !this.netFill && !net.others.has(t.id)) continue;
+      all.push({ id: t.id, score: w.scores.get(t.id) ?? 0 });
+    }
+    all.sort((a, b) => b.score - a.score || a.id - b.id);
+    const rows = all.map((r, i) => ({ place: i + 1, name: r.id === PLAYER ? (net ? `${playerLabel(net.num)} (you)` : 'You') : botName(r.id), score: r.score, me: r.id === PLAYER }));
+    const top = rows.slice(0, 5);
+    const mine = rows.find((r) => r.me)!;
+    if (!top.includes(mine)) top[4] = mine;
+    this.hud.setScores(w.scoreLimit, top);
+  }
+
   /** How the match has gone for you, for the screen at the end of it. */
   private matchStats(): MatchStats {
     const w = this.world;
@@ -646,7 +668,7 @@ export class Game {
     const w = this.world;
     // (Unless what was being played has just been left: then it is back to choosing.)
     if (this.online === 'off' && this.wantNewMatch) this.menu.show(false);
-    else this.menu.show(true, w.mode, w.royale && (w.over || !w.player.alive));
+    else this.menu.show(true, w.mode, w.over || (w.royale && !w.player.alive));
     document.body.classList.remove('free-look');
   }
 
@@ -919,7 +941,11 @@ export class Game {
         for (const st of world.stats) kills += st.kills;
         const tally = `${kills} ${kills === 1 ? 'kill' : 'kills'}`;
         const stats = this.matchStats();
-        if (e.won) {
+        if (!world.royale) {
+          // A deathmatch: somebody has got to the score.
+          hud.showBanner(e.won ? 'VICTORY' : 'MATCH OVER', `${e.won ? `First to ${world.scoreLimit}` : `${ordinal(e.place)} of ${e.of}  ·  ${world.scores.get(PLAYER) ?? 0} of ${world.scoreLimit}`}`, e.won, stats);
+          if (e.won && this.state === 'playing') sfx.victory();
+        } else if (e.won) {
           hud.showBanner('VICTORY', `Last one standing of ${e.of}  ·  ${tally}`, true, stats);
           if (this.state === 'playing') sfx.victory();
         } else {
@@ -1074,7 +1100,10 @@ export class Game {
     }
     this.projectiles.update(alpha, fxDt, cam.position);
     this.effects.update(fxDt, cam.position);
-    if (this.state === 'playing') this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);
+    if (this.state === 'playing') {
+      this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);
+      if (!world.royale) this.showScores();
+    }
 
     cam.getWorldDirection(camFwd);
     this.sfx.setListener(cam.position, camFwd);

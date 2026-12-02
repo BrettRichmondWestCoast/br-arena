@@ -281,6 +281,10 @@ In a match, Esc brings up a short menu: carry on, leave the match, or change the
 Choosing a game is for when you are not in one. An online match is gone into as soon as it starts, with
 no button to press (if the browser will not hand over the mouse without one, any click or key does it).
 
+A deathmatch is players and nothing else, and the first to 20 kills wins it; the five in the lead are
+listed at the top left as it goes. Solo Royale is played on less of the bowl than it was (the ground
+ends 700 m out, not 900), and its edge closes in four minutes, not six, and fastest at the start.
+
 ## The HUD
 
 Deliberately little. Bottom left is your health as a large figure (there is no health bar), and in a battle

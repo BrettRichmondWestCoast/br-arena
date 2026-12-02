@@ -96,6 +96,8 @@ export class Hud {
   private readonly pins: HTMLDivElement[] = [];
   // Battle royale: who is left, lives in hand, what the edge is doing; who got whom; how it ended.
   private readonly royale: HTMLDivElement;
+  private readonly scores: HTMLDivElement;
+  private scoresKey = '';
   private readonly aliveValue: HTMLSpanElement;
   private readonly aliveLabel: HTMLSpanElement;
   private readonly lifePips: HTMLElement[] = [];
@@ -171,7 +173,9 @@ export class Hud {
       this.mateFills.push(fill);
       this.mateNames.push(name);
     }
-    this.status.append(this.royale, this.mates);
+    // (In a deathmatch: who is winning, and how far there is to go.)
+    this.scores = el('div', 'scores hidden');
+    this.status.append(this.royale, this.mates, this.scores);
 
     // Down the left side: the booster's tank. Along the bottom, in the middle: your health, and above it a tile each for the burst and the repeater.
     this.energyBox = el('div', 'boost');
@@ -314,6 +318,8 @@ export class Hud {
     this.royale.classList.toggle('hidden', !royale);
     this.lives.classList.toggle('hidden', !royale);
     this.aliveLabel.textContent = world.teams.length ? 'TEAMS' : 'ALIVE';
+    this.scores.classList.toggle('hidden', royale);
+    this.scoresKey = '';
     this.mates.classList.toggle('hidden', world.teams.length === 0);
     this.lastMates.fill(-1);
     this.feed.replaceChildren();
@@ -367,6 +373,23 @@ export class Hud {
     this.bannerSub.textContent = sub;
     this.banner.classList.toggle('won', won);
     this.banner.classList.remove('hidden');
+  }
+
+  /**
+   * Deathmatch: the leaders, best first (and you, if you are not among them), under how many kills
+   * win it.
+   */
+  setScores(limit: number, rows: { place: number; name: string; score: number; me: boolean }[]): void {
+    const key = `${limit}|${rows.map((r) => `${r.place}:${r.name}:${r.score}:${r.me ? 1 : 0}`).join('|')}`;
+    if (key === this.scoresKey) return;
+    this.scoresKey = key;
+    const parts: HTMLElement[] = [el('div', 'count-label', `FIRST TO ${limit}`)];
+    for (const r of rows) {
+      const row = el('div', r.me ? 'score me' : 'score');
+      row.append(el('span', 'score-place', String(r.place)), el('span', 'score-name', r.name), el('span', 'score-n', String(r.score)));
+      parts.push(row);
+    }
+    this.scores.replaceChildren(...parts);
   }
 
   /** Say what brought the player down. The screen itself shows for as long as they are down. */
