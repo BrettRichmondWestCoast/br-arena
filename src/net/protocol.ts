@@ -24,8 +24,11 @@ export const NET_TEAM = 3;
 export type NetMode = 'deathmatch' | 'royale' | 'teams';
 
 export type ClientMsg =
-  /** `bots` false: just the people, with no bots to make up the numbers. */
-  | { t: 'join'; mode: NetMode; bots?: boolean }
+  /**
+   * `bots` false: just the people, with no bots to make up the numbers. `hard`: the bots are the hard
+   * ones (it is for whoever is first into an empty match to say).
+   */
+  | { t: 'join'; mode: NetMode; bots?: boolean; hard?: boolean }
   /** One or more commands, oldest first: each is [number, forward, right, buttons, yaw, pitch]. */
   /** `v`: the server tick at which this player is being shown everybody else, as of the last of these commands. */
   | { t: 'cmd'; c: number[][]; v?: number }
@@ -70,7 +73,7 @@ export type ServerMsg =
    * the people: where each is on the server, and which number player they are.
    * `fill`: bots make up the numbers (and `bots` is how many skiers there are).
    */
-  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; slot: number; who: [number, number][] }
+  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: [number, number][] }
   /** Somebody has come or gone: all the people, as in `start`. */
   | { t: 'who'; who: [number, number][] }
   | Snapshot

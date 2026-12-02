@@ -47,6 +47,13 @@ const ICON_HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5l-1.3-1.2C5.6 14.7
 const ICON_PULSE = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><circle cx="19.5" cy="12" r="3.4" fill="currentColor"/></svg>';
 const ICON_BURST = '<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13.5h5.5L9.5 22 19 10h-6l.5-8z" fill="currentColor"/></svg>';
 
+/** How a match went, for the screen at the end of it: the headline numbers, and a table by weapon. */
+export interface MatchStats {
+  tiles: [label: string, value: string][];
+  columns: string[];
+  rows: string[][];
+}
+
 export class Hud {
   readonly root: HTMLDivElement;
   private readonly settings: Settings;
@@ -98,6 +105,7 @@ export class Hud {
   private readonly banner: HTMLDivElement;
   private readonly bannerTitle: HTMLDivElement;
   private readonly bannerSub: HTMLDivElement;
+  private readonly bannerStats: HTMLDivElement;
   private lastAlive = -1;
   private lastLives = -1;
   private lastCap = -1;
@@ -199,7 +207,8 @@ export class Hud {
     this.banner = el('div', 'banner hidden');
     this.bannerTitle = el('div', 'banner-title');
     this.bannerSub = el('div', 'banner-sub');
-    this.banner.append(this.bannerTitle, this.bannerSub, el('div', 'banner-hint', 'Enter — new match   ·   Esc — menu'));
+    this.bannerStats = el('div', 'banner-stats');
+    this.banner.append(this.bannerTitle, this.bannerSub, this.bannerStats, el('div', 'banner-hint', 'Enter — new match   ·   Esc — menu'));
 
     this.root.append(
       this.vignette,
@@ -330,7 +339,27 @@ export class Hud {
   }
 
   /** How the match ended for the player, across the middle of the screen until the next one. */
-  showBanner(title: string, sub: string, won: boolean): void {
+  showBanner(title: string, sub: string, won: boolean, stats?: MatchStats): void {
+    this.bannerStats.replaceChildren();
+    if (stats) {
+      // The headline numbers, and then the same by weapon.
+      const tiles = el('div', 'stat-tiles');
+      for (const [label, value] of stats.tiles) {
+        const tile = el('div', 'stat-tile');
+        tile.append(el('b', '', value), el('span', '', label));
+        tiles.append(tile);
+      }
+      const table = el('table', 'stat-table');
+      const head = el('tr');
+      for (const h of stats.columns) head.append(el('th', '', h));
+      table.append(head);
+      for (const cells of stats.rows) {
+        const tr = el('tr');
+        for (const c of cells) tr.append(el('td', '', c));
+        table.append(tr);
+      }
+      this.bannerStats.append(tiles, table);
+    }
     // (Whatever was being said a moment ago, this is the last word.)
     this.toastTimer = 0;
     this.toastNode.classList.remove('show');

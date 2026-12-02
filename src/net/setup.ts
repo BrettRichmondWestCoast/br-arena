@@ -9,6 +9,9 @@ import type { GameMode } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Tuning } from '../ui/settings';
 
+/** How much faster than the solo game's the team game's ground falls away. */
+export const TEAMS_PACE = 1.6;
+
 /** Hand a world the numbers that are the Tuning tab's to give. */
 export function applyTuning(world: World, t: Tuning): void {
   const [blast, pulse] = world.weapons;
@@ -27,7 +30,8 @@ export function applyTuning(world: World, t: Tuning): void {
   world.botDamage = t.botDamage;
   world.healthRegen = t.healthRegen;
   world.healthGain = t.healthGain;
-  world.zonePace = t.zonePace;
+  // (The team game's pit is half as big again, and would otherwise take that much longer to close.)
+  world.zonePace = t.zonePace * (world.mode === 'teams' ? TEAMS_PACE : 1);
   blast.speed = t.blastSpeed;
   blast.refire = t.blastRefire;
   blast.splashRadius = t.blastSplash;

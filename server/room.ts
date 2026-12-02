@@ -89,6 +89,8 @@ export class Room {
 
   /** Bots make up the numbers. Without them there is nobody in a match but the people. */
   fill = true;
+  /** The bots are the hard ones. */
+  hard = false;
   /** The most people in one match. */
   max = NET_PLAYERS;
   /** How long, once there are enough people for a match, anyone else has to arrive before it starts, seconds. */
@@ -133,7 +135,9 @@ export class Room {
     return this.mode === 'deathmatch';
   }
 
-  join(peer: Peer): Human {
+  /** `hard`: they would have the bots hard. It is the first into an empty room whose say that is. */
+  join(peer: Peer, hard = false): Human {
+    if (this.humans.length === 0) this.hard = hard;
     const h = new Human(peer);
     // (The lowest number nobody has: the first in is Player 1, and a place given up is taken again.)
     while (this.humans.some((x) => x.num === h.num)) h.num++;
@@ -246,7 +250,7 @@ export class Room {
     if (id === NOBODY) return false;
     w.occupy(id);
     this.seat(h, id);
-    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, slot: id, who: this.who() });
+    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, hard: this.hard, slot: id, who: this.who() });
     for (const x of this.seated) if (x !== h) x.peer.send({ t: 'who', who: this.who() });
     return true;
   }
@@ -263,6 +267,7 @@ export class Room {
     const world = new World(netMap(this.mode, this.terrain, bots, this.fill), seed);
     applyTuning(world, DEFAULT_TUNING);
     world.botsShoot = true;
+    world.botHard = this.hard;
     const skiers = world.targets.filter((t) => t.body);
     // The first to arrive is the world's own player. In the team game the rest are that player's
     // team; in the solo game they are spread evenly round the rim, bots between them.
@@ -303,7 +308,7 @@ export class Room {
     this.made = { seed, bots };
     this.overAt = -1;
     const who = this.who();
-    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, slot: h.id, who });
+    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, hard: this.hard, slot: h.id, who });
     this.announce();
   }
 

@@ -152,6 +152,8 @@ export class NetClient {
     const before = w.time;
     const n = w.events.length;
     w.predict(cmd);
+    const v = w.player.velocity;
+    w.topSpeed = Math.max(w.topSpeed, Math.hypot(v.x, v.y, v.z));
     for (let i = n; i < w.events.length; i++) {
       const e = w.events[i];
       if (e.type === 'fire' && e.owner === PLAYER) this.unbound.push({ id: e.projId, weapon: e.weapon, born: w.time });
@@ -532,6 +534,7 @@ export class NetClient {
 
   /** Act on something that has happened (at server time `when`), and pass it on to be seen and heard. */
   private apply(w: World, e: GameEvent, when: number): void {
+    if (e.type === 'playerDeath') w.deaths++;
     switch (e.type) {
       case 'fire': {
         if (e.owner === PLAYER) {
@@ -576,6 +579,11 @@ export class NetClient {
         return;
       }
       case 'hit':
+        // (The count of what you have done is kept here, as the game keeps it when there is no server.)
+        if (e.attacker === PLAYER) {
+          w.stats[e.weapon].hits++;
+          w.stats[e.weapon].damage += e.damage;
+        }
         if (e.killed && e.attacker === PLAYER) {
           const t = w.targets[e.targetId];
           this.hide.set(e.targetId, when + 0.02);

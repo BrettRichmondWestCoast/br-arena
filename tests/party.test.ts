@@ -129,4 +129,16 @@ describe('an online match with more than two in it', () => {
     expect(w.teams[0].members.sort()).toEqual([a.slot, b.slot, c.slot].sort());
     expect(c.world!.teams[0].members).toContain([...c.net.others.keys()][0]);
   });
+
+  it('has hard bots when the first one in asks for them, and a team game whose ground goes faster', () => {
+    const table = new Table('teams', 0.03, 4242, 0, 0, 0);
+    table.sit(true);
+    table.sit();
+    table.run(0.3);
+    const w = table.room.world!;
+    expect(w.botHard).toBe(true);
+    expect(w.zonePace).toBeGreaterThan(1.4);
+    expect(new Table('royale', 0.03).room.world!.zonePace).toBe(1);
+    expect(new Table('royale', 0.03).room.world!.botHard).toBe(false);
+  });
 });

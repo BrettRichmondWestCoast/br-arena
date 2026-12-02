@@ -90,11 +90,14 @@ wss.on('connection', (socket) => {
         return;
       }
       room = rooms[kind];
-      human = room.join({
-        send: (m) => {
-          if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(m));
+      human = room.join(
+        {
+          send: (m) => {
+            if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(m));
+          },
         },
-      });
+        msg.hard === true,
+      );
     } else if (room && human) {
       room.receive(human, msg);
     }

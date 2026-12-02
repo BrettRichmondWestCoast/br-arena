@@ -35,7 +35,7 @@ import { buildDuneSea } from './sim/maps/duneSea';
 import { type GameEvent, type GameMode, NOBODY, PLAYER, W_ORB, W_ROCKET, emptyCmd } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
 import { World } from './sim/world';
-import { Hud } from './ui/hud';
+import { Hud, type MatchStats } from './ui/hud';
 import { Menu } from './ui/menu';
 import { DEFAULT_TUNING, loadSettings } from './ui/settings';
 
@@ -187,7 +187,7 @@ export class Game {
         else this.wantNewMatch = true;
         void this.play();
       },
-      onOnline: (mode, bots) => this.goOnline(mode, bots),
+      onOnline: (mode, bots, hard) => this.goOnline(mode, bots, hard),
       onLeaveOnline: () => this.leaveOnline(''),
       onRestart: () => {
         this.menu.setNote('Restarting…');
@@ -410,7 +410,7 @@ export class Game {
    * new views of everything in it. The ground itself, and what draws it,
    * is the same for every match.
    */
-  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; slot: number; who: [number, number][] }): void {
+  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: [number, number][] }): void {
     this.attract = false;
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
@@ -442,7 +442,7 @@ export class Game {
     this.drainEvents();
     this.input.setView(this.spawnYaw, 0);
     if (net) {
-      this.hud.toast(mode === 'deathmatch' ? `Online  ·  deathmatch  ·  ${net.fill ? 'people and bots' : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}` : mode === 'teams' ? `Online  ·  team royale  ·  all of you on one team  ·  you are ${playerLabel(this.net?.num ?? 1)}` : `Online  ·  solo royale  ·  ${net.fill ? 'people and bots' : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}`, 7);
+      this.hud.toast(mode === 'deathmatch' ? `Online  ·  deathmatch  ·  ${net.fill ? (net.hard ? 'people and hard bots' : 'people and bots') : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}` : mode === 'teams' ? `Online  ·  team royale  ·  all of you on one team${net.hard ? ', against hard bots' : ''}  ·  you are ${playerLabel(this.net?.num ?? 1)}` : `Online  ·  solo royale  ·  ${net.fill ? (net.hard ? 'people and hard bots' : 'people and bots') : 'no bots'}  ·  you are ${playerLabel(this.net?.num ?? 1)}`, 7);
     } else if (royale) {
       this.hud.toast(
         mode === 'teams'
@@ -471,7 +471,7 @@ export class Game {
   }
 
   /** Join (or start) the online match of this kind, and wait for someone to play it with. */
-  private goOnline(mode: NetMode, bots: boolean): void {
+  private goOnline(mode: NetMode, bots: boolean, hard: boolean): void {
     if (this.online !== 'off') return;
     this.sfx.unlock();
     const url = new URL(NET_PATH.slice(1), location.href);
@@ -495,7 +495,7 @@ export class Game {
       () => performance.now() / 1000,
     );
     this.net = net;
-    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode, bots }));
+    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode, bots, hard }));
     socket.onmessage = (ev) => {
       if (this.socket !== socket) return;
       let msg: ServerMsg;
@@ -542,6 +542,35 @@ export class Game {
     };
     socket.onclose = (ev) => {
       if (this.socket === socket) this.leaveOnline(ev.reason || 'The connection to the server was lost.');
+    };
+  }
+
+  /** How the match has gone for you, for the screen at the end of it. */
+  private matchStats(): MatchStats {
+    const w = this.world;
+    const pct = (hits: number, shots: number): string => (shots > 0 ? `${Math.round((Math.min(hits, shots) / shots) * 100)}%` : '–');
+    let shots = 0;
+    let hits = 0;
+    let damage = 0;
+    let kills = 0;
+    const rows: string[][] = [];
+    w.stats.forEach((st, i) => {
+      shots += st.shots;
+      hits += st.hits;
+      damage += st.damage;
+      kills += st.kills;
+      rows.push([w.weapons[i].name, String(st.shots), String(st.hits), pct(st.hits, st.shots), String(Math.round(st.damage)), String(st.kills)]);
+    });
+    return {
+      tiles: [
+        ['Kills', String(kills)],
+        ['Damage', String(Math.round(damage))],
+        ['Accuracy', pct(hits, shots)],
+        ['Deaths', String(w.deaths)],
+        ['Top speed', `${Math.round(w.topSpeed * 3.6)} km/h`],
+      ],
+      columns: ['', 'Shots', 'Hits', 'Accuracy', 'Damage', 'Kills'],
+      rows,
     };
   }
 
@@ -855,11 +884,12 @@ export class Game {
         let kills = 0;
         for (const st of world.stats) kills += st.kills;
         const tally = `${kills} ${kills === 1 ? 'kill' : 'kills'}`;
+        const stats = this.matchStats();
         if (e.won) {
-          hud.showBanner('VICTORY', `Last one standing of ${e.of}  ·  ${tally}`, true);
+          hud.showBanner('VICTORY', `Last one standing of ${e.of}  ·  ${tally}`, true, stats);
           if (this.state === 'playing') sfx.victory();
         } else {
-          hud.showBanner('KNOCKED OUT', `${ordinal(e.place)} of ${e.of}  ·  ${tally}`, false);
+          hud.showBanner('KNOCKED OUT', `${ordinal(e.place)} of ${e.of}  ·  ${tally}`, false, stats);
           hud.setSpectating(true);
         }
         break;

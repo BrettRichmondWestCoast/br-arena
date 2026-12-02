@@ -239,8 +239,10 @@ npm run online        # builds the game and the server, then serves both on port
 ```
 
 Everybody opens `http://<that machine>:8080`. The menu has an **Online** section with the same three
-games as single player, and a **Bots** switch. Everyone presses the same card with the same bots
-setting; there is no lobby.
+games as single player. One game is picked at a time, in one section or the other, and the Play button
+starts it; picking an online one makes that **Join match**. While you are joining (and while you are in
+a match) the rest of the menu is locked, and a panel says where things stand, with Cancel or Leave on it.
+There is no lobby: everyone picks the same game, with bots or without.
 
 - **Deathmatch** is there for whoever turns up: the first person in starts it, anyone can join while
   it is going on, and anyone can leave. Up to six.
@@ -248,6 +250,7 @@ setting; there is no lobby.
   arrived by then (up to six); anyone later is in the next match, which follows the end of this one.
 - **Team Royale** puts everyone on one team against the bots, so it is for up to three, and needs the bots.
 - **Bots on**: people take the place of bots, and a bot takes over again from anyone who leaves.
+  Regular or hard is for the first person into an empty match to say.
   **Bots off**: nobody but the people, started within sight of each other.
 
 `PORT` changes the port. (While developing, `npm run dev` beside `npm run build:server && npm run serve`
@@ -269,6 +272,10 @@ How it works, in short:
 
 The top-right readout shows your ping while online. Still to come: teams of people against each other,
 accounts and names, and more than one match of a kind at a time. Tuning is fixed at the defaults online.
+
+A battle royale ends on a screen of how it went for you: kills, damage, accuracy, deaths and top speed,
+and shots, hits, damage and kills by weapon. Team Royale's ground falls away 1.6 times as fast as Solo
+Royale's (its pit is half as big again).
 
 ## The HUD
 

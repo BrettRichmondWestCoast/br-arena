@@ -77,12 +77,12 @@ export class Table {
   }
 
   /** Somebody else arrives. */
-  sit(): Seat {
+  sit(hard = false): Seat {
     const lag = this.lag;
     // (Each machine's clock is its own: nothing may depend on their agreeing.)
     const skew = this.seats.length * 1234.5;
     const seat: Seat = new Seat(this.mode, (m) => this.later(lag, () => this.room.receive(human, JSON.parse(JSON.stringify(m)) as ClientMsg)), () => this.time + skew);
-    const human = this.room.join({ send: (m) => this.later(lag, () => seat.receive(JSON.parse(JSON.stringify(m)) as ServerMsg)) });
+    const human = this.room.join({ send: (m) => this.later(lag, () => seat.receive(JSON.parse(JSON.stringify(m)) as ServerMsg)) }, hard);
     this.seats.push(seat);
     this.humans.set(seat, human);
     return seat;
