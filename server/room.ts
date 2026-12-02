@@ -23,10 +23,9 @@ import {
   r2,
   unpackCmd,
 } from '../src/net/protocol';
-import { applyTuning } from '../src/net/setup';
+import { applyTuning, netMap } from '../src/net/setup';
 import { GLIDE_HOVER } from '../src/sim/constants';
 import type { GlideBody } from '../src/sim/glide';
-import { buildDuneSea } from '../src/sim/maps/duneSea';
 import type { Heightfield } from '../src/sim/terrain';
 import { type GameEvent, PLAYER, type UserCmd, emptyCmd } from '../src/sim/types';
 import { World } from '../src/sim/world';
@@ -36,6 +35,8 @@ import { DEFAULT_TUNING } from '../src/ui/settings';
 const MAX_QUEUE = 8;
 /** Ticks without a command before a player's keys are let go for them: a quarter of a second. */
 const STARVED = 30;
+/** How far apart two people with no bots between them start, metres. */
+const DUEL_GAP = 300;
 /** A finished match is followed by another this long after, if nobody asks sooner. */
 const REMATCH_AFTER = 15;
 
@@ -80,6 +81,9 @@ export class Room {
     /** The time, in seconds: for telling how long word takes to reach each player and come back. */
     private readonly clock: () => number = () => performance.now() / 1000,
   ) {}
+
+  /** How many bots a match is filled out with. One is the least: the second player takes its place. */
+  bots = DEFAULT_TUNING.royaleBots;
 
   private pings = 0;
   private beats = 0;
@@ -150,9 +154,9 @@ export class Room {
 
   /** Build a match and tell everyone what it is made of. */
   private start(): void {
-    const bots = DEFAULT_TUNING.royaleBots;
+    const bots = this.bots;
     const seed = this.seed();
-    const world = new World(buildDuneSea(this.mode, this.terrain, bots), seed);
+    const world = new World(netMap(this.mode, this.terrain, bots), seed);
     applyTuning(world, DEFAULT_TUNING);
     world.botsShoot = true;
     // The first to arrive is the world's own player. Anyone else takes over a
@@ -168,6 +172,25 @@ export class Room {
       h.events = [];
       Object.assign(h.cmd, emptyCmd(), { ski: true });
     });
+    if (skiers.length === 1) {
+      // Just the two of them: started within sight of each other, either side of the middle, and not
+      // at opposite ends of a pit made for dozens.
+      const y = (x: number): number => world.terrain.height(x, 0);
+      const p = world.player;
+      p.origin.x = -DUEL_GAP / 2;
+      p.origin.z = 0;
+      p.origin.y = y(p.origin.x);
+      p.velocity.x = p.velocity.y = p.velocity.z = 0;
+      const t = skiers[0];
+      const b = t.body!;
+      b.origin.x = DUEL_GAP / 2;
+      b.origin.z = 0;
+      b.origin.y = y(b.origin.x);
+      b.velocity.x = b.velocity.y = b.velocity.z = 0;
+      t.pos.x = b.origin.x;
+      t.pos.y = b.origin.y + GLIDE_HOVER;
+      t.pos.z = 0;
+    }
     this.world = world;
     this.overAt = -1;
     const humans = this.humans.map((h) => h.id);

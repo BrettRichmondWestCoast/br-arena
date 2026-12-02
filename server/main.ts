@@ -10,7 +10,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
-import { type ClientMsg, NET_PATH, type NetMode } from '../src/net/protocol';
+import { type ClientMsg, NET_PATH } from '../src/net/protocol';
 import { TICK_DT } from '../src/sim/constants';
 import { TEAMS_SCALE, buildTerrain } from '../src/sim/maps/duneSea';
 import { type Human, Room } from './room';
@@ -54,10 +54,17 @@ const http = createServer((req, res) => {
 });
 
 console.log('Building the ground…');
-const rooms: Record<NetMode, Room> = {
-  royale: new Room('royale', buildTerrain(1)),
+const small = buildTerrain(1);
+/** One room for each kind of match: the two games with bots, and the solo game with nobody but the players. */
+const rooms: Record<string, Room> = {
+  deathmatch: new Room('deathmatch', small),
+  royale: new Room('royale', small),
   teams: new Room('teams', buildTerrain(TEAMS_SCALE)),
+  'deathmatch-alone': new Room('deathmatch', small),
+  'royale-alone': new Room('royale', small),
 };
+rooms['deathmatch-alone'].bots = 1;
+rooms['royale-alone'].bots = 1;
 
 const wss = new WebSocketServer({ server: http, path: NET_PATH, maxPayload: 64 * 1024 });
 wss.on('connection', (socket) => {
@@ -72,13 +79,16 @@ wss.on('connection', (socket) => {
     }
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'join') {
-      if (human || (msg.mode !== 'royale' && msg.mode !== 'teams')) return;
+      if (human || typeof msg.mode !== 'string') return;
       // A full room is a match in progress: one at a time of each kind, for now.
-      if (rooms[msg.mode].full) {
+      // (Without bots there is only the one game: two people on one team have nobody to play.)
+      const kind = msg.bots === false ? `${msg.mode}-alone` : msg.mode;
+      if (!(kind in rooms)) return;
+      if (rooms[kind].full) {
         socket.close(4001, 'A match of that kind is already being played. Try again shortly.');
         return;
       }
-      room = rooms[msg.mode];
+      room = rooms[kind];
       human = room.join({
         send: (m) => {
           if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(m));

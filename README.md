@@ -238,10 +238,12 @@ A first version of playing over the network: two people in one match, with bots 
 npm run online        # builds the game and the server, then serves both on port 8080
 ```
 
-Both players open `http://<that machine>:8080`, and each presses the same button in the menu's
-**Online · 2 players** row (Solo Royale or Team Royale). The match starts when the second one joins;
-in Team Royale the two of you are on one team. `PORT` changes the port. (While developing, `npm run dev`
-beside `npm run build:server && npm run serve` works too: the dev server passes online play through.)
+Both players open `http://<that machine>:8080`. The menu has an **Online · 2 players** section with the
+same three games as single player, and a **Bots** switch: on, the bots fill out the match; off, it is
+just the two of you, one against one (Team Royale needs the bots: two people on one team would have
+nobody to play). Each player presses the same card with the same bots setting, and the match starts when
+the second one does. `PORT` changes the port. (While developing, `npm run dev` beside
+`npm run build:server && npm run serve` works too: the dev server passes online play through.)
 
 How it works, in short:
 
@@ -254,9 +256,11 @@ How it works, in short:
 - **Everybody else is drawn a tenth of a second in the past**, between two accounts, so they move smoothly.
 - **Shots allow for your ping**: the server measures it, and starts your projectile as far along as it
   would be had the shot arrived at once (up to a tenth of a second).
+- **Hits are judged against what you saw**: your browser says which moment of the match was on your
+  screen, and the server tests your shots against where everybody was then, not where they have got to since.
 
 The top-right readout shows your ping while online. This is a test, not the finished thing: two players
-only, tuning fixed at the defaults, no accounts, and one room per mode.
+only, tuning fixed at the defaults, no accounts, and one room for each kind of match.
 
 ## The HUD
 

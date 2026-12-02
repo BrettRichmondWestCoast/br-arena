@@ -777,6 +777,26 @@ export class World {
   // --- bots ----------------------------------------------------------------
 
   /** Is this player (PLAYER, or a target's id) in the world right now? */
+  /** Deathmatch: whichever person (the player, or anyone else who is one) is up and nearest to this bot. */
+  private nearestPerson(t: Target): number {
+    let who = NOBODY;
+    let best = Infinity;
+    if (this.playerUp) {
+      const p = this.player.origin;
+      best = Math.hypot(p.x - t.pos.x, p.y + GLIDE_HOVER - t.pos.y, p.z - t.pos.z);
+      who = PLAYER;
+    }
+    for (const o of this.targets) {
+      if (!o.human || !o.alive) continue;
+      const d = Math.hypot(o.pos.x - t.pos.x, o.pos.y - t.pos.y, o.pos.z - t.pos.z);
+      if (d < best) {
+        best = d;
+        who = o.id;
+      }
+    }
+    return who;
+  }
+
   private living(id: number): boolean {
     if (id === PLAYER) return this.playerUp;
     const t = this.targets[id];
@@ -897,7 +917,8 @@ export class World {
     }
     const hard = this.botHard;
     // In a deathmatch any bot that can see the player has a go, whether or not it is one of the hunters.
-    const prey = this.royale ? t.prey : PLAYER;
+    // (Any person, that is: the nearest of them.)
+    const prey = this.royale ? t.prey : this.nearestPerson(t);
     if (!this.botsShoot || prey === NOBODY || !this.living(prey)) {
       t.sees = false;
       t.sight = 0;
@@ -1048,10 +1069,12 @@ export class World {
       // into a slow projectile registers too.
       // (A shot from a player who sees the world late meets everybody where that player saw them.)
       const back = pr.back ? Math.min(PAST_TICKS - 1, pr.back + this.catching) : 0;
-      if (mine || freeForAll) {
+      // (And a person's shot is a person's shot, whichever of them fired it; a bot's finds any person.)
+      const anyone = mine || freeForAll || this.targets[pr.owner]?.human === true;
+      {
         for (let i = 0; i < this.targets.length; i++) {
           const t = this.targets[i];
-          if (!t.alive || t.id === pr.owner || this.allies(pr.owner, t.id)) continue;
+          if (!t.alive || t.id === pr.owner || this.allies(pr.owner, t.id) || !(anyone || t.human)) continue;
           if (back > 0) {
             if (!this.saw(i, back)) continue;
           } else {
@@ -1218,8 +1241,10 @@ export class World {
   private splash(origin: Vec3, def: WeaponDef, reach: number, attacker: number, from: Vec3, struck: Target | null, struckPlayer: boolean): boolean {
     const radius = def.splashRadius;
     let hitAny = false;
-    if (attacker === PLAYER || this.royale) {
+    const anyone = attacker === PLAYER || this.royale || this.targets[attacker]?.human === true;
+    {
       for (const t of this.targets) {
+        if (!anyone && !t.human) continue;
         // (A bot's own blast leaves it alone: they are not that careful.)
         // A person's own is another matter: it throws them, as the player's throws the player.
         const own = t.id === attacker;
@@ -1332,7 +1357,9 @@ export class World {
     if (killer === PLAYER) this.stats[t.lastHitWeapon].kills++;
     if (t.body && killer !== t.id) this.healKiller(killer);
     if (!this.royale || !t.body) {
-      t.respawnAt = this.time + TARGET_RESPAWN_DELAY;
+      t.respawnAt = this.time + (t.human ? RESPAWN_DELAY : TARGET_RESPAWN_DELAY);
+      // (A person going down in a deathmatch is news to them, and to whoever did it.)
+      if (t.human) this.events.push({ type: 'kill', killer, victim: t.id, fell, eliminated: false });
       return;
     }
     if (killer !== t.id) this.awardLife(killer);
@@ -1369,6 +1396,8 @@ export class World {
       p.down = true;
       p.health = 0;
       p.respawnAt = this.time + RESPAWN_DELAY;
+      // (Shot down by another person: that is news to them, too.)
+      if (killer >= 0 && this.targets[killer].human) this.events.push({ type: 'kill', killer, victim: PLAYER, fell, eliminated: false });
       this.events.push({ type: 'playerDeath', attacker: killer, fell, eliminated: false });
       return;
     }

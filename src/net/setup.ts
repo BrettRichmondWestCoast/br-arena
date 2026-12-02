@@ -2,6 +2,10 @@
 // match (and the single-player game) all build exactly the same one.
 
 import { ENERGY_MAX } from '../sim/constants';
+import type { MapData } from '../sim/mapdef';
+import { buildDuneSea } from '../sim/maps/duneSea';
+import type { Heightfield } from '../sim/terrain';
+import type { GameMode } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Tuning } from '../ui/settings';
 
@@ -37,4 +41,16 @@ export function applyTuning(world: World, t: Tuning): void {
   pulse.drop = t.pulseDrop;
   world.pulseHeatTime = t.pulseHeat;
   world.pulseCoolTime = t.pulseCool;
+}
+
+/**
+ * The map an online match is played on: this kind of game, on this ground, with this many bots. One
+ * bot is the least there can be (the second player takes its place), and means nobody but the people.
+ */
+export function netMap(mode: GameMode, terrain: Heightfield, bots: number): MapData {
+  if (mode !== 'deathmatch') return buildDuneSea(mode, terrain, bots);
+  const map = buildDuneSea('deathmatch', terrain);
+  if (bots > 1) return map;
+  // Just the two of them: no bots, and nothing drifting about to shoot at either.
+  return { ...map, targets: map.targets.filter((t) => t.kind === 'skier').slice(0, 1) };
 }

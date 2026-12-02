@@ -28,7 +28,7 @@ import {
 import { createGlowTexture } from './render/textures';
 import { NetClient, playerLabel } from './net/client';
 import { NET_PATH, type NetMode, type ServerMsg } from './net/protocol';
-import { applyTuning } from './net/setup';
+import { applyTuning, netMap } from './net/setup';
 import { GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import type { MapData } from './sim/mapdef';
 import { buildDuneSea } from './sim/maps/duneSea';
@@ -187,7 +187,7 @@ export class Game {
         else this.wantNewMatch = true;
         void this.play();
       },
-      onOnline: (mode) => this.goOnline(mode),
+      onOnline: (mode, bots) => this.goOnline(mode, bots),
       onLeaveOnline: () => this.leaveOnline(''),
       onRestart: () => {
         this.menu.setNote('Restarting…');
@@ -415,7 +415,7 @@ export class Game {
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
     const big = mode === 'teams';
-    const map = royale ? buildDuneSea(mode, (big ? this.teamsMap : this.baseMap).terrain, net ? net.bots : this.settings.tuning.royaleBots) : this.baseMap;
+    const map = net ? netMap(mode, (big ? this.teamsMap : this.baseMap).terrain, net.bots) : royale ? buildDuneSea(mode, this.baseMap.terrain, this.settings.tuning.royaleBots) : this.baseMap;
     // Draw the ground this match is on.
     useTerrainSet(this.groundUniforms, big ? this.teamsSet : this.baseSet);
     this.baseBeacons.visible = !big;
@@ -442,7 +442,7 @@ export class Game {
     this.drainEvents();
     this.input.setView(this.spawnYaw, 0);
     if (net) {
-      this.hud.toast(mode === 'teams' ? 'Online  ·  team royale  ·  the two of you are on one team' : 'Online  ·  solo royale  ·  the other player is out there with the bots', 7);
+      this.hud.toast(mode === 'deathmatch' ? `Online  ·  deathmatch  ·  ${net.bots > 1 ? 'the other player is out there with the bots' : 'one against one'}` : mode === 'teams' ? 'Online  ·  team royale  ·  the two of you are on one team' : net.bots > 1 ? 'Online  ·  solo royale  ·  the other player is out there with the bots' : 'Online  ·  one against one  ·  no bots', 7);
     } else if (royale) {
       this.hud.toast(
         mode === 'teams'
@@ -471,7 +471,7 @@ export class Game {
   }
 
   /** Join (or start) the online match of this kind, and wait for someone to play it with. */
-  private goOnline(mode: NetMode): void {
+  private goOnline(mode: NetMode, bots: boolean): void {
     if (this.online !== 'off') return;
     this.sfx.unlock();
     const url = new URL(NET_PATH.slice(1), location.href);
@@ -495,7 +495,7 @@ export class Game {
       () => performance.now() / 1000,
     );
     this.net = net;
-    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode }));
+    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode, bots }));
     socket.onmessage = (ev) => {
       if (this.socket !== socket) return;
       let msg: ServerMsg;
@@ -754,7 +754,7 @@ export class Game {
           break;
         }
         const how = e.fell ? 'OVER THE EDGE' : e.attacker === PLAYER ? 'YOUR OWN BLAST' : 'SHOT DOWN';
-        let sub = e.fell || e.attacker < 0 ? '' : `by ${world.royale ? botName(e.attacker) : 'a bot'}`;
+        let sub = e.fell || e.attacker < 0 ? '' : `by ${world.royale || people.has(e.attacker) ? botName(e.attacker) : 'a bot'}`;
         if (world.royale) {
           const left = world.player.lives;
           sub += `${sub ? '  ·  ' : ''}${left === 0 ? 'no spare lives left' : left === 1 ? '1 spare life left' : `${left} spare lives left`}`;
@@ -811,7 +811,7 @@ export class Game {
           if (this.state === 'playing') {
             sfx.life();
             const lives = world.player.lives;
-            hud.toast(`${e.eliminated ? 'Knocked out' : 'Shot down'} ${victim}  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'} banked`, 3);
+            hud.toast(world.royale ? `${e.eliminated ? 'Knocked out' : 'Shot down'} ${victim}  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'} banked` : `Shot down ${victim}`, 3);
           }
         } else if (e.killer === NOBODY || e.killer === e.victim) {
           hud.feedLine(`${victim} ${e.fell ? 'went over the edge' : 'blew up'}${tail}`, e.victim === PLAYER ? 'me' : e.eliminated ? 'out' : '');

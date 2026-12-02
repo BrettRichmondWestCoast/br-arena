@@ -18,10 +18,11 @@ export const SNAP_TICKS = 4;
 export const NET_PLAYERS = 2;
 
 /** The games that can be played online. */
-export type NetMode = 'royale' | 'teams';
+export type NetMode = 'deathmatch' | 'royale' | 'teams';
 
 export type ClientMsg =
-  | { t: 'join'; mode: NetMode }
+  /** `bots` false: just the people, with no bots to make up the numbers. */
+  | { t: 'join'; mode: NetMode; bots?: boolean }
   /** One or more commands, oldest first: each is [number, forward, right, buttons, yaw, pitch]. */
   /** `v`: the server tick at which this player is being shown everybody else, as of the last of these commands. */
   | { t: 'cmd'; c: number[][]; v?: number }

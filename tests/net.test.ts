@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Room } from '../server/room';
 import { NetClient } from '../src/net/client';
 import type { ClientMsg, NetMode, ServerMsg } from '../src/net/protocol';
-import { applyTuning } from '../src/net/setup';
+import { applyTuning, netMap } from '../src/net/setup';
 import { GLIDE_HOVER, TICK_DT } from '../src/sim/constants';
-import { TEAMS_SCALE, buildDuneSea, buildTerrain } from '../src/sim/maps/duneSea';
+import { TEAMS_SCALE, buildTerrain } from '../src/sim/maps/duneSea';
 import type { Heightfield } from '../src/sim/terrain';
 import { type GameEvent, PLAYER, type UserCmd, emptyCmd } from '../src/sim/types';
 import { World } from '../src/sim/world';
@@ -33,7 +33,7 @@ class Seat {
   receive(msg: ServerMsg): void {
     if (msg.t === 'wait') this.waiting = msg.n;
     else if (msg.t === 'start') {
-      this.world = new World(buildDuneSea(msg.mode, terrainFor(msg.mode), msg.bots), msg.seed);
+      this.world = new World(netMap(msg.mode, terrainFor(msg.mode), msg.bots), msg.seed);
       applyTuning(this.world, DEFAULT_TUNING);
       this.world.events.length = 0;
       this.slot = msg.slot;
@@ -59,8 +59,9 @@ export class Table {
   private readonly post: { at: number; run: () => void }[] = [];
   private ticks = 0;
 
-  constructor(mode: NetMode, lag: number, seed = 4242) {
+  constructor(mode: NetMode, lag: number, seed = 4242, bots = 0) {
     this.room = new Room(mode, terrainFor(mode), 2, () => seed, () => this.time);
+    if (bots) this.room.bots = bots;
     for (let i = 0; i < 2; i++) {
       // (Each machine's clock is its own: nothing may depend on their agreeing.)
       const skew = i * 1234.5;
@@ -256,6 +257,84 @@ describe('an online match', () => {
     // However far off the shooter is, most of what they fire lands; judged against the present, hardly any would.
     for (const lag of [0.01, 0.045, 0.09]) expect(landed(true, lag)).toBeGreaterThanOrEqual(5);
     expect(landed(false)).toBeLessThanOrEqual(2);
+  });
+
+  it('can be just the two of them, with no bots at all', () => {
+    const table = new Table('royale', 0.03, 4242, 1);
+    table.run(0.5);
+    const [a, b] = table.seats;
+    const w = table.room.world!;
+    expect(w.targets.filter((t) => t.body).length).toBe(1);
+    expect(w.targets[b.slot].human).toBe(true);
+    expect(a.world!.targets.filter((t) => t.body).length).toBe(1);
+    // They start within sight of each other, not a whole pit apart.
+    expect(Math.hypot(w.player.origin.x - w.targets[b.slot].pos.x, w.player.origin.z - w.targets[b.slot].pos.z)).toBeLessThan(400);
+    expect(Math.hypot(a.world!.player.origin.x - w.player.origin.x, a.world!.player.origin.z - w.player.origin.z)).toBeLessThan(5);
+    // One of them going down for good ends it, and both are told how they did.
+    w.player.lives = 0;
+    w.player.health = 1;
+    faceOff(table);
+    const guest = w.targets[b.slot];
+    aim(b.cmd, guest.pos, { x: w.player.origin.x, y: w.player.origin.y + GLIDE_HOVER, z: w.player.origin.z });
+    b.cmd.pulse = true;
+    table.run(1.5);
+    expect(w.over).toBe(true);
+    expect(b.seen.some((e) => e.type === 'royaleOver' && e.won)).toBe(true);
+  });
+
+  it('plays a deathmatch too: people against each other and the bots, coming back each time', () => {
+    const table = new Table('deathmatch', 0.03);
+    const [a, b] = table.seats;
+    table.run(0.5);
+    const w = table.room.world!;
+    expect(w.mode).toBe('deathmatch');
+    expect(a.world!.mode).toBe('deathmatch');
+    const guest = w.targets[b.slot];
+    expect(guest.human).toBe(true);
+    faceOff(table);
+    // A bot stood in front of the guest takes the guest's fire, as it would the host's.
+    const bot = w.targets.find((t) => t.body && !t.human)!;
+    bot.body!.origin.x = guest.pos.x + 14;
+    bot.body!.origin.z = 30;
+    bot.body!.origin.y = w.terrain.height(bot.body!.origin.x, 30);
+    bot.body!.velocity.x = bot.body!.velocity.y = bot.body!.velocity.z = 0;
+    table.run(0.1);
+    const was = bot.health;
+    b.cmd.pulse = true;
+    table.run(1.0, () => aim(b.cmd, guest.pos, bot.pos));
+    b.cmd.pulse = false;
+    expect(bot.health).toBeLessThan(was);
+    // The host shoots the guest down: the guest is told, and is back in a few seconds.
+    faceOff(table);
+    guest.health = 5;
+    a.seen.length = 0;
+    b.seen.length = 0;
+    a.cmd.pulse = true;
+    table.run(1.0, () => aim(a.cmd, { x: w.player.origin.x, y: w.player.origin.y + GLIDE_HOVER, z: w.player.origin.z }, guest.pos));
+    a.cmd.pulse = false;
+    expect(b.seen.some((e) => e.type === 'playerDeath' && e.attacker === b.net.rival && !e.eliminated)).toBe(true);
+    expect(a.seen.some((e) => e.type === 'kill' && e.killer === PLAYER && e.victim === a.net.rival)).toBe(true);
+    table.run(6);
+    expect(guest.alive).toBe(true);
+    expect(b.world!.player.down).toBe(false);
+    // And the other way about.
+    faceOff(table);
+    w.player.health = 5;
+    a.seen.length = 0;
+    b.seen.length = 0;
+    b.cmd.pulse = true;
+    table.run(1.0, () => aim(b.cmd, guest.pos, { x: w.player.origin.x, y: w.player.origin.y + GLIDE_HOVER, z: w.player.origin.z }));
+    b.cmd.pulse = false;
+    expect(a.seen.some((e) => e.type === 'playerDeath' && e.attacker === a.net.rival)).toBe(true);
+    expect(b.seen.some((e) => e.type === 'kill' && e.killer === PLAYER && e.victim === b.net.rival)).toBe(true);
+    expect(w.over).toBe(false);
+
+    // With no bots, there is nothing in it but the two of them.
+    const alone = new Table('deathmatch', 0.03, 4242, 1);
+    alone.run(0.3);
+    expect(alone.room.world!.targets.length).toBe(1);
+    expect(alone.seats[0].world!.targets.length).toBe(1);
+    expect(alone.room.world!.targets[alone.seats[1].slot].human).toBe(true);
   });
 
   it('lets them shoot each other, each seeing their own side of it', () => {

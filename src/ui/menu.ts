@@ -24,7 +24,7 @@ export interface MenuCallbacks {
   /** A setting that only takes effect at start-up changed: start again. */
   onRestart(): void;
   /** Find someone to play this kind of game with, over the network. */
-  onOnline(mode: NetMode): void;
+  onOnline(mode: NetMode, bots: boolean): void;
   /** Stop playing online, or stop waiting to. */
   onLeaveOnline(): void;
 }
@@ -77,6 +77,9 @@ export class Menu {
   private sessionOver = false;
   /** Playing with someone over the network: shown only where the server offers it. */
   private readonly onlineRow: HTMLDivElement;
+  /** Online: with bots making up the numbers, or just the people; and which game was asked for. */
+  private onlineBots = true;
+  private onlineMode: NetMode | null = null;
   private online: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing' = 'hidden';
 
   constructor(parent: HTMLElement, settings: Settings, cb: MenuCallbacks) {
@@ -119,6 +122,7 @@ export class Menu {
     header.append(titles, actions);
 
     // Which game Play starts: one card for each.
+    const soloLabel = el('div', 'section-label', 'Single player');
     const modeRow = el('div', 'modes');
     const showMode = (): void => {
       for (const b of modeRow.children) b.classList.toggle('on', (b as HTMLElement).dataset.value === this.settings.mode);
@@ -242,8 +246,8 @@ export class Menu {
       panel.classList.add('hidden');
     });
 
-    this.onlineRow = el('div', 'skill-row online-row hidden');
-    card.append(header, modeRow, skillRow, this.onlineRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
+    this.onlineRow = el('div', 'online hidden');
+    card.append(header, soloLabel, modeRow, skillRow, this.onlineRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
     showMode();
     // Phones and tablets can load the arena but have nothing to play it with.
     if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
@@ -528,19 +532,52 @@ export class Menu {
   /** Say where things stand with playing online: not offered, on offer, looking for someone, or under way. */
   setOnline(state: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing'): void {
     this.online = state;
-    const row = this.onlineRow;
-    row.classList.toggle('hidden', state === 'hidden');
-    row.replaceChildren(el('span', 'skill-label', 'Online · 2 players'));
+    const box = this.onlineRow;
+    box.classList.toggle('hidden', state === 'hidden');
+    const idle = state === 'idle';
+    if (idle) this.onlineMode = null;
+    // The same cards as the games above, and the same size: pressing one looks for someone to play it with.
+    const cards = el('div', 'modes');
+    for (const [value, name, about] of MODES) {
+      const mode: NetMode = value;
+      const b = el('button', 'mode');
+      b.type = 'button';
+      const lone = mode === 'teams' && !this.onlineBots;
+      b.title = lone ? 'With two players and no bots, a team would have nobody to play: turn the bots on, or play one of the others.' : about;
+      b.disabled = !idle || lone;
+      b.classList.toggle('on', this.onlineMode === mode);
+      b.append(el('span', 'mode-name', name));
+      if (!this.onlineBots && mode !== 'teams') b.append(el('span', 'mode-about', 'One against one'));
+      b.addEventListener('click', () => {
+        this.onlineMode = mode;
+        this.cb.onOnline(mode, this.onlineBots);
+      });
+      cards.append(b);
+    }
+    // With bots making up the numbers, or just the two of you.
+    const row = el('div', 'skill-row');
+    const bots = el('div', 'segmented');
+    for (const on of [true, false]) {
+      const b = el('button', '', on ? 'On' : 'Off');
+      b.type = 'button';
+      b.disabled = !idle;
+      b.title = on ? 'Bots fill out the match.' : 'Nobody but the two of you.';
+      b.classList.toggle('on', this.onlineBots === on);
+      b.addEventListener('click', () => {
+        this.onlineBots = on;
+        this.setOnline('idle');
+      });
+      bots.append(b);
+    }
+    row.append(el('span', 'skill-label', 'Bots'), bots);
     const button = (label: string, act: () => void): void => {
       const b = el('button', 'ghost', label);
       b.type = 'button';
       b.addEventListener('click', act);
       row.append(b);
     };
-    if (state === 'idle') {
-      button('Solo Royale', () => this.cb.onOnline('royale'));
-      button('Team Royale', () => this.cb.onOnline('teams'));
-      row.append(el('span', 'online-note', 'Starts when a second player joins the same one.'));
+    if (idle) {
+      row.append(el('span', 'online-note', 'Starts when a second player presses the same button, with the same bots setting.'));
     } else if (state === 'connecting' || state === 'waiting') {
       row.append(el('span', 'online-note', state === 'connecting' ? 'Connecting…' : 'Waiting for a second player to join…'));
       button('Cancel', () => this.cb.onLeaveOnline());
@@ -548,6 +585,7 @@ export class Menu {
       row.append(el('span', 'online-note', 'In an online match.'));
       button('Leave', () => this.cb.onLeaveOnline());
     }
+    box.replaceChildren(el('div', 'section-label', 'Online · 2 players'), cards, row);
     this.updatePlayLabel();
   }
 
