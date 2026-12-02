@@ -21,29 +21,76 @@ export const NET_PLAYERS = 6;
 /** Everyone in a match: who each is on the server, which number player, and what they call themselves ('' if nothing). */
 export type Who = [id: number, num: number, name?: string][];
 
+/** What to call someone who has not said what they are called: by the order they arrived in. */
+export function playerLabel(num: number): string {
+  return `Player ${num}`;
+}
+
 /** The longest a name may be. */
 export const NAME_MAX = 16;
 
 /** A name as it may be shown to other people: one line, no longer than that, and nothing that is not text. */
-export function cleanName(name: unknown): string {
+export function cleanName(name: unknown, max = NAME_MAX): string {
   if (typeof name !== 'string') return '';
   return name
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2066-\u2069<>]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, NAME_MAX)
+    .slice(0, max)
     .trim();
 }
 
 /** The games that can be played online. */
 export type NetMode = 'deathmatch' | 'royale' | 'teams' | 'duos';
+export const NET_MODES: readonly NetMode[] = ['deathmatch', 'royale', 'duos', 'teams'];
+
+/** The longest a game's name may be. */
+export const GAME_NAME_MAX = 24;
+
+/** A game's name as it may be shown in the list: the same rules as a player's, a little longer. */
+export function cleanGameName(name: unknown): string {
+  return cleanName(name, GAME_NAME_MAX);
+}
+
+/** Where on the server the list of games is: also how the game tells that it is being served by one. */
+export const LIST_PATH = '/online';
+
+/** One game in the server browser. */
+export interface GameInfo {
+  id: number;
+  name: string;
+  mode: NetMode;
+  /** Bots make up the numbers; and whether they are the hard ones. */
+  bots: boolean;
+  hard: boolean;
+  /** People in it, and the most it takes. */
+  n: number;
+  max: number;
+  /** A match is being played (a battle royale's newcomers wait for the next). */
+  playing: boolean;
+  /** What whoever is running it calls themselves. */
+  host: string;
+}
+
+/** What the list says. */
+export interface GameList {
+  online: true;
+  games: GameInfo[];
+  /** No room for another game on this server. */
+  full?: boolean;
+}
 
 export type ClientMsg =
   /**
-   * `bots` false: just the people, with no bots to make up the numbers. `hard`: the bots are the hard
-   * ones (it is for whoever is first into an empty match to say).
+   * Make a game of your own, called `game`, and be its first player: it is in the list for anyone to
+   * join until the last person leaves it. `bots` false: just the people, with no bots to make up the
+   * numbers. `hard`: the bots are the hard ones.
    */
-  | { t: 'join'; mode: NetMode; bots?: boolean; hard?: boolean; name?: string }
+  | { t: 'host'; game: string; mode: NetMode; bots?: boolean; hard?: boolean; name?: string }
+  /** Join a game from the list, by its id. */
+  | { t: 'join'; id: number; name?: string }
+  /** Whoever runs a game, in its lobby: start the match now, with everyone who is here. */
+  | { t: 'begin' }
   /** One or more commands, oldest first: each is [number, forward, right, buttons, yaw, pitch]. */
   /** `v`: the server tick at which this player is being shown everybody else, as of the last of these commands. */
   | { t: 'cmd'; c: number[][]; v?: number }
@@ -82,15 +129,29 @@ export type ServerMsg =
   /**
    * Not in a match yet. `n` people are here and `need` are needed; `in`, once there are enough, is
    * the seconds until it starts; `busy`, that one is being played and you are in the next.
+   * In a game from the list: `game` is its name, `max` the most it takes, `names` what everyone in it
+   * calls themselves (first, whoever runs it), and `host` that you are the one who starts it.
    */
-  | { t: 'wait'; mode: NetMode; n: number; need: number; in?: number; busy?: boolean; hard?: boolean }
+  | {
+      t: 'wait';
+      mode: NetMode;
+      n: number;
+      need: number;
+      in?: number;
+      busy?: boolean;
+      hard?: boolean;
+      game?: string;
+      max?: number;
+      names?: string[];
+      host?: boolean;
+    }
   /**
    * A match is starting: everything needed to build the same one. `slot` is
    * who you are on the server (PLAYER, or the id of a target), and `who` all
    * the people: where each is on the server, and which number player they are.
-   * `fill`: bots make up the numbers (and `bots` is how many skiers there are).
+   * `fill`: bots make up the numbers (and `bots` is how many skiers there are). `game`: the name of a game from the list.
    */
-  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who }
+  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; game?: string }
   /** Somebody has come or gone: all the people, as in `start`. */
   | { t: 'who'; who: Who }
   | Snapshot

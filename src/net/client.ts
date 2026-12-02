@@ -628,9 +628,6 @@ export class NetClient {
   }
 }
 
-/** For the HUD: what to call the two of you. */
-export function playerLabel(num: number): string {
-  return `Player ${num}`;
-}
+export { playerLabel } from './protocol';
 
 export type { Vec3 };

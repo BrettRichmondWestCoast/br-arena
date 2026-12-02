@@ -3,20 +3,23 @@
 //
 //   npm run build && npm run serve       (then open http://localhost:8080)
 //
-// There is one room per kind of game. The first person to ask for a kind
-// waits in its room; the second starts the match.
+// Games are made by the players: one names a game and makes it, and it is in
+// the list (at LIST_PATH) for anyone else to pick and join, until the last
+// person in it leaves. See lobby.ts.
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
-import { type ClientMsg, NET_PATH } from '../src/net/protocol';
+import { type ClientMsg, LIST_PATH, NET_PATH, type NetMode } from '../src/net/protocol';
 import { TICK_DT } from '../src/sim/constants';
 import { TEAMS_SCALE, buildTerrain } from '../src/sim/maps/duneSea';
-import { type Human, Room } from './room';
+import { Lobby, type Place } from './lobby';
 
 const PORT = Number(process.env.PORT) || 8080;
 const ROOT = resolve(process.env.GAME_DIR ?? 'dist');
+/** How often every connection is asked whether it is still there; one that has not answered by the next time is dropped. */
+const HEARTBEAT_MS = 15_000;
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -30,12 +33,17 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+console.log('Building the ground…');
+const small = buildTerrain(1);
+const big = buildTerrain(TEAMS_SCALE);
+const lobby = new Lobby((mode: NetMode) => (mode === 'teams' || mode === 'duos' ? big : small));
+
 const http = createServer((req, res) => {
   const path = decodeURIComponent((req.url ?? '/').split('?')[0]);
-  // Is this a server that plays online? The game asks before offering it.
-  if (path === '/online') {
+  // The list of games. (It is also how the game tells that this is a server that plays online.)
+  if (path === LIST_PATH) {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ online: true, waiting: Object.fromEntries(Object.entries(rooms).map(([k, r]) => [k, r.humans.length])) }));
+    res.end(JSON.stringify(lobby.list()));
     return;
   }
   // Only ever a file under the game's own folder.
@@ -53,26 +61,18 @@ const http = createServer((req, res) => {
   createReadStream(file).pipe(res);
 });
 
-console.log('Building the ground…');
-const small = buildTerrain(1);
-const big = buildTerrain(TEAMS_SCALE);
-/** One room for each kind of match: each game with bots, and each with nobody but the players. */
-const rooms: Record<string, Room> = {
-  deathmatch: new Room('deathmatch', small),
-  royale: new Room('royale', small),
-  teams: new Room('teams', big),
-  duos: new Room('duos', big),
-  'deathmatch-alone': new Room('deathmatch', small),
-  'royale-alone': new Room('royale', small),
-  'teams-alone': new Room('teams', big),
-  'duos-alone': new Room('duos', big),
-};
-for (const [kind, room] of Object.entries(rooms)) if (kind.endsWith('-alone')) room.fill = false;
-
 const wss = new WebSocketServer({ server: http, path: NET_PATH, maxPayload: 64 * 1024 });
+/** Connections that have answered since they were last asked. */
+const alive = new WeakSet<object>();
 wss.on('connection', (socket) => {
-  let room: Room | null = null;
-  let human: Human | null = null;
+  let place: Place | null = null;
+  alive.add(socket);
+  socket.on('pong', () => alive.add(socket));
+  const peer = {
+    send: (m: unknown) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(m));
+    },
+  };
   socket.on('message', (data) => {
     let msg: ClientMsg;
     try {
@@ -81,33 +81,34 @@ wss.on('connection', (socket) => {
       return;
     }
     if (!msg || typeof msg !== 'object') return;
-    if (msg.t === 'join') {
-      if (human || typeof msg.mode !== 'string') return;
-      const kind = msg.bots === false ? `${msg.mode}-alone` : msg.mode;
-      if (!(kind in rooms)) return;
-      if (rooms[kind].full) {
-        socket.close(4001, 'That match is full. Try again shortly.');
-        return;
-      }
-      room = rooms[kind];
-      human = room.join(
-        {
-          send: (m) => {
-            if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(m));
-          },
-        },
-        msg.hard === true,
-        msg.name,
-      );
-    } else if (room && human) {
-      room.receive(human, msg);
+    if (msg.t === 'host' || msg.t === 'join') {
+      // (One game to a connection.)
+      if (place) return;
+      const got = msg.t === 'host' ? lobby.host(peer, msg) : lobby.join(peer, msg);
+      if (typeof got === 'string') socket.close(4001, got);
+      else place = got;
+    } else if (place) {
+      place.room.receive(place.human, msg);
     }
   });
   socket.on('close', () => {
-    if (room && human) room.leave(human);
+    if (place) lobby.leave(place);
+    place = null;
   });
   socket.on('error', () => socket.close());
 });
+
+// Drop whoever has stopped answering (a laptop shut, a line gone), so their games do not stay in the list.
+setInterval(() => {
+  for (const socket of wss.clients) {
+    if (!alive.has(socket)) {
+      socket.terminate();
+      continue;
+    }
+    alive.delete(socket);
+    socket.ping();
+  }
+}, HEARTBEAT_MS);
 
 // A hundred and twenty ticks a second, however unevenly the timer fires.
 let last = performance.now();
@@ -120,10 +121,7 @@ setInterval(() => {
   if (owed > 0.25) owed = 0.25;
   while (owed >= TICK_DT) {
     owed -= TICK_DT;
-    for (const r of Object.values(rooms)) {
-      r.beat();
-      r.tick();
-    }
+    lobby.tick();
   }
 }, 4);
 

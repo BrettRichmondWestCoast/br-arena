@@ -27,7 +27,7 @@ import {
 } from './render/terrainMesh';
 import { createGlowTexture } from './render/textures';
 import { NetClient, playerLabel } from './net/client';
-import { NET_PATH, type NetMode, type ServerMsg, type Who } from './net/protocol';
+import { type ClientMsg, type GameList, LIST_PATH, NET_PATH, type ServerMsg, type Who } from './net/protocol';
 import { applyTuning, netMap } from './net/setup';
 import { GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import type { MapData } from './sim/mapdef';
@@ -45,6 +45,8 @@ const DEG = Math.PI / 180;
 const MAX_TICKS_PER_FRAME = 16;
 /** How long after the pointer lock is released browsers refuse to grant it again. */
 const RELOCK_COOLDOWN_MS = 1500;
+/** How often the server's list of games is fetched again while the menu is up. */
+const GAMES_REFRESH_MS = 2000;
 
 const fwd = vec3();
 const rightV = vec3();
@@ -190,7 +192,9 @@ export class Game {
         else this.wantNewMatch = true;
         void this.play();
       },
-      onOnline: (mode, bots, hard) => this.goOnline(mode, bots, hard),
+      onHostGame: (game, mode, bots, hard) => this.goOnline({ t: 'host', game, mode, bots, hard, name: this.settings.name }, game),
+      onJoinGame: (game) => this.goOnline({ t: 'join', id: game.id, name: this.settings.name }, game.name),
+      onBeginOnline: () => this.sendOnline({ t: 'begin' }),
       onLeaveOnline: () => this.leaveOnline(''),
       onLeave: () => {
         // The match behind the menu is over with: the next Play starts a fresh one.
@@ -498,19 +502,54 @@ export class Game {
 
   // --- online ---------------------------------------------------------------------------------
 
-  /** Is this page being served by something that runs online matches? If so, offer them. */
-  private async probeOnline(): Promise<void> {
+  /** Fetch the server's list of games: null if there is none to be had. */
+  private async fetchGames(): Promise<GameList | null> {
     try {
-      const res = await fetch('online', { cache: 'no-store' });
-      const body = (await res.json()) as { online?: boolean };
-      if (body.online && this.online === 'off') this.menu.setOnline('idle');
+      const res = await fetch(LIST_PATH.slice(1), { cache: 'no-store' });
+      if (!res.ok) return null;
+      const body = (await res.json()) as Partial<GameList>;
+      return body.online === true && Array.isArray(body.games) ? (body as GameList) : null;
     } catch {
-      // Not that kind of server: the game is as it always was.
+      return null;
     }
   }
 
-  /** Join (or start) the online match of this kind, and wait for someone to play it with. */
-  private goOnline(mode: NetMode, bots: boolean, hard: boolean): void {
+  /**
+   * Is this page being served by something that runs online matches? If so, offer them, and keep the
+   * list of games up to date while there is anyone to see it.
+   */
+  private async probeOnline(): Promise<void> {
+    const list = await this.fetchGames();
+    // (Not that kind of server: the game is as it always was.)
+    if (!list) return;
+    if (this.online === 'off') this.menu.setOnline('idle');
+    this.menu.setGames(list);
+    window.setInterval(() => void this.refreshGames(), GAMES_REFRESH_MS);
+  }
+
+  private refreshing = false;
+
+  /** The list again, if the menu is up for choosing a game (and the page is being looked at). */
+  private async refreshGames(): Promise<void> {
+    if (this.refreshing || this.online !== 'off' || !this.menu.visible || document.hidden) return;
+    this.refreshing = true;
+    try {
+      const list = await this.fetchGames();
+      // (Gone off to a game meanwhile: the list is for when that is over.)
+      if (list && this.online === 'off') this.menu.setGames(list);
+    } finally {
+      this.refreshing = false;
+    }
+  }
+
+  /** Say something to the server about the game you are in. */
+  private sendOnline(msg: ClientMsg): void {
+    const socket = this.socket;
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+  }
+
+  /** Make a game on the server, or join one from its list (`first` says which), and wait in its lobby. */
+  private goOnline(first: Extract<ClientMsg, { t: 'host' | 'join' }>, game: string): void {
     if (this.online !== 'off') return;
     this.sfx.unlock();
     const url = new URL(NET_PATH.slice(1), location.href);
@@ -524,7 +563,8 @@ export class Game {
     }
     this.socket = socket;
     this.online = 'connecting';
-    this.menu.setOnline('connecting');
+    this.menu.setNote('');
+    this.menu.setOnline('connecting', game);
     const net = new NetClient(
       {
         send: (m) => {
@@ -534,7 +574,7 @@ export class Game {
       () => performance.now() / 1000,
     );
     this.net = net;
-    socket.onopen = () => socket.send(JSON.stringify({ t: 'join', mode, bots, hard, name: this.settings.name }));
+    socket.onopen = () => socket.send(JSON.stringify(first));
     socket.onmessage = (ev) => {
       if (this.socket !== socket) return;
       let msg: ServerMsg;
@@ -546,17 +586,7 @@ export class Game {
       if (msg.t === 'wait') {
         // (Still looking at a match that has ended for you? It stays up until the next one.)
         if (this.online !== 'playing' || !msg.busy) this.online = 'waiting';
-        const people = `${msg.n} ${msg.n === 1 ? 'player' : 'players'} here`;
-        // (Which bots is for the first one in to say: so say which it turned out to be.)
-        const bots = msg.hard === undefined ? '' : `  ·  ${msg.hard ? 'hard' : 'regular'} bots`;
-        this.menu.setOnline(
-          'waiting',
-          (msg.busy
-            ? 'A match is being played  ·  you are in the next one'
-            : msg.in !== undefined
-              ? `${people}  ·  starting in ${msg.in}…`
-              : `${people}  ·  waiting for ${msg.need - msg.n} more`) + bots,
-        );
+        if (this.online === 'waiting') this.menu.setOnline('waiting', msg.game, msg);
       } else if (msg.t === 'who') {
         const before = net.others.size;
         net.setWho(msg.who);
@@ -564,7 +594,7 @@ export class Game {
         if (net.others.size !== before) this.hud.toast(net.others.size > before ? 'A player has joined' : 'A player has left', 3);
       } else if (msg.t === 'start') {
         this.online = 'playing';
-        this.menu.setOnline('playing');
+        this.menu.setOnline('playing', msg.game);
         this.beginMatch(msg.mode, false, msg);
         this.sfx.life();
         if (this.state === 'menu') void this.autoPlay();
@@ -659,6 +689,8 @@ export class Game {
     this.backToMenu();
     if (this.state === 'menu') this.menu.show(false);
     this.menu.setNote(note);
+    // (Back to choosing: the list as it is now, not as it was when you went.)
+    void this.refreshGames();
   }
 
   /** Put the menu up, giving the mouse back if it is held. */

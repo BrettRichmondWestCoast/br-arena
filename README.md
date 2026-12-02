@@ -232,30 +232,41 @@ round again), so the kill feed calls teams by both ("the teal hexagons").
 
 ## Online
 
-Playing over the network: up to six people in one match, with or without bots.
+Playing over the network: up to six people in one match, with or without bots, in games the players make
+and name themselves.
 
 ```
 npm run online        # builds the game and the server, then serves both on port 8080
 ```
 
-Everybody opens `http://<that machine>:8080`. The menu has an **Online** section with the same three
-games as single player. One game is picked at a time, in one section or the other, and the Play button
-starts it; picking an online one makes that **Join match**. While you are joining (and while you are in
-a match) the rest of the menu is locked, and a panel says where things stand, with Cancel or Leave on it.
-There is no lobby: everyone picks the same game, with bots or without.
+Everybody opens `http://<that machine>:8080`. The menu has an **Online** section with two parts:
 
-- **Deathmatch** is there for whoever turns up: the first person in starts it, anyone can join while
-  it is going on, and anyone can leave. Up to six.
-- **Solo Royale** needs two. Once two are waiting it starts eight seconds later with everyone who has
-  arrived by then (up to six); anyone later is in the next match, which follows the end of this one.
-- **Team Royale** (threes) and **Duos** (pairs) take up to six. People are split between as few teams as will
-  hold them, turn and turn about in the order they arrived (four in Team Royale are two against two, each with a
-  bot), and bots fill the rest. With bots off there are two sides at least, and nobody else in the match.
-- **Names**: type one on the home page (it is kept in the browser) and it is what other people see: in the kill
-  feed, the scoreboard, over a team mate, and over the head of anyone you look at within a couple of hundred metres.
+- **Make a game**: give it a name (or leave it blank, and it is called after you), pick the kind of game
+  (Deathmatch, Solo, Duos or Teams) and the bots (Regular, Hard or Off), and press **Create game**. You are
+  in its lobby, and it is in everyone's list.
+- **Join a game**: the server's list of games, which updates by itself every couple of seconds: each with its
+  name, the kind of game, the bots, who is running it, how many are in it out of six, and whether it is still
+  in its lobby or being played. **Join** puts you in it.
+
+In a game's lobby a panel names the game and everyone in it, says where things stand, and has **Leave** on it;
+the rest of the menu is locked until you leave.
+
+- **Battle royales** (Solo, Duos, Teams) wait in the lobby until whoever is running the game presses
+  **Start match**: there is no countdown, so nobody has to arrive in the same few seconds. With bots that can be
+  as soon as the game is made; with bots off it takes two. If whoever is running it leaves, the game is
+  whoever has been in it longest's to start. Anyone who joins while a match is being played is in the next
+  one, which follows fifteen seconds after this one is decided (or sooner, if someone presses Enter).
+- **Deathmatch** is under way from the moment it is made: anyone can join while it is going on, and anyone
+  can leave.
+- **Team Royale** (threes) and **Duos** (pairs) split people between as few teams as will hold them, turn and
+  turn about in the order they arrived (four in Team Royale are two against two, each with a bot), and bots
+  fill the rest. With bots off there are two sides at least, and nobody else in the match.
+- **Names**: type one on the home page (it is kept in the browser) and it is what other people see: in the
+  lobby, the list, the kill feed, the scoreboard, over a team mate, and over the head of anyone you look at
+  within a couple of hundred metres.
 - **Bots on**: people take the place of bots, and a bot takes over again from anyone who leaves.
-  Regular or hard is for the first person into an empty match to say.
   **Bots off**: nobody but the people, started within sight of each other.
+- A game closes when the last person in it leaves. One server runs up to twenty games at once.
 
 `PORT` changes the port. (While developing, `npm run dev` beside `npm run build:server && npm run serve`
 works too: the dev server passes online play through.)
@@ -274,8 +285,7 @@ How it works, in short:
 - **Hits are judged against what you saw**: your browser says which moment of the match was on your
   screen, and the server tests your shots against where everybody was then, not where they have got to since.
 
-The top-right readout shows your ping while online. Still to come: teams of people against each other,
-accounts and names, and more than one match of a kind at a time. Tuning is fixed at the defaults online.
+The top-right readout shows your ping while online. Still to come: accounts, and private games. Tuning is fixed at the defaults online.
 
 A battle royale ends on a screen of how it went for you: kills, damage, accuracy, deaths and top speed,
 and shots, hits, damage and kills by weapon. Team Royale's ground falls away 1.6 times as fast as Solo

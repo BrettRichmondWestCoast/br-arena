@@ -9,6 +9,7 @@ import {
   E_OUT,
   E_SKIING,
   E_UP,
+  type GameInfo,
   NET_PLAYERS,
   type NetMode,
   S_BOUNDS,
@@ -22,6 +23,7 @@ import {
   type Snapshot,
   type Who,
   cleanName,
+  playerLabel,
   r2,
   unpackCmd,
 } from '../src/net/protocol';
@@ -84,12 +86,39 @@ export class Room {
   constructor(
     readonly mode: NetMode,
     private readonly terrain: Heightfield,
-    /** How many people a match waits for. (A deathmatch is there for whoever turns up.) */
-    private readonly need = mode === 'deathmatch' ? 1 : 2,
+    /** How many people a match waits for, if not the usual (see `need`). */
+    private readonly needAsked?: number,
     private readonly seed: () => number = () => Math.floor(Math.random() * 0x7fffffff),
     /** The time, in seconds: for telling how long word takes to reach each player and come back. */
     private readonly clock: () => number = () => performance.now() / 1000,
   ) {}
+
+  /**
+   * A game somebody made, from the server's list: it has a name, and its first person (whoever has
+   * been in it longest) starts each battle royale when they are ready, rather than a countdown
+   * starting it once there are two. A deathmatch is under way from the moment it is made, either way.
+   */
+  hosted = false;
+  /** What a game from the list is called. */
+  name = '';
+
+  /** The game's name, for telling people as a match starts: only a game from the list has one. */
+  private get gameName(): string | undefined {
+    return this.hosted ? this.name : undefined;
+  }
+
+  /**
+   * How many people a match waits for. A deathmatch is there for whoever turns up, and so is a game
+   * from the list with bots in it (the one who made it may take on the bots alone); otherwise two.
+   */
+  get need(): number {
+    return this.needAsked ?? (this.dropIn || (this.hosted && this.fill) ? 1 : 2);
+  }
+
+  /** Who runs a game from the list: whoever has been in it longest. */
+  get host(): Human | null {
+    return this.hosted ? (this.humans[0] ?? null) : null;
+  }
 
   /** Bots make up the numbers. Without them there is nobody in a match but the people. */
   fill = true;
@@ -197,23 +226,47 @@ export class Room {
       h.rtt = h.rtt === 0 ? took : h.rtt + (took - h.rtt) * 0.3;
     } else if (msg.t === 'again') {
       if (this.world && this.decided() && this.humans.length >= this.need) this.start();
+    } else if (msg.t === 'begin') {
+      // (Only whoever runs the game, only from its lobby, and only with enough people for a match.)
+      if (h === this.host && !this.world && this.humans.length >= this.need) this.start();
     }
   }
 
-  /** Enough people for a match? Then start one: at once, or when anyone else has had a moment to arrive. */
+  /**
+   * Enough people for a match? Then start one: at once, or when anyone else has had a moment to
+   * arrive; or, in a game from the list, when whoever runs it says.
+   */
   private gatherOrStart(): void {
     if (this.humans.length < this.need) return;
-    if (this.dropIn || this.gather <= 0) this.start();
-    else if (this.gatherAt < 0) this.gatherAt = this.clock() + this.gather;
+    if (this.dropIn || (!this.hosted && this.gather <= 0)) this.start();
+    else if (!this.hosted && this.gatherAt < 0) this.gatherAt = this.clock() + this.gather;
+  }
+
+  /** What the server's list says about this game. */
+  info(id: number): GameInfo {
+    const first = this.humans[0];
+    return {
+      id,
+      name: this.name,
+      mode: this.mode,
+      bots: this.fill,
+      hard: this.fill && this.hard,
+      n: this.humans.length,
+      max: this.max,
+      playing: this.world !== null,
+      host: first ? first.name || playerLabel(first.num) : '',
+    };
   }
 
   /** Tell everyone who is not in a match how the wait is going. */
   private announce(): void {
     const n = this.humans.length;
+    const names = this.hosted ? this.humans.map((x) => x.name || playerLabel(x.num)) : undefined;
     for (const h of this.humans) {
       if (h.id !== NOBODY) continue;
       const msg: ServerMsg = { t: 'wait', mode: this.mode, n, need: this.need };
       if (this.fill) msg.hard = this.hard;
+      if (this.hosted) Object.assign(msg, { game: this.name, max: this.max, names, host: h === this.host });
       if (this.world) msg.busy = true;
       else if (this.gatherAt >= 0) msg.in = Math.max(0, Math.ceil(this.gatherAt - this.clock()));
       h.peer.send(msg);
@@ -256,7 +309,7 @@ export class Room {
     if (id === NOBODY) return false;
     w.occupy(id);
     this.seat(h, id);
-    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, hard: this.hard, slot: id, who: this.who() });
+    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, hard: this.hard, slot: id, who: this.who(), game: this.gameName });
     for (const x of this.seated) if (x !== h) x.peer.send({ t: 'who', who: this.who() });
     return true;
   }
@@ -324,7 +377,7 @@ export class Room {
     this.made = { seed, bots };
     this.overAt = -1;
     const who = this.who();
-    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, hard: this.hard, slot: h.id, who });
+    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, hard: this.hard, slot: h.id, who, game: this.gameName });
     this.announce();
   }
 

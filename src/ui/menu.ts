@@ -1,6 +1,6 @@
 // Start / pause menu with the settings panel.
 
-import { NAME_MAX, NET_PLAYERS, type NetMode, cleanName } from '../net/protocol';
+import { GAME_NAME_MAX, type GameInfo, type GameList, NAME_MAX, NET_MODES, NET_PLAYERS, type NetMode, type ServerMsg, cleanGameName, cleanName } from '../net/protocol';
 import type { GameMode } from '../sim/types';
 import { el } from './hud';
 import {
@@ -23,8 +23,12 @@ export interface MenuCallbacks {
   onNewMatch(): void;
   /** A setting that only takes effect at start-up changed: start again. */
   onRestart(): void;
-  /** Find someone to play this kind of game with, over the network. */
-  onOnline(mode: NetMode, bots: boolean, hard: boolean): void;
+  /** Make a game of your own on the server, called `game`, for other people to join from the list. */
+  onHostGame(game: string, mode: NetMode, bots: boolean, hard: boolean): void;
+  /** Join a game from the server's list. */
+  onJoinGame(game: GameInfo): void;
+  /** Whoever runs the game: start the match, with everyone in the lobby. */
+  onBeginOnline(): void;
   /** Stop playing online, or stop waiting to. */
   onLeaveOnline(): void;
   /** Give up the single-player match in progress, and go back to choosing one. */
@@ -64,6 +68,12 @@ const MODES: [GameMode, string, string][] = [
 
 const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'deathmatch', royale: 'solo royale', teams: 'team royale', duos: 'duos' };
 
+/** The online games, as the list and the lobby call them. */
+const NET_MODE_NAMES: Record<NetMode, string> = { deathmatch: 'Deathmatch', royale: 'Solo Royale', teams: 'Team Royale', duos: 'Duos' };
+const NET_MODE_SHORT: Record<NetMode, string> = { deathmatch: 'Deathmatch', royale: 'Solo', duos: 'Duos', teams: 'Teams' };
+
+type OnlineState = 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing';
+
 const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';
 
 
@@ -84,18 +94,29 @@ export class Menu {
   private sessionOver = false;
   /** Playing with someone over the network: shown only where the server offers it. */
   private readonly onlineRow: HTMLDivElement;
-  /** Online: with bots making up the numbers, or just the people; and which game was asked for. */
-  private onlineBots = true;
-  private onlineHard = false;
-  /** The online game picked (and, once Play is pressed, being joined); null while a single-player one is. */
-  private onlinePick: NetMode | null = null;
+  /** Online, making a game: which kind, and with bots making up the numbers (and how good), or just the people. */
+  private hostMode: NetMode = 'royale';
+  private hostBots = true;
+  private hostHard = false;
+  /** The parts of the online section: where things stand, making a game, and the list of games. */
+  private onlineStatus!: HTMLDivElement;
+  private gameNameInput!: HTMLInputElement;
+  private createButton!: HTMLButtonElement;
+  private createNote!: HTMLSpanElement;
+  private readonly createRefreshers: (() => void)[] = [];
+  private gamesBox!: HTMLDivElement;
+  /** The list as last shown (to leave it be when nothing has changed), and whether the server has room for another game. */
+  private gamesShown = '';
+  private games: GameList | null = null;
+  /** The game being joined or played: its name, and what its lobby last said. */
+  private gameLabel = '';
+  private lobby: Extract<ServerMsg, { t: 'wait' }> | null = null;
   private card!: HTMLDivElement;
   private title!: HTMLElement;
   private tuningTab: HTMLButtonElement | null = null;
   private againButton!: HTMLButtonElement;
   private respawnButton!: HTMLButtonElement;
-  private showMode: () => void = () => {};
-  private online: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing' = 'hidden';
+  private online: OnlineState = 'hidden';
 
   constructor(parent: HTMLElement, settings: Settings, cb: MenuCallbacks) {
     this.settings = settings;
@@ -115,10 +136,7 @@ export class Menu {
     this.playButton = el('button', 'play', 'Loading…');
     this.playButton.disabled = true;
     this.playButton.addEventListener('click', () => {
-      if (!this.ready) return;
-      // One thing is picked, in one section or the other, and Play is how you start it.
-      if (this.onlinePick && this.online === 'idle') this.cb.onOnline(this.onlinePick, this.onlineBots, this.onlineBots && this.onlineHard);
-      else this.cb.onPlay();
+      if (this.ready) this.cb.onPlay();
     });
     const actions = el('div', 'menu-actions');
     actions.append(this.playButton);
@@ -172,7 +190,7 @@ export class Menu {
     const soloLabel = el('div', 'section-label', 'Single player');
     const modeRow = el('div', 'modes');
     const showMode = (): void => {
-      for (const b of modeRow.children) b.classList.toggle('on', this.onlinePick === null && (b as HTMLElement).dataset.value === this.settings.mode);
+      for (const b of modeRow.children) b.classList.toggle('on', (b as HTMLElement).dataset.value === this.settings.mode);
       this.updatePlayLabel();
     };
     for (const [value, name, about] of MODES) {
@@ -184,17 +202,12 @@ export class Menu {
       b.append(el('span', 'mode-name', name));
       b.addEventListener('click', () => {
         this.settings.mode = value;
-        // (Picking a game here unpicks whichever was picked online.)
-        const was = this.onlinePick;
-        this.onlinePick = null;
         showMode();
-        if (was && this.online === 'idle') this.setOnline('idle');
         this.changed();
       });
       modeRow.append(b);
     }
     this.refreshers.push(showMode);
-    this.showMode = showMode;
     soloLabel.classList.add('solo-part');
     modeRow.classList.add('solo-part');
 
@@ -302,7 +315,7 @@ export class Menu {
       panel.classList.add('hidden');
     });
 
-    this.onlineRow = el('div', 'online hidden');
+    this.onlineRow = this.buildOnline();
     card.append(header, nameRow, soloLabel, modeRow, skillRow, this.onlineRow, this.note, tabs, controlsPanel, settingsPanel, tuningPanel);
     showMode();
     // Phones and tablets can load the arena but have nothing to play it with.
@@ -568,14 +581,9 @@ export class Menu {
     if (!this.ready) return;
     const mode = this.settings.mode;
     const waiting = this.online === 'connecting' || this.online === 'waiting';
-    if (this.online === 'idle' && this.onlinePick) {
-      this.playButton.disabled = false;
-      this.playButton.textContent = 'Join match';
-      return;
-    }
     this.playButton.disabled = waiting;
     if (waiting) {
-      this.playButton.textContent = 'Joining…';
+      this.playButton.textContent = this.online === 'connecting' ? 'Joining…' : 'In the lobby';
       return;
     }
     if (this.online === 'playing') {
@@ -590,37 +598,43 @@ export class Menu {
     this.playButton.textContent = label;
   }
 
-  /** Say where things stand with playing online: not offered, on offer, looking for someone, or under way. */
-  setOnline(state: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing', waiting = 'Waiting for players…'): void {
-    this.online = state;
-    const box = this.onlineRow;
-    box.classList.toggle('hidden', state === 'hidden');
-    const idle = state === 'idle';
-    const busy = state === 'connecting' || state === 'waiting' || state === 'playing';
-    // Once you are joining a match (or in one), nothing else on the menu is to be picked.
-    this.card.classList.toggle('locked', busy);
-    const names: Record<NetMode, string> = { deathmatch: 'Deathmatch', royale: 'Solo Royale', teams: 'Team Royale', duos: 'Duos' };
-    // The same cards as the games above, and the same size: pressing one looks for someone to play it with.
-    const cards = el('div', 'modes');
-    for (const [value, name, about] of MODES) {
-      const mode: NetMode = value;
-      const b = el('button', 'mode');
+  /**
+   * The online section, made once: where things stand (while joining a game, or in one), a form for
+   * making a game of your own, and the server's list of games, each with a button to join it.
+   */
+  private buildOnline(): HTMLDivElement {
+    const box = el('div', 'online hidden');
+    this.onlineStatus = el('div', 'online-status hidden');
+
+    // --- making a game: what it is called, which kind, and the bots ---
+    const create = el('div', 'online-create');
+    const input = el('input', 'name-input game-name-input') as HTMLInputElement;
+    input.type = 'text';
+    input.maxLength = GAME_NAME_MAX;
+    input.placeholder = 'Name your game';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'Name of your game');
+    // (Typing here is typing, not playing: keys go no further. Enter makes the game.)
+    for (const type of ['keydown', 'keyup', 'keypress'] as const) input.addEventListener(type, (e) => e.stopPropagation());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.createButton.click();
+    });
+    input.addEventListener('blur', () => (input.value = cleanGameName(input.value)));
+    this.gameNameInput = input;
+
+    const kinds = el('div', 'segmented');
+    for (const mode of NET_MODES) {
+      const b = el('button', '', NET_MODE_SHORT[mode]);
       b.type = 'button';
-      const most = NET_PLAYERS;
-      b.title = about;
-      b.disabled = !idle;
-      b.classList.toggle('on', this.onlinePick === mode);
-      b.append(el('span', 'mode-name', name));
-      b.append(el('span', 'mode-about', mode === 'teams' ? `Up to ${most}  ·  split into teams of three` : mode === 'duos' ? `Up to ${most}  ·  split into pairs` : mode === 'deathmatch' ? `Up to ${most}  ·  join any time` : `2 to ${most} players`));
+      b.title = MODES.find(([m]) => m === mode)?.[2] ?? '';
       b.addEventListener('click', () => {
-        this.onlinePick = mode;
-        this.showMode();
-        this.setOnline('idle');
+        this.hostMode = mode;
+        this.refreshCreate();
       });
-      cards.append(b);
+      this.createRefreshers.push(() => b.classList.toggle('on', this.hostMode === mode));
+      kinds.append(b);
     }
-    // With bots making up the numbers, or just the two of you.
-    const row = el('div', 'skill-row');
     const bots = el('div', 'segmented');
     for (const [name, on, hard, about] of [
       ['Regular', true, false, 'Bots fill out the match: the bots as they have always been.'],
@@ -629,38 +643,176 @@ export class Menu {
     ] as const) {
       const b = el('button', '', name);
       b.type = 'button';
-      b.disabled = !idle;
       b.title = about;
-      b.classList.toggle('on', this.onlineBots === on && (!on || this.onlineHard === hard));
       b.addEventListener('click', () => {
-        this.onlineBots = on;
-        this.onlineHard = hard;
-        this.setOnline('idle');
+        this.hostBots = on;
+        this.hostHard = hard;
+        this.refreshCreate();
       });
+      this.createRefreshers.push(() => b.classList.toggle('on', this.hostBots === on && (!on || this.hostHard === hard)));
       bots.append(b);
     }
-    row.append(el('span', 'skill-label', 'Bots'), bots);
-    const parts: HTMLElement[] = [el('div', 'section-label', 'Online')];
-    if (idle) {
-      row.append(el('span', 'online-note', 'Pick a game and press Join match. Everyone picks the same one, with bots or without; regular or hard is for the first one in to say.'));
-    } else if (busy) {
-      // What is going on, where it cannot be missed, and the one thing left to do about it.
-      const game = this.onlinePick ? names[this.onlinePick] : 'a match';
-      const status = el('div', `online-status ${state}`);
-      const text = el('div', 'online-status-text');
-      text.append(
-        el('div', 'online-status-title', state === 'playing' ? `In ${game}` : `Joining ${game}`),
-        el('div', 'online-status-sub', state === 'connecting' ? 'Connecting…' : state === 'waiting' ? waiting : 'Press Play to go in  ·  Leave to play something else'),
-      );
-      const out = el('button', 'ghost', state === 'playing' ? 'Leave' : 'Cancel');
-      out.type = 'button';
-      out.addEventListener('click', () => this.cb.onLeaveOnline());
-      status.append(text, out);
-      parts.push(status);
+    this.createButton = el('button', 'ghost accent', 'Create game');
+    this.createButton.type = 'button';
+    this.createButton.addEventListener('click', () => {
+      if (this.online !== 'idle' || this.createButton.disabled) return;
+      const name = cleanGameName(input.value);
+      input.value = name;
+      this.cb.onHostGame(name, this.hostMode, this.hostBots, this.hostBots && this.hostHard);
+    });
+    this.createNote = el('span', 'online-note');
+    const nameRow = el('div', 'create-row');
+    nameRow.append(input, this.createButton, this.createNote);
+    const kindRow = el('div', 'create-row');
+    kindRow.append(el('span', 'skill-label', 'Game'), kinds, el('span', 'skill-label', 'Bots'), bots);
+    create.append(el('div', 'section-label', 'Make a game'), nameRow, kindRow);
+
+    // --- the games there are to join ---
+    const head = el('div', 'games-head');
+    head.append(el('span', 'section-label', 'Join a game'), el('span', 'online-note', 'Updates by itself'));
+    this.gamesBox = el('div', 'games');
+
+    box.append(el('div', 'section-label', 'Online'), this.onlineStatus, create, head, this.gamesBox);
+    this.refreshCreate();
+    this.showGames();
+    return box;
+  }
+
+  /** Show which kind of game and which bots are picked, and whether a game can be made just now. */
+  private refreshCreate(): void {
+    this.createRefreshers.forEach((f) => f());
+    const idle = this.online === 'idle';
+    const full = this.games?.full === true;
+    this.createButton.disabled = !idle || full;
+    this.gameNameInput.disabled = !idle;
+    const start = this.hostMode === 'deathmatch' ? 'join any time' : this.hostBots ? 'you start it when everyone is in' : 'needs 2 or more, and you start it';
+    this.createNote.textContent = full ? 'This server has as many games as it can run. Join one below.' : `Up to ${NET_PLAYERS} players  ·  ${start}`;
+  }
+
+  /** The server's list of games has been fetched (or could not be, with null). */
+  setGames(list: GameList | null): void {
+    this.games = list;
+    this.refreshCreate();
+    this.showGames();
+  }
+
+  private showGames(): void {
+    const list = this.games;
+    const idle = this.online === 'idle';
+    // (Only redrawn when something about it has changed, so that it does not flicker under the mouse.)
+    const key = JSON.stringify([list, idle]);
+    if (key === this.gamesShown) return;
+    this.gamesShown = key;
+    if (!list) {
+      this.gamesBox.replaceChildren(el('div', 'games-empty', 'Looking for games…'));
+      return;
     }
-    parts.push(cards, row);
-    box.replaceChildren(...parts);
+    if (list.games.length === 0) {
+      this.gamesBox.replaceChildren(el('div', 'games-empty', 'No games yet. Make one above, and tell everyone to join it.'));
+      return;
+    }
+    this.gamesBox.replaceChildren(
+      ...list.games.map((g) => {
+        const row = el('div', 'game-row');
+        const main = el('div', 'game-main');
+        const bots = g.bots ? (g.hard ? 'hard bots' : 'bots') : 'no bots';
+        main.append(el('div', 'game-name', g.name), el('div', 'game-sub', `${NET_MODE_NAMES[g.mode]}  ·  ${bots}  ·  run by ${g.host}`));
+        const full = g.n >= g.max;
+        const state = el('div', `game-state ${g.playing ? 'playing' : 'lobby'}`, g.playing ? 'Playing' : 'In lobby');
+        const join = el('button', 'ghost', full ? 'Full' : 'Join');
+        join.type = 'button';
+        join.disabled = full || !idle;
+        if (g.playing && g.mode !== 'deathmatch') join.title = 'A match is being played: you will be in the next one.';
+        join.addEventListener('click', () => {
+          if (this.online === 'idle') this.cb.onJoinGame(g);
+        });
+        row.append(main, el('div', 'game-count', `${g.n}/${g.max}`), state, join);
+        return row;
+      }),
+    );
+  }
+
+  /**
+   * Say where things stand with playing online: not offered, on offer, joining a game, in its lobby,
+   * or playing in it. `game` is the name of the game; `lobby`, what its lobby last said.
+   */
+  setOnline(state: OnlineState, game?: string, lobby?: Extract<ServerMsg, { t: 'wait' }>): void {
+    this.online = state;
+    if (game !== undefined) this.gameLabel = game;
+    if (lobby) this.lobby = lobby;
+    if (state === 'idle' || state === 'hidden') {
+      this.gameLabel = '';
+      this.lobby = null;
+    }
+    this.onlineRow.classList.toggle('hidden', state === 'hidden');
+    const busy = state === 'connecting' || state === 'waiting' || state === 'playing';
+    // Once you are joining a game (or in one), nothing else on the menu is to be picked.
+    this.card.classList.toggle('locked', busy);
+    this.refreshCreate();
+    this.showGames();
+    this.showStatus(state);
     this.updatePlayLabel();
+  }
+
+  /** What is going on, where it cannot be missed, and what there is to do about it. */
+  private showStatus(state: OnlineState): void {
+    const status = this.onlineStatus;
+    const busy = state === 'connecting' || state === 'waiting' || state === 'playing';
+    status.className = `online-status ${busy ? state : 'hidden'}`;
+    if (!busy) {
+      status.replaceChildren();
+      return;
+    }
+    const w = state === 'waiting' ? this.lobby : null;
+    const game = w?.game || this.gameLabel || 'a game';
+    const text = el('div', 'online-status-text');
+    let title: string;
+    let sub: string;
+    if (state === 'connecting') {
+      title = `Joining ${game}`;
+      sub = 'Connecting…';
+    } else if (state === 'playing') {
+      title = `In ${game}`;
+      sub = 'Press Play to go in  ·  Leave to play something else';
+    } else if (!w) {
+      title = game;
+      sub = 'Waiting…';
+    } else {
+      title = game;
+      const bots = w.hard === undefined ? 'no bots' : w.hard ? 'hard bots' : 'bots';
+      const people = w.max ? `${w.n}/${w.max} players` : `${w.n} ${w.n === 1 ? 'player' : 'players'}`;
+      const short = w.need - w.n;
+      let what: string;
+      if (w.busy) what = 'A match is being played  ·  you are in the next one';
+      else if (w.in !== undefined) what = `Starting in ${w.in}…`;
+      else if (w.host) what = short > 0 ? `Waiting for ${short} more to join` : 'Start the match when everyone is in';
+      else if (w.names?.length) what = `Waiting for ${w.names[0]} to start the match…`;
+      else what = short > 0 ? `Waiting for ${short} more…` : 'Waiting…';
+      sub = `${NET_MODE_NAMES[w.mode]}  ·  ${bots}  ·  ${people}  ·  ${what}`;
+    }
+    text.append(el('div', 'online-status-title', title), el('div', 'online-status-sub', sub));
+    // Who is in the lobby, whoever runs it first.
+    if (w?.names?.length) {
+      const names = el('div', 'online-names');
+      w.names.forEach((name, i) => names.append(el('span', i === 0 ? 'online-name host' : 'online-name', name)));
+      text.append(names);
+    }
+    const buttons = el('div', 'online-status-buttons');
+    if (w?.host && !w.busy && w.in === undefined) {
+      const start = el('button', 'play start', 'Start match');
+      start.type = 'button';
+      start.disabled = w.n < w.need;
+      start.addEventListener('click', () => {
+        start.disabled = true;
+        this.cb.onBeginOnline();
+      });
+      buttons.append(start);
+    }
+    const out = el('button', 'ghost', state === 'connecting' ? 'Cancel' : 'Leave');
+    out.type = 'button';
+    out.addEventListener('click', () => this.cb.onLeaveOnline());
+    buttons.append(out);
+    status.replaceChildren(text, buttons);
   }
 
   setNote(text: string): void {
