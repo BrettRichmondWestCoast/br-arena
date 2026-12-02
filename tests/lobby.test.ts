@@ -144,6 +144,22 @@ describe('the server browser', () => {
     expect(b.room.world).toBeTruthy();
   });
 
+  it('tells whoever is waiting for the next match when people leave the one being played', () => {
+    const server = new Server();
+    const [a] = server.host('royale', 'Busy', 'A');
+    server.join(a.id, 'B');
+    a.room.receive(a.human, { t: 'begin' });
+    const [c] = server.join(a.id, 'C');
+    const [, id] = server.join(a.id, 'D');
+    expect(id.last('wait')).toMatchObject({ busy: true, n: 4, names: ['A', 'B', 'C', 'D'] });
+    // Someone waiting goes, and so does whoever ran the game, who was playing: the match goes on.
+    server.lobby.leave(c);
+    server.lobby.leave(a);
+    expect(a.room.world).toBeTruthy();
+    expect(id.last('wait')).toMatchObject({ busy: true, n: 2, names: ['B', 'D'] });
+    expect(server.lobby.list().games[0]).toMatchObject({ n: 2, host: 'B' });
+  });
+
   it('starts the next match by itself once the last is decided, with whoever was waiting for it', () => {
     const server = new Server();
     const [a, ia] = server.host('royale', 'Again', 'A', false);

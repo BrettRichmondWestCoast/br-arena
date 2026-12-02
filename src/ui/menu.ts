@@ -618,7 +618,8 @@ export class Menu {
     // (Typing here is typing, not playing: keys go no further. Enter makes the game.)
     for (const type of ['keydown', 'keyup', 'keypress'] as const) input.addEventListener(type, (e) => e.stopPropagation());
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') this.createButton.click();
+      // (Not the Enter that finishes composing a word in an input method: the name is not done yet.)
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) this.createButton.click();
     });
     input.addEventListener('blur', () => (input.value = cleanGameName(input.value)));
     this.gameNameInput = input;

@@ -1335,12 +1335,6 @@ body.free-look #game {
   padding: 10px 22px;
   font-size: 14px !important;
 }
-@media (max-width: 560px) {
-  .online-status {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
 .online-status {
   display: flex;
   align-items: center;
@@ -1362,6 +1356,18 @@ body.free-look #game {
   margin-top: 3px;
   font-size: 13px;
   color: #ffd9a8;
+}
+/* (A game's name is the players' to choose, and may be one long word: it wraps rather than push the card wider.) */
+.online-status-title,
+.online-status-sub,
+.online-name {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .online-status {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 .online-status.connecting .online-status-sub,
 .online-status.waiting .online-status-sub {

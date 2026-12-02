@@ -203,8 +203,9 @@ export class Room {
     if (!this.world) {
       if (this.humans.length < this.need) this.gatherAt = -1;
       else this.gatherOrStart();
-      this.announce();
     }
+    // (Anyone waiting is told, match or no match: who is left, and who runs the game now.)
+    this.announce();
   }
 
   receive(h: Human, msg: ClientMsg): void {
