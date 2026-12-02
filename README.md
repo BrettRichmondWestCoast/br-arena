@@ -43,7 +43,7 @@ each frame, and the resolution in use.
 | `W A S D` | Steer |
 | Mouse | Look |
 | `Space` | Boost: burns energy to climb and fly |
-| `Shift` | Burst: a shove the way you are steering; 20 s to recover |
+| `Shift` | Burst: a shove the way you are steering; 15 s to recover |
 | Left click | Blast Orb |
 | Right click (hold) | Pulse Repeater |
 | `K` | Respawn (deathmatch) |
@@ -74,8 +74,8 @@ longer hold you there. A whole tank from a standstill lifts you about 20 m. The 
 only refills while the booster is off.
 
 **The burst** (`Shift`) throws away any speed you had the other way and then gives a shove of 32 m/s, all at once, in whatever direction your movement keys point
-(straight ahead with none held), on the ground or in the air. It takes twenty seconds to recover; the column
-up the right-hand side fills as it does and turns white when it is ready.
+(straight ahead with none held), on the ground or in the air. It takes fifteen seconds to recover, and comes straight back
+when you get a kill or respawn.
 
 **In the air you strafe, as in Quake.** Holding `W` along your direction of travel does nothing up there. Hold
 `A` or `D` and turn the mouse the same way, and your path bends round with the view, picking up a little speed

@@ -138,7 +138,7 @@ export const PULSE_COOL_TIME = 4;
 /** A shove in whatever direction you are steering: this much speed, at once... */
 export const BURST_SPEED = 32;
 /** ...and then this long before the next. */
-export const BURST_COOLDOWN = 20;
+export const BURST_COOLDOWN = 15;
 
 // --- Weapons ---------------------------------------------------------------
 /** Projectiles start this far in front of the eye. */

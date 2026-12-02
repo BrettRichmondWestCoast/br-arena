@@ -28,7 +28,7 @@ const CONTROLS: [string, string][] = [
   ['W A S D', 'Steer'],
   ['Mouse', 'Look'],
   ['Space', 'Boost — burns energy to climb and fly'],
-  ['Shift', 'Burst — a shove the way you are steering; 20 s to recover'],
+  ['Shift', 'Burst — a shove the way you are steering; 15 s to recover'],
   ['Left click', 'Blast Orb'],
   ['Right click', 'Pulse Repeater — hold'],
   ['K', 'Respawn (deathmatch)'],

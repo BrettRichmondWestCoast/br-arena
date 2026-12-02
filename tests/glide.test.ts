@@ -791,7 +791,7 @@ describe('dune sea', () => {
 });
 
 describe('the burst', () => {
-  it('shoves you the way the movement keys point, then takes twenty seconds to come back', () => {
+  it('shoves you the way the movement keys point, then takes fifteen seconds to come back', () => {
     const w = new World(buildDuneSea());
     w.botsShoot = false;
     const p = w.player;
@@ -805,7 +805,7 @@ describe('the burst', () => {
     expect(p.velocity.x / speed).toBeCloseTo(-Math.sin(0.7), 1);
     expect(p.velocity.z / speed).toBeCloseTo(-Math.cos(0.7), 1);
     expect(w.events.some((e) => e.type === 'burst')).toBe(true);
-    expect(BURST_COOLDOWN).toBe(20);
+    expect(BURST_COOLDOWN).toBe(15);
     // Held down, it does nothing more until it has recovered.
     w.events.length = 0;
     for (let i = 0; i < TICK_RATE * (BURST_COOLDOWN - 0.5); i++) w.step(cmd);

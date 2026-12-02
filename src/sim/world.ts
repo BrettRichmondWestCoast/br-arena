@@ -1217,6 +1217,8 @@ export class World {
     if (killer === PLAYER) {
       const p = this.player;
       if (this.playerUp) p.health = Math.min(p.maxHealth, p.health + KILL_HEAL);
+      // A kill brings the burst straight back.
+      p.burstAt = 0;
     } else if (killer >= 0) {
       const t = this.targets[killer];
       if (t.alive) t.health = Math.min(t.maxHealth, t.health + KILL_HEAL);
@@ -1246,6 +1248,8 @@ export class World {
 
   /** The wait is over: back on the ground, somewhere it is worth being. */
   private revivePlayer(): void {
+    // You come back with the burst ready.
+    this.player.burstAt = 0;
     if (!this.royale) {
       this.player.down = false;
       this.respawnPlayer();
