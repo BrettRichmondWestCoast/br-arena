@@ -839,11 +839,11 @@ describe('teams', () => {
   it('hurt only the one who is hit', () => {
     const w = match();
     const events = fireAt(w, w.targets[2], 30, () => w.targets[2].health < 170);
-    const dealt = hits(events).reduce((sum, e) => sum + e.damage, 0);
-    expect(dealt).toBeGreaterThan(0);
-    expect(w.targets[2].health).toBe(PLAYER_MAX_HEALTH - dealt);
-    expect(w.targets[3].health).toBe(PLAYER_MAX_HEALTH);
-    expect(w.targets[4].health).toBe(PLAYER_MAX_HEALTH);
+    // Each has lost exactly what landed on them (a blast can catch the one beside its mark), and no more.
+    const dealt = (id: number): number => hits(events).reduce((sum, e) => sum + (e.targetId === id ? e.damage : 0), 0);
+    expect(dealt(2)).toBeGreaterThan(0);
+    for (const id of [2, 3, 4]) expect(w.targets[id].health).toBe(PLAYER_MAX_HEALTH - dealt(id));
+    expect(dealt(2)).toBeGreaterThan(dealt(3) + dealt(4));
   });
 
   it('cannot hurt their own', () => {

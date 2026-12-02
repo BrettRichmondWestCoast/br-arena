@@ -208,6 +208,7 @@ export class Room {
     for (const h of this.humans) {
       if (h.id !== NOBODY) continue;
       const msg: ServerMsg = { t: 'wait', mode: this.mode, n, need: this.need };
+      if (this.fill) msg.hard = this.hard;
       if (this.world) msg.busy = true;
       else if (this.gatherAt >= 0) msg.in = Math.max(0, Math.ceil(this.gatherAt - this.clock()));
       h.peer.send(msg);

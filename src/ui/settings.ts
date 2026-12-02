@@ -57,13 +57,13 @@ export interface Tuning {
 }
 
 export const DEFAULT_TUNING: Tuning = {
-  gravity: 18,
-  boostPower: 30,
+  gravity: 28,
+  boostPower: 47,
   boostTime: 3,
   refillTime: 6.5,
-  runSpeed: 18,
-  carve: 26,
-  airStrafe: 70,
+  runSpeed: 22.5,
+  carve: 32,
+  airStrafe: 110,
   knockback: 1,
   blastSpeed: 150,
   blastRefire: 1,
@@ -90,11 +90,11 @@ type Range = readonly [min: number, max: number, step: number];
 
 /** Allowed range and slider step for each tuning value. */
 export const TUNING_RANGE: Record<keyof Tuning, Range> = {
-  gravity: [6, 36, 1],
-  boostPower: [10, 60, 1],
+  gravity: [6, 50, 1],
+  boostPower: [10, 90, 1],
   boostTime: [0.5, 10, 0.25],
   refillTime: [1, 20, 0.5],
-  runSpeed: [4, 20, 0.5],
+  runSpeed: [4, 30, 0.5],
   carve: [2, 60, 1],
   airStrafe: [0, 200, 5],
   knockback: [0.5, 3, 0.05],

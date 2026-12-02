@@ -72,26 +72,28 @@ export interface GlideTuning {
   drag: number;
 }
 
+// (Everything here was made a quarter faster at once: speeds by 1.25, and accelerations by 1.25 squared,
+// so that the same slopes and jumps are the same shapes, covered in four fifths of the time.)
 export const TUNING_GLIDE: GlideTuning = {
-  gravity: 18,
-  runSpeed: 18,
-  groundAccel: 70,
-  groundFriction: 3,
-  skiPushSpeed: 18,
-  skiStartAccel: 30,
-  skiAccel: 3.5,
-  skiTurn: 26,
-  skiBrake: 5,
-  airPushSpeed: 8,
-  airAccel: 8,
-  airStrafeSpeed: 1.5,
-  airStrafeAccel: 70,
-  boostUp: 30,
+  gravity: 28,
+  runSpeed: 22.5,
+  groundAccel: 110,
+  groundFriction: 3.75,
+  skiPushSpeed: 22.5,
+  skiStartAccel: 47,
+  skiAccel: 4.4,
+  skiTurn: 32,
+  skiBrake: 6.25,
+  airPushSpeed: 10,
+  airAccel: 12.5,
+  airStrafeSpeed: 1.9,
+  airStrafeAccel: 110,
+  boostUp: 47,
   boostNear: 3,
   boostFar: 14,
   boostHigh: 0.5,
-  boostLateral: 13,
-  boostLateralMaxSpeed: 30,
+  boostLateral: 20,
+  boostLateralMaxSpeed: 37.5,
   boostDrain: 33,
   energyRegen: 15,
   energyRegenDelay: 0.35,
@@ -103,7 +105,7 @@ export const TUNING_GLIDE: GlideTuning = {
 /** What every player starts with, and what their maximum settles back to. */
 export const PLAYER_MAX_HEALTH = 200;
 /** Velocity (m/s) added per point of knockback. */
-export const KNOCKBACK_PER_POINT = 0.15625;
+export const KNOCKBACK_PER_POINT = 0.1953125;
 export const SELF_DAMAGE_SCALE = 0.5;
 /** Health comes back all the time, but only at a trickle (points per second). */
 export const HEALTH_REGEN_RATE = 1;
@@ -136,7 +138,7 @@ export const PULSE_COOL_TIME = 4;
 
 // --- The burst ---------------------------------------------------------------
 /** A shove in whatever direction you are steering: this much speed, at once... */
-export const BURST_SPEED = 32;
+export const BURST_SPEED = 40;
 /** ...and then this long before the next. */
 export const BURST_COOLDOWN = 15;
 

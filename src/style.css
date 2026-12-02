@@ -1241,3 +1241,10 @@ body.free-look #game {
 .stat-table th:first-child {
   text-align: left;
 }
+
+/* In a match: the menu is for carrying on, leaving, or changing a setting. */
+.menu-card.paused .solo-part,
+.menu-card.paused .online,
+.menu-card.paused .menu-titles > :not(h1) {
+  display: none;
+}

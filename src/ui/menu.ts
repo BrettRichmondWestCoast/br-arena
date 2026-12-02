@@ -27,6 +27,8 @@ export interface MenuCallbacks {
   onOnline(mode: NetMode, bots: boolean, hard: boolean): void;
   /** Stop playing online, or stop waiting to. */
   onLeaveOnline(): void;
+  /** Give up the single-player match in progress, and go back to choosing one. */
+  onLeave(): void;
 }
 
 const CONTROLS: [string, string][] = [
@@ -83,6 +85,10 @@ export class Menu {
   /** The online game picked (and, once Play is pressed, being joined); null while a single-player one is. */
   private onlinePick: NetMode | null = null;
   private card!: HTMLDivElement;
+  private title!: HTMLElement;
+  private tuningTab: HTMLButtonElement | null = null;
+  private againButton!: HTMLButtonElement;
+  private respawnButton!: HTMLButtonElement;
   private showMode: () => void = () => {};
   private online: 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing' = 'hidden';
 
@@ -96,7 +102,9 @@ export class Menu {
     // --- the home page: the name, the modes, and Play ---
     const header = el('div', 'menu-header');
     const titles = el('div');
-    titles.append(el('h1', '', 'THE PIT'));
+    this.title = el('h1', '', 'THE PIT');
+    titles.append(this.title);
+    titles.classList.add('menu-titles');
     this.subtitle = el('div', 'menu-sub', SUBTITLE);
     titles.append(this.subtitle);
     this.playButton = el('button', 'play', 'Loading…');
@@ -117,7 +125,15 @@ export class Menu {
     again.addEventListener('click', () => {
       if (this.ready) this.cb.onNewMatch();
     });
-    this.sessionButtons.append(again, respawn);
+    // Out of the match, and back to choosing one.
+    const leave = el('button', 'ghost session-only', 'Leave match');
+    leave.addEventListener('click', () => {
+      if (this.online === 'playing') this.cb.onLeaveOnline();
+      else this.cb.onLeave();
+    });
+    this.againButton = again;
+    this.respawnButton = respawn;
+    this.sessionButtons.append(again, respawn, leave);
     if (document.fullscreenEnabled) {
       const full = el('button', 'ghost', 'Fullscreen');
       full.addEventListener('click', () => {
@@ -258,6 +274,7 @@ export class Menu {
       b.type = 'button';
       b.addEventListener('click', () => showTab(i));
       buttons.push(b);
+      if (name === 'Tuning') this.tuningTab = b;
       tabs.append(b);
       panel.classList.add('hidden');
     });
@@ -640,6 +657,16 @@ export class Menu {
     this.sessionOver = sessionOver;
     this.updatePlayLabel();
     this.sessionButtons.classList.toggle('in-session', paused);
+    // In a match, Esc brings up this and no more: carry on, leave, or change a setting. Choosing a
+    // game is for when you are not in one.
+    this.card.classList.toggle('paused', paused);
+    this.card.classList.toggle('net', paused && this.online === 'playing');
+    const net = this.online === 'playing';
+    // (An online match does not stop for you; and its numbers are the server's, not the Tuning tab's.)
+    this.title.textContent = paused ? (sessionOver ? 'MATCH OVER' : net ? 'IN A MATCH' : 'PAUSED') : 'THE PIT';
+    if (this.tuningTab) this.tuningTab.hidden = paused && net;
+    this.againButton.hidden = net && !sessionOver;
+    this.respawnButton.hidden = net;
     this.sessionButtons.classList.toggle('in-royale', sessionMode !== null && sessionMode !== 'deathmatch');
     this.root.classList.remove('hidden');
   }

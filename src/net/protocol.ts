@@ -66,7 +66,7 @@ export type ServerMsg =
    * Not in a match yet. `n` people are here and `need` are needed; `in`, once there are enough, is
    * the seconds until it starts; `busy`, that one is being played and you are in the next.
    */
-  | { t: 'wait'; mode: NetMode; n: number; need: number; in?: number; busy?: boolean }
+  | { t: 'wait'; mode: NetMode; n: number; need: number; in?: number; busy?: boolean; hard?: boolean }
   /**
    * A match is starting: everything needed to build the same one. `slot` is
    * who you are on the server (PLAYER, or the id of a target), and `who` all

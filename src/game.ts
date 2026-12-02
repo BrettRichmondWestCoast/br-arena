@@ -189,6 +189,11 @@ export class Game {
       },
       onOnline: (mode, bots, hard) => this.goOnline(mode, bots, hard),
       onLeaveOnline: () => this.leaveOnline(''),
+      onLeave: () => {
+        // The match behind the menu is over with: the next Play starts a fresh one.
+        this.wantNewMatch = true;
+        this.menu.show(false);
+      },
       onRestart: () => {
         this.menu.setNote('Restarting…');
         try {
@@ -343,6 +348,33 @@ export class Game {
     const result = await this.input.requestLock();
     if (result !== 'ok') this.lockFailed(result);
     // On success, pointerlockchange takes it from here.
+  }
+
+  /**
+   * An online match has started while the menu was up: go straight into it. The mouse can only be
+   * taken on a click or a key, and the one that joined the match may be too long ago to count; then
+   * the next one anywhere will do.
+   */
+  private async autoPlay(): Promise<void> {
+    this.sfx.unlock();
+    const result = this.freeLook ? 'blocked' : await this.input.requestLock();
+    if (result === 'ok' || this.state !== 'menu' || this.online !== 'playing') return;
+    if (this.freeLook || result === 'unsupported' || result === 'blocked') {
+      this.lockFailed(result);
+      return;
+    }
+    this.menu.show(true, this.world.mode, false);
+    this.menu.setNote('The match has started  ·  click anywhere or press any key to go in');
+    const go = (ev: Event): void => {
+      if (ev instanceof KeyboardEvent && ev.key === 'Escape') return;
+      // (A click on something on the menu is for that thing.)
+      if (ev.target instanceof Element && ev.target.closest('button, input, select, a, label')) return;
+      window.removeEventListener('pointerdown', go, true);
+      window.removeEventListener('keydown', go, true);
+      if (this.state === 'menu' && this.online === 'playing') void this.play();
+    };
+    window.addEventListener('pointerdown', go, true);
+    window.addEventListener('keydown', go, true);
   }
 
   private lockFailed(result: LockResult): void {
@@ -508,13 +540,15 @@ export class Game {
         // (Still looking at a match that has ended for you? It stays up until the next one.)
         if (this.online !== 'playing' || !msg.busy) this.online = 'waiting';
         const people = `${msg.n} ${msg.n === 1 ? 'player' : 'players'} here`;
+        // (Which bots is for the first one in to say: so say which it turned out to be.)
+        const bots = msg.hard === undefined ? '' : `  ·  ${msg.hard ? 'hard' : 'regular'} bots`;
         this.menu.setOnline(
           'waiting',
-          msg.busy
+          (msg.busy
             ? 'A match is being played  ·  you are in the next one'
             : msg.in !== undefined
               ? `${people}  ·  starting in ${msg.in}…`
-              : `${people}  ·  waiting for ${msg.need - msg.n} more`,
+              : `${people}  ·  waiting for ${msg.need - msg.n} more`) + bots,
         );
       } else if (msg.t === 'who') {
         const before = net.others.size;
@@ -525,11 +559,8 @@ export class Game {
         this.online = 'playing';
         this.menu.setOnline('playing');
         this.beginMatch(msg.mode, false, msg);
-        if (this.state === 'menu') {
-          this.menu.show(true, msg.mode, false);
-          this.menu.setNote('The match has started — press Play.');
-        }
         this.sfx.life();
+        if (this.state === 'menu') void this.autoPlay();
       } else if (msg.t === 'gone') {
         // The match is over for want of anyone to play it with: back to waiting.
         net.detach();
@@ -595,6 +626,7 @@ export class Game {
     // What is on screen is a match that is no more: the next Play starts a fresh one here.
     if (was === 'playing') this.wantNewMatch = true;
     this.backToMenu();
+    if (this.state === 'menu') this.menu.show(false);
     this.menu.setNote(note);
   }
 
@@ -612,7 +644,9 @@ export class Game {
     this.input.releaseAll();
     this.sfx.setAmbience(0, false, false);
     const w = this.world;
-    this.menu.show(true, w.mode, w.royale && (w.over || !w.player.alive));
+    // (Unless what was being played has just been left: then it is back to choosing.)
+    if (this.online === 'off' && this.wantNewMatch) this.menu.show(false);
+    else this.menu.show(true, w.mode, w.royale && (w.over || !w.player.alive));
     document.body.classList.remove('free-look');
   }
 

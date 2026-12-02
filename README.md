@@ -277,6 +277,10 @@ A battle royale ends on a screen of how it went for you: kills, damage, accuracy
 and shots, hits, damage and kills by weapon. Team Royale's ground falls away 1.6 times as fast as Solo
 Royale's (its pit is half as big again).
 
+In a match, Esc brings up a short menu: carry on, leave the match, or change the controls and settings.
+Choosing a game is for when you are not in one. An online match is gone into as soon as it starts, with
+no button to press (if the browser will not hand over the mouse without one, any click or key does it).
+
 ## The HUD
 
 Deliberately little. Bottom left is your health as a large figure (there is no health bar), and in a battle
